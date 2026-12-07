@@ -1,0 +1,40 @@
+# Build output
+build/
+target/
+out/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+
+# IDE / editor
+.idea/
+.vscode/
+*.user
+*.autosave
+*.swp
+
+# Compiled artifacts
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.exe
+*.app
+
+# Test / coverage
+Testing/
+*.gcda
+*.gcno
+coverage/
+
+# Local agent / tool state
+.loom/
+node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

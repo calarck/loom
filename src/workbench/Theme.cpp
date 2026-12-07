@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "workbench/Theme.h"
+
+#include <QApplication>
+#include <QPalette>
+
+namespace loom {
+
+ThemeTokens Theme::tokens(Variant variant)
+{
+    if (variant == Variant::Light) {
+        return ThemeTokens{
+            .frame = QColor(QStringLiteral("#e9eaee")),
+            .island = QColor(QStringLiteral("#ffffff")),
+            .elevated = QColor(QStringLiteral("#f7f8f9")),
+            .text = QColor(QStringLiteral("#1f2329")),
+            .textMuted = QColor(QStringLiteral("#6c707e")),
+            .accent = QColor(QStringLiteral("#3871e1")),
+            .border = QColor(QStringLiteral("#d1d3d9")),
+            .selection = QColor(QStringLiteral("#d0dffe")),
+            .editorBackground = QColor(QStringLiteral("#ffffff")),
+            .editorText = QColor(QStringLiteral("#1f2329")),
+            .editorCurrentLine = QColor(QStringLiteral("#f2f4f8")),
+            .editorGutter = QColor(QStringLiteral("#f7f8f9")),
+        };
+    }
+
+    return ThemeTokens{
+        .frame = QColor(QStringLiteral("#26282c")),
+        .island = QColor(QStringLiteral("#191a1c")),
+        .elevated = QColor(QStringLiteral("#212326")),
+        .text = QColor(QStringLiteral("#d1d3d9")),
+        .textMuted = QColor(QStringLiteral("#8c8f95")),
+        .accent = QColor(QStringLiteral("#3871e1")),
+        .border = QColor(QStringLiteral("#40434a")),
+        .selection = QColor(QStringLiteral("#2a4371")),
+        .editorBackground = QColor(QStringLiteral("#191a1c")),
+        .editorText = QColor(QStringLiteral("#d1d3d9")),
+        .editorCurrentLine = QColor(QStringLiteral("#1f2024")),
+        .editorGutter = QColor(QStringLiteral("#1b1c1f")),
+    };
+}
+
+void Theme::apply(QApplication& app, Variant variant)
+{
+    const ThemeTokens t = tokens(variant);
+
+    QPalette palette;
+    palette.setColor(QPalette::Window, t.frame);
+    palette.setColor(QPalette::WindowText, t.text);
+    palette.setColor(QPalette::Base, t.island);
+    palette.setColor(QPalette::AlternateBase, t.editorCurrentLine);
+    palette.setColor(QPalette::Mid, t.editorGutter);
+    palette.setColor(QPalette::Text, t.text);
+    palette.setColor(QPalette::PlaceholderText, t.textMuted);
+    palette.setColor(QPalette::Button, t.island);
+    palette.setColor(QPalette::ButtonText, t.text);
+    palette.setColor(QPalette::Highlight, t.selection);
+    palette.setColor(QPalette::HighlightedText, t.text);
+    palette.setColor(QPalette::ToolTipBase, t.elevated);
+    palette.setColor(QPalette::ToolTipText, t.text);
+    palette.setColor(QPalette::Disabled, QPalette::Text, t.textMuted);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, t.textMuted);
+
+    app.setPalette(palette);
+    app.setStyleSheet(styleSheet(variant));
+}
+
+QString Theme::styleSheet(Variant variant)
+{
+    const ThemeTokens t = tokens(variant);
+
+    QString qss = QStringLiteral(R"QSS(
+QWidget {
+    color: {text};
+    font-size: 13px;
+}
+QMainWindow, QWidget#Frame {
+    background: {frame};
+}
+QFrame#Island {
+    background: {island};
+    border-radius: 10px;
+}
+QFrame#Stripe {
+    background: {frame};
+    border-radius: 10px;
+}
+QLabel#PanelHeader {
+    color: {text};
+    font-weight: 600;
+    padding: 8px 10px 4px 10px;
+}
+QLabel#PanelHint {
+    color: {textMuted};
+    padding: 4px 10px;
+}
+QLabel#StatusItem {
+    color: {textMuted};
+    padding: 0 8px;
+}
+QMenuBar {
+    background: {frame};
+    color: {text};
+}
+QMenuBar::item {
+    background: transparent;
+    padding: 4px 8px;
+}
+QMenuBar::item:selected {
+    background: {selection};
+    border-radius: 4px;
+}
+QMenu {
+    background: {elevated};
+    color: {text};
+    border: 1px solid {border};
+    padding: 4px;
+}
+QMenu::item {
+    padding: 5px 24px 5px 12px;
+    border-radius: 4px;
+}
+QMenu::item:selected {
+    background: {selection};
+}
+QMenu::separator {
+    height: 1px;
+    background: {border};
+    margin: 4px 8px;
+}
+QToolBar {
+    background: transparent;
+    border: none;
+    spacing: 2px;
+}
+QToolButton {
+    background: transparent;
+    color: {textMuted};
+    border: none;
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+QToolButton:hover {
+    background: {selection};
+    color: {text};
+}
+QToolButton:checked {
+    background: {accent};
+    color: white;
+}
+QPlainTextEdit {
+    background: {editor};
+    color: {editorText};
+    border: none;
+    selection-background-color: {selection};
+}
+QTreeView {
+    background: {island};
+    color: {text};
+    border: none;
+    outline: 0;
+}
+QTreeView::item {
+    height: 24px;
+}
+QTreeView::item:hover {
+    background: {selection};
+}
+QTreeView::item:selected {
+    background: {selection};
+    color: {text};
+}
+QHeaderView::section {
+    background: {island};
+    color: {textMuted};
+    border: none;
+    padding: 4px;
+}
+QTabWidget::pane {
+    border: none;
+    background: {island};
+    border-radius: 10px;
+    top: -1px;
+}
+QTabBar::tab {
+    background: transparent;
+    color: {textMuted};
+    padding: 5px 12px;
+    margin: 2px;
+    border-radius: 6px;
+}
+QTabBar::tab:hover {
+    background: {selection};
+    color: {text};
+}
+QTabBar::tab:selected {
+    background: {elevated};
+    color: {text};
+}
+QLineEdit {
+    background: {island};
+    color: {text};
+    border: 1px solid {border};
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QLineEdit:focus {
+    border: 1px solid {accent};
+}
+QSplitter::handle {
+    background: transparent;
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: {border};
+    border-radius: 5px;
+    min-height: 24px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 0;
+}
+QScrollBar::handle:horizontal {
+    background: {border};
+    border-radius: 5px;
+    min-width: 24px;
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0;
+}
+QStatusBar {
+    background: {frame};
+    color: {textMuted};
+}
+QStatusBar::item {
+    border: none;
+}
+QToolTip {
+    background: {elevated};
+    color: {text};
+    border: 1px solid {border};
+    padding: 4px;
+}
+)QSS");
+
+    const auto substitute = [&qss](const char* key, const QColor& color) {
+        qss.replace(QLatin1String(key), color.name());
+    };
+
+    substitute("{frame}", t.frame);
+    substitute("{island}", t.island);
+    substitute("{elevated}", t.elevated);
+    substitute("{textMuted}", t.textMuted);
+    substitute("{text}", t.text);
+    substitute("{accent}", t.accent);
+    substitute("{border}", t.border);
+    substitute("{selection}", t.selection);
+    substitute("{editor}", t.editorBackground);
+    substitute("{editorText}", t.editorText);
+
+    return qss;
+}
+
+} // namespace loom

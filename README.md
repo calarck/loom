@@ -1,0 +1,60 @@
+# Loom IDE
+
+一个使用 **Qt 6 Widgets / C++20** 原生实现的、IDEA 风格的轻量 IDE。
+无 WebView、无 JavaScript UI 运行时，Node.js / Python 优先，原生接入 ACP AI Agent。
+
+> 开发中。当前为 M0 工作台骨架。
+
+## 状态
+
+- [x] CMake + Qt 6 Widgets 工程
+- [x] Islands 风格主窗口（浅色/深色主题）
+- [x] 文件打开/保存/另存为
+- [x] 带行号的代码编辑器控件
+- [x] 项目树、底部工具窗口、AI 面板占位
+- [x] 状态栏（行列、编码、语言、LSP、ACP）
+- [ ] 多标签编辑器
+- [ ] Tree-sitter 语法高亮
+- [ ] LSP 客户端（Node.js / Python）
+- [ ] ACP Agent 任务
+- [ ] 终端、Git、运行/调试
+
+规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。
+
+## 构建
+
+需要 Qt 6.8+、CMake 3.24+、Ninja、C++20 编译器。
+
+本机使用 conda 环境：
+
+```bash
+conda activate loom
+cmake --preset dev
+cmake --build --preset dev
+```
+
+运行：
+
+```bash
+./build/dev/loom
+```
+
+无显示器环境可用：
+
+```bash
+QT_QPA_PLATFORM=offscreen ./build/dev/loom
+```
+
+## 目录
+
+```text
+src/
+├── app/          # main
+├── editor/       # 编辑器控件
+└── workbench/    # 主窗口、主题
+```
+
+## 许可证
+
+GPL-3.0-or-later，见 [LICENSE](LICENSE)。
+本项目与 JetBrains、Qt Company 无从属关系；IntelliJ IDEA 与 Qt 分别是其权利人的商标。
