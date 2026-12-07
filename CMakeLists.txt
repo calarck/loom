@@ -1,29 +1,128 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(Loom VERSION 0.1.0 LANGUAGES CXX)
+project(Loom VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Test Widgets)
+find_package(Catch2 3 REQUIRED)
 
 qt_standard_project_setup()
 
-qt_add_executable(loom
-    src/app/main.cpp
+# ---------------------------------------------------------------------------
+# Tree-sitter runtime and grammars (vendored from PyPI / npm sdists)
+# ---------------------------------------------------------------------------
+
+add_library(tree-sitter STATIC
+    third_party/tree-sitter/src/alloc.c
+    third_party/tree-sitter/src/get_changed_ranges.c
+    third_party/tree-sitter/src/language.c
+    third_party/tree-sitter/src/lexer.c
+    third_party/tree-sitter/src/lib.c
+    third_party/tree-sitter/src/node.c
+    third_party/tree-sitter/src/parser.c
+    third_party/tree-sitter/src/query.c
+    third_party/tree-sitter/src/stack.c
+    third_party/tree-sitter/src/subtree.c
+    third_party/tree-sitter/src/tree.c
+    third_party/tree-sitter/src/tree_cursor.c
+    third_party/tree-sitter/src/wasm_store.c
+)
+target_include_directories(tree-sitter PUBLIC third_party/tree-sitter/include)
+
+function(loom_add_grammar target lang)
+    add_library(${target} STATIC third_party/tree-sitter-${lang}/src/parser.c)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tree-sitter-${lang}/src/scanner.c")
+        target_sources(${target} PRIVATE third_party/tree-sitter-${lang}/src/scanner.c)
+    endif()
+    target_include_directories(${target} PRIVATE third_party/tree-sitter-grammars/include)
+    target_link_libraries(${target} PRIVATE tree-sitter)
+endfunction()
+
+loom_add_grammar(ts-grammar-cpp cpp)
+# The C++ grammar was generated for ABI 14; its compatibility header restores
+# the old field names while keeping the current struct layout.
+target_include_directories(ts-grammar-cpp BEFORE PRIVATE third_party/tree-sitter-cpp/include)
+loom_add_grammar(ts-grammar-python python)
+loom_add_grammar(ts-grammar-javascript javascript)
+
+foreach(target tree-sitter ts-grammar-cpp ts-grammar-python ts-grammar-javascript)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /w)
+    else()
+        target_compile_options(${target} PRIVATE -w)
+    endif()
+endforeach()
+
+# ---------------------------------------------------------------------------
+# Application library
+# ---------------------------------------------------------------------------
+
+add_library(loom_lib STATIC
+    src/core/LanguageDetector.cpp
+    src/core/LanguageDetector.h
     src/editor/CodeEditor.cpp
     src/editor/CodeEditor.h
+    src/editor/EditorArea.cpp
+    src/editor/EditorArea.h
+    src/editor/FindReplaceBar.cpp
+    src/editor/FindReplaceBar.h
+    src/editor/SyntaxLanguage.cpp
+    src/editor/SyntaxLanguage.h
+    src/editor/TreeSitterHighlighter.cpp
+    src/editor/TreeSitterHighlighter.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
 )
 
-target_include_directories(loom PRIVATE src)
-target_link_libraries(loom PRIVATE Qt6::Widgets)
+target_include_directories(loom_lib PUBLIC src)
+target_link_libraries(loom_lib PUBLIC
+    Qt6::Widgets
+    Qt6::Concurrent
+    tree-sitter
+    ts-grammar-cpp
+    ts-grammar-python
+    ts-grammar-javascript
+)
+
+# ---------------------------------------------------------------------------
+# Application
+# ---------------------------------------------------------------------------
+
+qt_add_executable(loom
+    src/app/main.cpp
+    resources/resources.qrc
+)
+target_link_libraries(loom PRIVATE loom_lib)
 
 set_target_properties(loom PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
 )
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+enable_testing()
+
+add_executable(loom_unit_tests
+    tests/unit/test_language_detector.cpp
+    tests/unit/test_syntax.cpp
+    resources/resources.qrc
+)
+target_link_libraries(loom_unit_tests PRIVATE loom_lib Catch2::Catch2WithMain)
+add_test(NAME loom_unit_tests COMMAND loom_unit_tests)
+
+add_executable(loom_ui_tests
+    tests/ui/test_editor_area.cpp
+    resources/resources.qrc
+)
+target_link_libraries(loom_ui_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_ui_tests COMMAND loom_ui_tests)
+set_tests_properties(loom_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

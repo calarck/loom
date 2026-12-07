@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "editor/CodeEditor.h"
+#include "editor/EditorArea.h"
+
+#include <QFile>
+#include <QLineEdit>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+using namespace loom;
+
+class TestEditorArea : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void openFileCreatesOneTab();
+    void openingSameFileFocusesExistingTab();
+    void savePreservesCrlf();
+    void findBarSelectsNextMatch();
+};
+
+void TestEditorArea::openFileCreatesOneTab()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("sample.py"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("def f():\n    return 1\n");
+    file.close();
+
+    EditorArea area;
+    QString error;
+    CodeEditor* editor = area.openFile(path, &error);
+    QVERIFY2(editor != nullptr, qPrintable(error));
+    QCOMPARE(area.count(), 1);
+    QCOMPARE(editor->toPlainText(), QStringLiteral("def f():\n    return 1\n"));
+}
+
+void TestEditorArea::openingSameFileFocusesExistingTab()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("sample.js"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("const x = 1;\n");
+    file.close();
+
+    EditorArea area;
+    CodeEditor* first = area.openFile(path);
+    CodeEditor* second = area.openFile(path);
+    QVERIFY(first != nullptr);
+    QCOMPARE(first, second);
+    QCOMPARE(area.count(), 1);
+}
+
+void TestEditorArea::savePreservesCrlf()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("crlf.txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\r\nb\r\n");
+    file.close();
+
+    EditorArea area;
+    CodeEditor* editor = area.openFile(path);
+    QVERIFY(editor != nullptr);
+    QCOMPARE(area.currentLineEnding(), QStringLiteral("CRLF"));
+
+    editor->moveCursor(QTextCursor::End);
+    editor->insertPlainText(QStringLiteral("c"));
+    QVERIFY(area.saveDocumentTo(editor, path));
+
+    QFile saved(path);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QCOMPARE(saved.readAll(), QByteArray("a\r\nb\r\nc"));
+}
+
+void TestEditorArea::findBarSelectsNextMatch()
+{
+    EditorArea area;
+    CodeEditor* editor = area.newDocument();
+    QVERIFY(editor != nullptr);
+
+    editor->setPlainText(QStringLiteral("alpha beta alpha"));
+    editor->showFindBar();
+
+    auto* find = editor->findChild<QLineEdit*>(QStringLiteral("FindField"));
+    QVERIFY(find != nullptr);
+
+    find->setText(QStringLiteral("alpha"));
+    QTest::keyClick(find, Qt::Key_Return);
+    QCOMPARE(editor->textCursor().selectedText(), QStringLiteral("alpha"));
+    QCOMPARE(editor->textCursor().selectionStart(), 0);
+
+    QTest::keyClick(find, Qt::Key_Return);
+    QCOMPARE(editor->textCursor().selectedText(), QStringLiteral("alpha"));
+    QCOMPARE(editor->textCursor().selectionStart(), 11);
+}
+
+QTEST_MAIN(TestEditorArea)
+
+#include "test_editor_area.moc"

@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "editor/EditorArea.h"
+
+#include "editor/CodeEditor.h"
+
+#include <QAbstractButton>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QFutureWatcher>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollBar>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
+
+namespace loom {
+
+EditorArea::EditorArea(QWidget* parent)
+    : QTabWidget(parent), m_watcher(new QFileSystemWatcher(this)), m_watchTimer(new QTimer(this))
+{
+    setDocumentMode(true);
+    setMovable(true);
+    setTabsClosable(true);
+
+    m_watchTimer->setSingleShot(true);
+    m_watchTimer->setInterval(200);
+
+    connect(this, &QTabWidget::tabCloseRequested, this, &EditorArea::closeTab);
+    connect(this, &QTabWidget::currentChanged, this, [this](int) { emit currentDocumentChanged(); });
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &EditorArea::onFileChanged);
+    connect(m_watchTimer, &QTimer::timeout, this, &EditorArea::processPendingWatches);
+}
+
+EditorArea::~EditorArea() = default;
+
+CodeEditor* EditorArea::currentEditor() const { return qobject_cast<CodeEditor*>(currentWidget()); }
+
+QString EditorArea::currentPath() const
+{
+    const OpenDocument* doc = documentFor(currentEditor());
+    return doc ? doc->path : QString();
+}
+
+QString EditorArea::currentLineEnding() const
+{
+    const OpenDocument* doc = documentFor(currentEditor());
+    return doc ? doc->lineEnding : QStringLiteral("LF");
+}
+
+CodeEditor* EditorArea::newDocument()
+{
+    if (CodeEditor* editor = currentEditor()) {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && doc->path.isEmpty() && !editor->document()->isModified()) {
+            return editor;
+        }
+    }
+
+    ++m_untitledCounter;
+    return createEditor(QString(), QString(), QStringLiteral("LF"), tr("Untitled %1").arg(m_untitledCounter));
+}
+
+CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
+{
+    const QString absolutePath = QFileInfo(path).absoluteFilePath();
+
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        if (!it->path.isEmpty() && QFileInfo(it->path).absoluteFilePath() == absolutePath) {
+            setCurrentWidget(it.key());
+            return it.key();
+        }
+    }
+
+    QString error;
+    const QByteArray data = readFileBytes(absolutePath, &error);
+    if (!error.isEmpty()) {
+        if (errorMessage) {
+            *errorMessage = error;
+        }
+        return nullptr;
+    }
+
+    QString text = QString::fromUtf8(data);
+    if (text.startsWith(QChar(0xFEFF))) {
+        text.remove(0, 1);
+    }
+
+    const QString lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
+    CodeEditor* editor = createEditor(text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName());
+
+    if (OpenDocument* doc = documentFor(editor)) {
+        doc->diskHash = hashBytes(data);
+        if (!m_watcher->files().contains(absolutePath)) {
+            m_watcher->addPath(absolutePath);
+        }
+    }
+
+    return editor;
+}
+
+bool EditorArea::saveCurrent()
+{
+    CodeEditor* editor = currentEditor();
+    return editor ? saveDocument(editor) : false;
+}
+
+bool EditorArea::saveCurrentAs()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor) {
+        return false;
+    }
+
+    const OpenDocument* doc = documentFor(editor);
+    const QString startPath = doc && !doc->path.isEmpty() ? doc->path : QDir::currentPath();
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save File As"), startPath);
+    if (path.isEmpty()) {
+        return false;
+    }
+
+    return saveDocumentTo(editor, path);
+}
+
+bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
+{
+    OpenDocument* doc = documentFor(editor);
+    if (!doc) {
+        return false;
+    }
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QMessageBox::warning(this, tr("Loom"), tr("Cannot save file:\n%1").arg(path));
+        return false;
+    }
+
+    QString text = editor->toPlainText();
+    if (doc->lineEnding == QStringLiteral("CRLF")) {
+        text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+    }
+
+    const QByteArray data = text.toUtf8();
+    if (file.write(data) != data.size()) {
+        QMessageBox::warning(this, tr("Loom"), tr("Failed while writing:\n%1").arg(path));
+        return false;
+    }
+    file.close();
+
+    const QString previousPath = doc->path;
+    doc->path = QFileInfo(path).absoluteFilePath();
+    doc->title = QFileInfo(path).fileName();
+    doc->diskHash = hashBytes(data);
+
+    if (!previousPath.isEmpty() && previousPath != doc->path) {
+        m_watcher->removePath(previousPath);
+    }
+    if (!m_watcher->files().contains(doc->path)) {
+        m_watcher->addPath(doc->path);
+    }
+
+    editor->document()->setModified(false);
+    updateTabTitle(editor);
+
+    const int index = indexOf(editor);
+    if (index >= 0) {
+        setTabToolTip(index, QDir::toNativeSeparators(doc->path));
+    }
+    editor->setLanguageForPath(doc->path);
+
+    emit statusMessage(tr("Saved %1").arg(doc->title));
+    return true;
+}
+
+bool EditorArea::maybeSaveAll()
+{
+    const auto editors = m_documents.keys();
+    for (CodeEditor* editor : editors) {
+        if (!maybeSave(editor)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void EditorArea::refreshSyntaxThemes()
+{
+    for (CodeEditor* editor : m_documents.keys()) {
+        editor->refreshSyntaxTheme();
+    }
+}
+
+void EditorArea::closeTab(int index)
+{
+    auto* editor = qobject_cast<CodeEditor*>(widget(index));
+    if (!editor) {
+        return;
+    }
+
+    if (!maybeSave(editor)) {
+        return;
+    }
+
+    const OpenDocument* doc = documentFor(editor);
+    if (doc && !doc->path.isEmpty()) {
+        m_watcher->removePath(doc->path);
+    }
+
+    removeTab(index);
+    m_documents.remove(editor);
+    editor->deleteLater();
+
+    if (count() == 0) {
+        newDocument();
+    }
+
+    emit currentDocumentChanged();
+}
+
+CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, const QString& lineEnding,
+                                     const QString& title)
+{
+    auto* editor = new CodeEditor(this);
+    editor->setPlainText(text);
+    editor->document()->setModified(false);
+
+    const int index = addTab(editor, title);
+    setCurrentIndex(index);
+
+    OpenDocument doc;
+    doc.editor = editor;
+    doc.path = path;
+    doc.title = title;
+    doc.lineEnding = lineEnding;
+    m_documents.insert(editor, doc);
+
+    connectEditor(editor);
+    updateTabTitle(editor);
+    setTabToolTip(index, path.isEmpty() ? title : QDir::toNativeSeparators(path));
+    editor->setLanguageForPath(path);
+
+    if (!path.isEmpty() && !m_watcher->files().contains(path)) {
+        m_watcher->addPath(path);
+    }
+
+    return editor;
+}
+
+OpenDocument* EditorArea::documentFor(CodeEditor* editor)
+{
+    auto it = m_documents.find(editor);
+    return it == m_documents.end() ? nullptr : &it.value();
+}
+
+const OpenDocument* EditorArea::documentFor(CodeEditor* editor) const
+{
+    auto it = m_documents.constFind(editor);
+    return it == m_documents.cend() ? nullptr : &it.value();
+}
+
+void EditorArea::connectEditor(CodeEditor* editor)
+{
+    connect(editor, &QPlainTextEdit::cursorPositionChanged, this, &EditorArea::currentDocumentChanged);
+    connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor](bool modified) {
+        updateTabTitle(editor);
+        emit documentModified(editor, modified);
+        if (editor == currentEditor()) {
+            emit currentDocumentChanged();
+        }
+    });
+}
+
+void EditorArea::updateTabTitle(CodeEditor* editor)
+{
+    const OpenDocument* doc = documentFor(editor);
+    const int index = indexOf(editor);
+    if (!doc || index < 0) {
+        return;
+    }
+
+    QString title = doc->title.isEmpty() ? tr("Untitled") : doc->title;
+    if (editor->document()->isModified()) {
+        title += QLatin1Char('*');
+    }
+    setTabText(index, title);
+}
+
+bool EditorArea::maybeSave(CodeEditor* editor)
+{
+    if (!editor->document()->isModified()) {
+        return true;
+    }
+
+    const int index = indexOf(editor);
+    const QString name = index >= 0 ? tabText(index) : tr("Document");
+    const QMessageBox::StandardButton answer =
+        QMessageBox::warning(this, tr("Loom"), tr("'%1' has unsaved changes.\nSave before closing?").arg(name),
+                             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+
+    if (answer == QMessageBox::Save) {
+        return saveDocument(editor);
+    }
+    return answer == QMessageBox::Discard;
+}
+
+bool EditorArea::saveDocument(CodeEditor* editor)
+{
+    const OpenDocument* doc = documentFor(editor);
+    if (!doc) {
+        return false;
+    }
+
+    if (!doc->path.isEmpty()) {
+        return saveDocumentTo(editor, doc->path);
+    }
+
+    const QString path = QFileDialog::getSaveFileName(this, tr("Save File As"), QDir::currentPath());
+    if (path.isEmpty()) {
+        return false;
+    }
+    return saveDocumentTo(editor, path);
+}
+
+void EditorArea::onFileChanged(const QString& path)
+{
+    m_pendingWatchedPaths.insert(path);
+    m_watchTimer->start();
+}
+
+void EditorArea::processPendingWatches()
+{
+    const QSet<QString> paths = m_pendingWatchedPaths;
+    m_pendingWatchedPaths.clear();
+
+    for (const QString& path : paths) {
+        if (QFileInfo::exists(path) && !m_watcher->files().contains(path)) {
+            m_watcher->addPath(path);
+        }
+
+        auto* watcher = new QFutureWatcher<QByteArray>(this);
+        watcher->setProperty("loomPath", path);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+            const QString changedPath = watcher->property("loomPath").toString();
+            const QByteArray data = watcher->result();
+            watcher->deleteLater();
+            handleExternalChange(changedPath, data);
+        });
+        watcher->setFuture(QtConcurrent::run([path] {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                return QByteArray();
+            }
+            return file.readAll();
+        }));
+    }
+}
+
+void EditorArea::handleExternalChange(const QString& path, const QByteArray& data)
+{
+    OpenDocument* doc = nullptr;
+    for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
+        if (it->path == path) {
+            doc = &it.value();
+            break;
+        }
+    }
+
+    if (!doc) {
+        m_watcher->removePath(path);
+        return;
+    }
+
+    if (!QFileInfo::exists(path)) {
+        m_watcher->removePath(path);
+
+        const QMessageBox::StandardButton answer = QMessageBox::question(
+            this, tr("File Deleted"), tr("'%1' was deleted on disk.\nClose the tab?").arg(doc->title),
+            QMessageBox::Yes | QMessageBox::No);
+
+        if (answer == QMessageBox::Yes) {
+            const int index = indexOf(doc->editor);
+            if (index >= 0) {
+                closeTab(index);
+            }
+        } else {
+            emit statusMessage(tr("Deleted on disk: %1").arg(doc->title));
+        }
+        return;
+    }
+
+    const QByteArray diskHash = hashBytes(data);
+    if (diskHash == doc->diskHash) {
+        if (!m_watcher->files().contains(path)) {
+            m_watcher->addPath(path);
+        }
+        return;
+    }
+
+    if (!doc->editor->document()->isModified()) {
+        reloadDocument(*doc, data);
+        return;
+    }
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Warning);
+    box.setWindowTitle(tr("File Changed on Disk"));
+    box.setText(tr("'%1' changed on disk while you have unsaved changes.").arg(doc->title));
+    box.setInformativeText(tr("Reload the disk version and lose your changes, or keep your version?"));
+    QAbstractButton* reload = box.addButton(tr("Reload from Disk"), QMessageBox::DestructiveRole);
+    QAbstractButton* keep = box.addButton(tr("Keep My Version"), QMessageBox::RejectRole);
+    box.exec();
+
+    if (box.clickedButton() == reload) {
+        reloadDocument(*doc, data);
+    } else if (box.clickedButton() == keep) {
+        doc->diskHash = diskHash;
+        if (!m_watcher->files().contains(path)) {
+            m_watcher->addPath(path);
+        }
+        emit statusMessage(tr("Kept local version of %1").arg(doc->title));
+    }
+}
+
+void EditorArea::reloadDocument(OpenDocument& doc, const QByteArray& data)
+{
+    CodeEditor* editor = doc.editor;
+    const int position = editor->textCursor().position();
+    const int scrollValue = editor->verticalScrollBar()->value();
+
+    QString text = QString::fromUtf8(data);
+    if (text.startsWith(QChar(0xFEFF))) {
+        text.remove(0, 1);
+    }
+
+    doc.lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
+    doc.diskHash = hashBytes(data);
+
+    editor->setPlainText(text);
+    editor->document()->setModified(false);
+
+    QTextCursor cursor(editor->document());
+    cursor.setPosition(qMin(position, qMax(0, editor->document()->characterCount() - 1)));
+    editor->setTextCursor(cursor);
+    editor->verticalScrollBar()->setValue(scrollValue);
+    editor->setLanguageForPath(doc.path);
+    updateTabTitle(editor);
+
+    if (!doc.path.isEmpty() && !m_watcher->files().contains(doc.path)) {
+        m_watcher->addPath(doc.path);
+    }
+
+    emit statusMessage(tr("Reloaded %1 from disk").arg(doc.title));
+}
+
+QByteArray EditorArea::readFileBytes(const QString& path, QString* errorMessage)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("Cannot open file: %1").arg(path);
+        }
+        return {};
+    }
+    return file.readAll();
+}
+
+QByteArray EditorArea::hashBytes(const QByteArray& data)
+{
+    return QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+}
+
+} // namespace loom

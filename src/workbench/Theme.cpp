@@ -8,6 +8,51 @@
 
 namespace loom {
 
+Theme::Variant Theme::s_variant = Theme::Variant::Dark;
+
+Theme::Variant Theme::currentVariant() { return s_variant; }
+
+SyntaxColors Theme::syntaxColors(Variant variant)
+{
+    if (variant == Variant::Light) {
+        return SyntaxColors{
+            .keyword = QColor(QStringLiteral("#0033b3")),
+            .string = QColor(QStringLiteral("#067d17")),
+            .comment = QColor(QStringLiteral("#8c8c8c")),
+            .number = QColor(QStringLiteral("#1750eb")),
+            .type = QColor(QStringLiteral("#267f99")),
+            .function = QColor(QStringLiteral("#00627a")),
+            .variable = QColor(QStringLiteral("#1f2329")),
+            .constant = QColor(QStringLiteral("#871094")),
+            .operatorColor = QColor(QStringLiteral("#1f2329")),
+            .punctuation = QColor(QStringLiteral("#1f2329")),
+            .preprocessor = QColor(QStringLiteral("#871094")),
+            .property = QColor(QStringLiteral("#871094")),
+            .namespaceColor = QColor(QStringLiteral("#267f99")),
+            .label = QColor(QStringLiteral("#00627a")),
+            .builtin = QColor(QStringLiteral("#0033b3")),
+        };
+    }
+
+    return SyntaxColors{
+        .keyword = QColor(QStringLiteral("#cf8e6d")),
+        .string = QColor(QStringLiteral("#6aab73")),
+        .comment = QColor(QStringLiteral("#7a7e85")),
+        .number = QColor(QStringLiteral("#2aacb8")),
+        .type = QColor(QStringLiteral("#56a8f5")),
+        .function = QColor(QStringLiteral("#ffc66d")),
+        .variable = QColor(QStringLiteral("#c8ccd4")),
+        .constant = QColor(QStringLiteral("#9876aa")),
+        .operatorColor = QColor(QStringLiteral("#a9b7c6")),
+        .punctuation = QColor(QStringLiteral("#a9b7c6")),
+        .preprocessor = QColor(QStringLiteral("#cc7832")),
+        .property = QColor(QStringLiteral("#9876aa")),
+        .namespaceColor = QColor(QStringLiteral("#a9b7c6")),
+        .label = QColor(QStringLiteral("#b5b6e3")),
+        .builtin = QColor(QStringLiteral("#2aacb8")),
+    };
+}
+
 ThemeTokens Theme::tokens(Variant variant)
 {
     if (variant == Variant::Light) {
@@ -45,6 +90,7 @@ ThemeTokens Theme::tokens(Variant variant)
 
 void Theme::apply(QApplication& app, Variant variant)
 {
+    s_variant = variant;
     const ThemeTokens t = tokens(variant);
 
     QPalette palette;
@@ -209,6 +255,26 @@ QLineEdit {
 }
 QLineEdit:focus {
     border: 1px solid {accent};
+}
+QFrame#FindBar {
+    background: {elevated};
+    border: 1px solid {border};
+    border-radius: 6px;
+}
+QFrame#FindBar QLineEdit {
+    background: {island};
+    padding: 3px 6px;
+}
+QFrame#FindBar QToolButton {
+    padding: 3px 6px;
+}
+QFrame#FindBar QToolButton:checked {
+    background: {accent};
+    color: white;
+}
+QLabel#FindResult {
+    color: {textMuted};
+    padding-left: 4px;
 }
 QSplitter::handle {
     background: transparent;

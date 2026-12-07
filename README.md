@@ -9,12 +9,15 @@
 
 - [x] CMake + Qt 6 Widgets 工程
 - [x] Islands 风格主窗口（浅色/深色主题）
+- [x] 多标签编辑器（每个标签独立编辑器、脏状态、关闭确认）
 - [x] 文件打开/保存/另存为
 - [x] 带行号的代码编辑器控件
+- [x] Tree-sitter 语法高亮（C++ / Python / JavaScript）
+- [x] 文件监听与外部修改冲突处理
+- [x] 嵌入式查找/替换栏
 - [x] 项目树、底部工具窗口、AI 面板占位
 - [x] 状态栏（行列、编码、语言、LSP、ACP）
-- [ ] 多标签编辑器
-- [ ] Tree-sitter 语法高亮
+- [x] Catch2 单元测试 + Qt Test UI 测试
 - [ ] LSP 客户端（Node.js / Python）
 - [ ] ACP Agent 任务
 - [ ] 终端、Git、运行/调试
@@ -37,6 +40,19 @@ cmake --build --preset dev
 
 ```bash
 ./build/dev/loom
+```
+
+测试：
+
+```bash
+ctest --preset dev --output-on-failure
+```
+
+开发用自检：
+
+```bash
+QT_QPA_PLATFORM=offscreen ./build/dev/loom --smoke-test
+QT_QPA_PLATFORM=offscreen ./build/dev/loom --syntax-smoke
 ```
 
 无显示器环境可用：

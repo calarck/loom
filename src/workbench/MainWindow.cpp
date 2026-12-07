@@ -3,7 +3,9 @@
 
 #include "workbench/MainWindow.h"
 
+#include "core/LanguageDetector.h"
 #include "editor/CodeEditor.h"
+#include "editor/EditorArea.h"
 #include "workbench/Theme.h"
 
 #include <QAction>
@@ -12,13 +14,11 @@
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -30,7 +30,6 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextCursor>
-#include <QTextDocument>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -135,16 +134,16 @@ void MainWindow::createActions()
     m_undoAction = new QAction(tr("&Undo"), this);
     m_undoAction->setShortcut(QKeySequence::Undo);
     connect(m_undoAction, &QAction::triggered, this, [this] {
-        if (m_editor) {
-            m_editor->undo();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->undo();
         }
     });
 
     m_redoAction = new QAction(tr("&Redo"), this);
     m_redoAction->setShortcut(QKeySequence::Redo);
     connect(m_redoAction, &QAction::triggered, this, [this] {
-        if (m_editor) {
-            m_editor->redo();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->redo();
         }
     });
 
@@ -184,27 +183,32 @@ void MainWindow::createMenus()
     editMenu->addAction(m_redoAction);
     editMenu->addSeparator();
     addAction(editMenu, tr("Cu&t"), QKeySequence::Cut, this, [this] {
-        if (m_editor) {
-            m_editor->cut();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->cut();
         }
     });
     addAction(editMenu, tr("&Copy"), QKeySequence::Copy, this, [this] {
-        if (m_editor) {
-            m_editor->copy();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->copy();
         }
     });
     addAction(editMenu, tr("&Paste"), QKeySequence::Paste, this, [this] {
-        if (m_editor) {
-            m_editor->paste();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->paste();
         }
     });
     addAction(editMenu, tr("Select &All"), QKeySequence::SelectAll, this, [this] {
-        if (m_editor) {
-            m_editor->selectAll();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->selectAll();
         }
     });
     editMenu->addSeparator();
     editMenu->addAction(m_findAction);
+    addAction(editMenu, tr("&Replace..."), QKeySequence::Replace, this, [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            editor->showReplaceBar();
+        }
+    });
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_toggleThemeAction);
@@ -287,20 +291,16 @@ void MainWindow::createCentralArea()
     centerSplitter->setChildrenCollapsible(false);
     centerSplitter->setHandleWidth(6);
 
-    m_editorTabs = new QTabWidget(centerSplitter);
-    m_editorTabs->setDocumentMode(true);
-    m_editorTabs->setMovable(true);
-    m_editorTabs->setTabsClosable(false);
+    m_editorArea = new EditorArea(centerSplitter);
+    m_editorArea->newDocument();
 
-    m_editor = new CodeEditor(m_editorTabs);
-    m_editorTabs->addTab(m_editor, tr("Untitled"));
-
-    connect(m_editor, &QPlainTextEdit::cursorPositionChanged, this, &MainWindow::updateStatusBar);
-    connect(m_editor->document(), &QTextDocument::modificationChanged, this, &MainWindow::updateWindowTitle);
-    connect(m_editor->document(), &QTextDocument::undoAvailable, m_undoAction, &QAction::setEnabled);
-    connect(m_editor->document(), &QTextDocument::redoAvailable, m_redoAction, &QAction::setEnabled);
-    m_undoAction->setEnabled(false);
-    m_redoAction->setEnabled(false);
+    connect(m_editorArea, &EditorArea::currentDocumentChanged, this, [this] {
+        updateWindowTitle();
+        updateStatusBar();
+    });
+    connect(m_editorArea, &EditorArea::documentModified, this, [this](CodeEditor*, bool) { updateWindowTitle(); });
+    connect(m_editorArea, &EditorArea::statusMessage, this,
+            [this](const QString& message) { statusBar()->showMessage(message, 3000); });
 
     m_toolWindowTabs = new QTabWidget(centerSplitter);
     m_toolWindowTabs->setDocumentMode(true);
@@ -321,7 +321,7 @@ void MainWindow::createCentralArea()
     m_toolWindowTabs->addTab(terminal, tr("Terminal"));
     m_toolWindowTabs->addTab(runOutput, tr("Run"));
 
-    centerSplitter->addWidget(m_editorTabs);
+    centerSplitter->addWidget(m_editorArea);
     centerSplitter->addWidget(m_toolWindowTabs);
     centerSplitter->setStretchFactor(0, 4);
     centerSplitter->setStretchFactor(1, 1);
@@ -399,22 +399,18 @@ void MainWindow::createStatusBar()
 
 void MainWindow::newFile()
 {
-    if (!maybeSave()) {
+    if (!m_editorArea) {
         return;
     }
 
-    m_currentPath.clear();
-    m_lineEnding = QStringLiteral("LF");
-    m_editor->clear();
-    m_editor->document()->setModified(false);
-    m_editorTabs->setTabText(0, tr("Untitled"));
+    m_editorArea->newDocument();
     updateWindowTitle();
     updateStatusBar();
 }
 
 void MainWindow::openFile()
 {
-    if (!maybeSave()) {
+    if (!m_editorArea) {
         return;
     }
 
@@ -423,7 +419,10 @@ void MainWindow::openFile()
         return;
     }
 
-    loadFile(path);
+    QString error;
+    if (!m_editorArea->openFile(path, &error) && !error.isEmpty()) {
+        QMessageBox::warning(this, tr("Loom"), error);
+    }
 }
 
 void MainWindow::openFolder()
@@ -439,112 +438,16 @@ void MainWindow::openFolder()
     updateWindowTitle();
 }
 
-bool MainWindow::loadFile(const QString& path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, tr("Loom"), tr("Cannot open file:\n%1").arg(path));
-        return false;
-    }
+bool MainWindow::saveFile() { return m_editorArea && m_editorArea->saveCurrent(); }
 
-    const QByteArray data = file.readAll();
-    QString text = QString::fromUtf8(data);
-    if (text.startsWith(QChar(0xFEFF))) {
-        text.remove(0, 1);
-    }
+bool MainWindow::saveFileAs() { return m_editorArea && m_editorArea->saveCurrentAs(); }
 
-    m_lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
-    m_currentPath = path;
-
-    m_editor->setPlainText(text);
-    m_editor->document()->setModified(false);
-    m_editorTabs->setTabText(0, QFileInfo(path).fileName());
-    updateWindowTitle();
-    updateStatusBar();
-    return true;
-}
-
-bool MainWindow::saveFile()
-{
-    if (m_currentPath.isEmpty()) {
-        return saveFileAs();
-    }
-    return saveTo(m_currentPath);
-}
-
-bool MainWindow::saveFileAs()
-{
-    const QString path = QFileDialog::getSaveFileName(
-        this, tr("Save File As"), m_currentPath.isEmpty() ? m_projectRoot : m_currentPath, tr("All Files (*)"));
-    if (path.isEmpty()) {
-        return false;
-    }
-    return saveTo(path);
-}
-
-bool MainWindow::saveTo(const QString& path)
-{
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        QMessageBox::warning(this, tr("Loom"), tr("Cannot save file:\n%1").arg(path));
-        return false;
-    }
-
-    QString text = m_editor->toPlainText();
-    if (m_lineEnding == QStringLiteral("CRLF")) {
-        text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
-    }
-
-    const QByteArray data = text.toUtf8();
-    if (file.write(data) != data.size()) {
-        QMessageBox::warning(this, tr("Loom"), tr("Failed while writing:\n%1").arg(path));
-        return false;
-    }
-
-    m_currentPath = path;
-    m_editor->document()->setModified(false);
-    m_editorTabs->setTabText(0, QFileInfo(path).fileName());
-    updateWindowTitle();
-    updateStatusBar();
-    return true;
-}
-
-bool MainWindow::maybeSave()
-{
-    if (!m_editor->document()->isModified()) {
-        return true;
-    }
-
-    const QMessageBox::StandardButton answer =
-        QMessageBox::warning(this, tr("Loom"), tr("The document has been modified.\nDo you want to save your changes?"),
-                             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
-
-    switch (answer) {
-    case QMessageBox::Save:
-        return saveFile();
-    case QMessageBox::Discard:
-        return true;
-    default:
-        return false;
-    }
-}
+bool MainWindow::maybeSave() { return m_editorArea ? m_editorArea->maybeSaveAll() : true; }
 
 void MainWindow::findText()
 {
-    bool ok = false;
-    const QString text = QInputDialog::getText(this, tr("Find"), tr("Find:"), QLineEdit::Normal,
-                                               m_editor->textCursor().selectedText(), &ok);
-    if (!ok || text.isEmpty()) {
-        return;
-    }
-
-    if (!m_editor->find(text)) {
-        QTextCursor cursor = m_editor->textCursor();
-        cursor.movePosition(QTextCursor::Start);
-        m_editor->setTextCursor(cursor);
-        if (!m_editor->find(text)) {
-            statusBar()->showMessage(tr("Not found: %1").arg(text), 2000);
-        }
+    if (CodeEditor* editor = currentEditor()) {
+        editor->showFindBar();
     }
 }
 
@@ -552,6 +455,9 @@ void MainWindow::toggleTheme()
 {
     m_themeVariant = m_themeVariant == Theme::Variant::Dark ? Theme::Variant::Light : Theme::Variant::Dark;
     Theme::apply(*qApp, m_themeVariant);
+    if (m_editorArea) {
+        m_editorArea->refreshSyntaxThemes();
+    }
     update();
 }
 
@@ -567,57 +473,40 @@ void MainWindow::showAbout()
 
 void MainWindow::updateWindowTitle()
 {
-    const QString name = m_currentPath.isEmpty() ? tr("Untitled") : QFileInfo(m_currentPath).fileName();
-    const bool modified = m_editor && m_editor->document()->isModified();
-    setWindowTitle(QStringLiteral("%1%2 - Loom").arg(name, modified ? QStringLiteral("*") : QString()));
+    if (!m_editorArea) {
+        setWindowTitle(tr("Loom"));
+        return;
+    }
+
+    const QString tab = m_editorArea->tabText(m_editorArea->currentIndex());
+    setWindowTitle(tab.isEmpty() ? tr("Loom") : QStringLiteral("%1 - Loom").arg(tab));
 }
 
 void MainWindow::updateStatusBar()
 {
-    if (!m_editor || !m_positionLabel) {
+    if (!m_positionLabel || !m_editorArea) {
         return;
     }
 
-    const QTextCursor cursor = m_editor->textCursor();
+    CodeEditor* editor = m_editorArea->currentEditor();
+    if (!editor) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
     const int line = cursor.blockNumber() + 1;
     const int column = cursor.positionInBlock() + 1;
 
     m_positionLabel->setText(tr("Ln %1, Col %2").arg(line).arg(column));
     m_encodingLabel->setText(tr("UTF-8"));
-    m_lineEndingLabel->setText(m_lineEnding);
-    m_languageLabel->setText(languageForPath(m_currentPath));
+    m_lineEndingLabel->setText(m_editorArea->currentLineEnding());
+    m_languageLabel->setText(languageForPath(m_editorArea->currentPath()));
     m_lspLabel->setText(tr("LSP: off"));
     m_agentLabel->setText(tr("ACP: idle"));
 }
 
-QString MainWindow::languageForPath(const QString& path) const
-{
-    const QString suffix = QFileInfo(path).suffix().toLower();
+CodeEditor* MainWindow::currentEditor() const { return m_editorArea ? m_editorArea->currentEditor() : nullptr; }
 
-    if (suffix == QStringLiteral("cpp") || suffix == QStringLiteral("cc") || suffix == QStringLiteral("cxx") ||
-        suffix == QStringLiteral("h") || suffix == QStringLiteral("hpp")) {
-        return QStringLiteral("C++");
-    }
-    if (suffix == QStringLiteral("py")) {
-        return QStringLiteral("Python");
-    }
-    if (suffix == QStringLiteral("js") || suffix == QStringLiteral("mjs") || suffix == QStringLiteral("cjs")) {
-        return QStringLiteral("JavaScript");
-    }
-    if (suffix == QStringLiteral("ts") || suffix == QStringLiteral("tsx")) {
-        return QStringLiteral("TypeScript");
-    }
-    if (suffix == QStringLiteral("json")) {
-        return QStringLiteral("JSON");
-    }
-    if (suffix == QStringLiteral("md")) {
-        return QStringLiteral("Markdown");
-    }
-    if (suffix == QStringLiteral("toml")) {
-        return QStringLiteral("TOML");
-    }
-
-    return tr("Plain Text");
-}
+QString MainWindow::languageForPath(const QString& path) const { return languageNameForPath(path); }
 
 } // namespace loom

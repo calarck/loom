@@ -4,8 +4,13 @@
 #include "workbench/MainWindow.h"
 #include "workbench/Theme.h"
 
+#include "editor/SyntaxLanguage.h"
+#include "editor/TreeSitterHighlighter.h"
+
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDebug>
+#include <QHash>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QTimer>
@@ -22,6 +27,32 @@ int main(int argc, char* argv[])
     }
 
     loom::Theme::apply(app, loom::Theme::Variant::Dark);
+
+    if (app.arguments().contains(QStringLiteral("--syntax-smoke"))) {
+        bool ok = true;
+        const QHash<QString, QString> samples{
+            {QStringLiteral("cpp"),
+             QStringLiteral("#include <vector>\nclass Foo {\npublic:\n    int value = 42;\n};\n")},
+            {QStringLiteral("python"),
+             QStringLiteral("def greet(name: str) -> str:\n    # comment\n    return f\"hello {name}\"\n")},
+            {QStringLiteral("javascript"),
+             QStringLiteral("export function add(a, b) {\n  // comment\n  return a + b;\n}\n")},
+        };
+        for (auto it = samples.cbegin(); it != samples.cend(); ++it) {
+            loom::SyntaxLanguage* language = loom::SyntaxRegistry::instance().languageById(it.key());
+            const auto spans = language ? loom::TreeSitterHighlighter::computeSpans(language, it.value())
+                                        : QVector<QVector<loom::SyntaxSpan>>{};
+            int count = 0;
+            for (const auto& line : spans) {
+                count += line.size();
+            }
+            if (!language || count == 0) {
+                qWarning() << "Syntax smoke failed for" << it.key() << "spans:" << count;
+                ok = false;
+            }
+        }
+        return ok ? 0 : 1;
+    }
 
     loom::MainWindow window;
     window.show();

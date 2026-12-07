@@ -1,0 +1,41 @@
+Loom IDE
+Copyright (C) 2026 The Loom IDE contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+--------------------------------------------------------------------------------
+
+Third-party components
+
+Qt 6 (https://www.qt.io)
+  Copyright (C) The Qt Company Ltd. and contributors.
+  Licensed under the GNU Lesser General Public License v3 (LGPL-3.0) or the
+  GNU General Public License v3 (GPL-3.0), depending on the module.
+  Qt source code is available at https://download.qt.io/official_releases/qt/
+  Qt is a trademark of The Qt Company Ltd. Loom IDE is not affiliated with or
+  endorsed by The Qt Company.
+
+Tree-sitter (https://github.com/tree-sitter/tree-sitter) - MIT
+tree-sitter-cpp, tree-sitter-python, tree-sitter-javascript - MIT
+
+Catch2 (https://github.com/catchorg/Catch2) - BSL-1.0 (tests only)
+
+--------------------------------------------------------------------------------
+
+Design and feature planning was informed by OpenIDEA
+(https://github.com/l0ng-ai/openidea), Copyright 2026 OpenIDEA contributors,
+licensed under the Apache License 2.0. No OpenIDEA source code is included.
+
+Loom IDE is not affiliated with JetBrains s.r.o. IntelliJ IDEA is a trademark
+of JetBrains s.r.o.

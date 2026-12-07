@@ -18,6 +18,7 @@ class QTreeView;
 namespace loom {
 
 class CodeEditor;
+class EditorArea;
 
 class MainWindow : public QMainWindow
 {
@@ -36,13 +37,12 @@ private:
     void createCentralArea();
     void createStatusBar();
 
+    CodeEditor* currentEditor() const;
     void newFile();
     void openFile();
     void openFolder();
     bool saveFile();
     bool saveFileAs();
-    bool saveTo(const QString& path);
-    bool loadFile(const QString& path);
     bool maybeSave();
     void findText();
     void toggleTheme();
@@ -52,8 +52,7 @@ private:
     void updateStatusBar();
     QString languageForPath(const QString& path) const;
 
-    CodeEditor* m_editor = nullptr;
-    QTabWidget* m_editorTabs = nullptr;
+    EditorArea* m_editorArea = nullptr;
     QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;
@@ -74,9 +73,7 @@ private:
     QAction* m_findAction = nullptr;
     QAction* m_toggleThemeAction = nullptr;
 
-    QString m_currentPath;
     QString m_projectRoot;
-    QString m_lineEnding = QStringLiteral("LF");
     Theme::Variant m_themeVariant = Theme::Variant::Dark;
 };
 

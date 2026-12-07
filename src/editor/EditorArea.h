@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#pragma once
+
+#include <QByteArray>
+#include <QHash>
+#include <QSet>
+#include <QString>
+#include <QTabWidget>
+
+class QFileSystemWatcher;
+class QTimer;
+
+namespace loom {
+
+class CodeEditor;
+
+struct OpenDocument
+{
+    CodeEditor* editor = nullptr;
+    QString path;
+    QString title;
+    QString lineEnding = QStringLiteral("LF");
+    QByteArray diskHash;
+};
+
+class EditorArea : public QTabWidget
+{
+    Q_OBJECT
+
+public:
+    explicit EditorArea(QWidget* parent = nullptr);
+    ~EditorArea() override;
+
+    CodeEditor* currentEditor() const;
+    QString currentPath() const;
+    QString currentLineEnding() const;
+
+    CodeEditor* newDocument();
+    CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
+
+    bool saveCurrent();
+    bool saveCurrentAs();
+    bool saveDocumentTo(CodeEditor* editor, const QString& path);
+    bool maybeSaveAll();
+    void refreshSyntaxThemes();
+
+public slots:
+    void closeTab(int index);
+
+signals:
+    void currentDocumentChanged();
+    void documentModified(CodeEditor* editor, bool modified);
+    void statusMessage(const QString& message);
+
+private:
+    CodeEditor* createEditor(const QString& text, const QString& path, const QString& lineEnding, const QString& title);
+    OpenDocument* documentFor(CodeEditor* editor);
+    const OpenDocument* documentFor(CodeEditor* editor) const;
+    void connectEditor(CodeEditor* editor);
+    void updateTabTitle(CodeEditor* editor);
+    bool maybeSave(CodeEditor* editor);
+    bool saveDocument(CodeEditor* editor);
+    void onFileChanged(const QString& path);
+    void processPendingWatches();
+    void handleExternalChange(const QString& path, const QByteArray& data);
+    void reloadDocument(OpenDocument& document, const QByteArray& data);
+    static QByteArray readFileBytes(const QString& path, QString* errorMessage);
+    static QByteArray hashBytes(const QByteArray& data);
+
+    QHash<CodeEditor*, OpenDocument> m_documents;
+    QFileSystemWatcher* m_watcher = nullptr;
+    QTimer* m_watchTimer = nullptr;
+    QSet<QString> m_pendingWatchedPaths;
+    int m_untitledCounter = 0;
+};
+
+} // namespace loom

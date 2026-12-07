@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/syntax">
+        <file alias="cpp/highlights.scm">syntax/cpp/highlights.scm</file>
+        <file alias="python/highlights.scm">syntax/python/highlights.scm</file>
+        <file alias="javascript/highlights.scm">syntax/javascript/highlights.scm</file>
+    </qresource>
+</RCC>

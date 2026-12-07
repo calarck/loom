@@ -7,6 +7,9 @@
 
 namespace loom {
 
+class FindReplaceBar;
+class TreeSitterHighlighter;
+
 class CodeEditor : public QPlainTextEdit
 {
     Q_OBJECT
@@ -16,6 +19,10 @@ public:
 
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent* event);
+    void setLanguageForPath(const QString& path);
+    void refreshSyntaxTheme();
+    void showFindBar();
+    void showReplaceBar();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -27,6 +34,9 @@ private slots:
 
 private:
     QWidget* m_lineNumberArea = nullptr;
+    TreeSitterHighlighter* m_highlighter = nullptr;
+    FindReplaceBar* m_findBar = nullptr;
+    void positionFindBar();
 };
 
 } // namespace loom

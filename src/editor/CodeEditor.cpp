@@ -3,6 +3,10 @@
 
 #include "editor/CodeEditor.h"
 
+#include "editor/FindReplaceBar.h"
+#include "editor/SyntaxLanguage.h"
+#include "editor/TreeSitterHighlighter.h"
+
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QPaintEvent>
@@ -47,6 +51,56 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
 
     updateLineNumberAreaWidth(0);
     highlightCurrentLine();
+
+    m_highlighter = new TreeSitterHighlighter(document());
+
+    m_findBar = new FindReplaceBar(this);
+    m_findBar->hide();
+}
+
+void CodeEditor::setLanguageForPath(const QString& path)
+{
+    if (m_highlighter) {
+        m_highlighter->setLanguage(SyntaxRegistry::instance().languageForPath(path));
+    }
+}
+
+void CodeEditor::refreshSyntaxTheme()
+{
+    if (m_highlighter) {
+        m_highlighter->refreshTheme();
+    }
+}
+
+void CodeEditor::showFindBar()
+{
+    if (!m_findBar) {
+        return;
+    }
+    m_findBar->showFind();
+    positionFindBar();
+}
+
+void CodeEditor::showReplaceBar()
+{
+    if (!m_findBar) {
+        return;
+    }
+    m_findBar->showReplace();
+    positionFindBar();
+}
+
+void CodeEditor::positionFindBar()
+{
+    if (!m_findBar || !m_findBar->isVisible()) {
+        return;
+    }
+
+    const int available = width() - lineNumberAreaWidth() - 40;
+    const int barWidth = qBound(320, available, 560);
+    m_findBar->resize(barWidth, m_findBar->sizeHint().height());
+    m_findBar->move(qMax(lineNumberAreaWidth() + 12, width() - barWidth - 20), 8);
+    m_findBar->raise();
 }
 
 int CodeEditor::lineNumberAreaWidth() const
@@ -91,6 +145,7 @@ void CodeEditor::resizeEvent(QResizeEvent* event)
 
     const QRect area = contentsRect();
     m_lineNumberArea->setGeometry(QRect(area.left(), area.top(), lineNumberAreaWidth(), area.height()));
+    positionFindBar();
 }
 
 void CodeEditor::updateLineNumberAreaWidth(int newBlockCount)

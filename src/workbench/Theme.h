@@ -26,6 +26,25 @@ struct ThemeTokens
     QColor editorGutter;
 };
 
+struct SyntaxColors
+{
+    QColor keyword;
+    QColor string;
+    QColor comment;
+    QColor number;
+    QColor type;
+    QColor function;
+    QColor variable;
+    QColor constant;
+    QColor operatorColor;
+    QColor punctuation;
+    QColor preprocessor;
+    QColor property;
+    QColor namespaceColor;
+    QColor label;
+    QColor builtin;
+};
+
 class Theme
 {
 public:
@@ -36,8 +55,13 @@ public:
     };
 
     static ThemeTokens tokens(Variant variant);
+    static SyntaxColors syntaxColors(Variant variant);
+    static Variant currentVariant();
     static void apply(QApplication& app, Variant variant);
     static QString styleSheet(Variant variant);
+
+private:
+    static Variant s_variant;
 };
 
 } // namespace loom
