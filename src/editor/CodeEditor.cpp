@@ -18,6 +18,8 @@
 #include <QTextBlock>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 
 class LineNumberArea : public QWidget
@@ -136,6 +138,12 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
             const QString number = QString::number(blockNumber + 1);
             painter.setPen(palette().color(QPalette::PlaceholderText));
             painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(), Qt::AlignRight, number);
+
+            if (m_breakpoints.contains(blockNumber + 1)) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(QStringLiteral("#e51400")));
+                painter.drawEllipse(QPointF(6, top + fontMetrics().height() / 2.0), 4, 4);
+            }
         }
 
         block = block.next();
@@ -242,6 +250,48 @@ void CodeEditor::updateExtraSelections()
     setExtraSelections(selections);
 }
 
+void CodeEditor::applyTextEdits(const QVector<TextEdit>& edits)
+{
+    QVector<TextEdit> sorted = edits;
+    std::sort(sorted.begin(), sorted.end(), [](const TextEdit& left, const TextEdit& right) {
+        if (left.startLine != right.startLine) {
+            return left.startLine > right.startLine;
+        }
+        return left.startColumn > right.startColumn;
+    });
+
+    QTextCursor group(document());
+    group.beginEditBlock();
+
+    QTextCursor firstEdit;
+    for (const TextEdit& edit : sorted) {
+        const QTextBlock startBlock = document()->findBlockByNumber(qMax(0, edit.startLine));
+        const QTextBlock endBlock = document()->findBlockByNumber(qMax(edit.startLine, edit.endLine));
+        if (!startBlock.isValid() || !endBlock.isValid()) {
+            continue;
+        }
+
+        const int start = startBlock.position() + qMin(edit.startColumn, qMax(0, startBlock.length() - 1));
+        const int end = endBlock.position() + qMin(edit.endColumn, qMax(0, endBlock.length() - 1));
+
+        QTextCursor cursor(document());
+        cursor.setPosition(start);
+        cursor.setPosition(qMax(start, end), QTextCursor::KeepAnchor);
+        cursor.insertText(edit.newText);
+
+        if (firstEdit.isNull()) {
+            firstEdit = cursor;
+        }
+    }
+
+    group.endEditBlock();
+
+    if (!firstEdit.isNull()) {
+        setTextCursor(firstEdit);
+        ensureCursorVisible();
+    }
+}
+
 void CodeEditor::jumpTo(int line, int column)
 {
     const QTextBlock block = document()->findBlockByNumber(qMax(0, line));
@@ -254,6 +304,28 @@ void CodeEditor::jumpTo(int line, int column)
     setTextCursor(cursor);
     centerCursor();
     setFocus();
+}
+
+void CodeEditor::toggleBreakpoint()
+{
+    const int line = textCursor().blockNumber() + 1;
+    const bool enabled = !m_breakpoints.contains(line);
+    if (enabled) {
+        m_breakpoints.insert(line);
+    } else {
+        m_breakpoints.remove(line);
+    }
+
+    m_lineNumberArea->update();
+    emit breakpointToggled(line, enabled);
+}
+
+bool CodeEditor::hasBreakpoint(int line) const { return m_breakpoints.contains(line); }
+
+void CodeEditor::clearBreakpoints()
+{
+    m_breakpoints.clear();
+    m_lineNumberArea->update();
 }
 
 void CodeEditor::showCompletion(const QVector<CompletionItem>& items)

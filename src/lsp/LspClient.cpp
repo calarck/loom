@@ -204,6 +204,98 @@ void LspClient::requestDefinition(const QString& path, int line, int character)
                 });
 }
 
+void LspClient::requestCodeActions(const QString& path, int line, int character)
+{
+    const QJsonObject position{
+        {QStringLiteral("line"), line},
+        {QStringLiteral("character"), character},
+    };
+    QJsonObject params = positionParams(path, line, character);
+    params.insert(QStringLiteral("range"),
+                  QJsonObject{{QStringLiteral("start"), position}, {QStringLiteral("end"), position}});
+    params.insert(QStringLiteral("context"), QJsonObject{{QStringLiteral("diagnostics"), QJsonArray{}}});
+
+    sendRequest(QStringLiteral("textDocument/codeAction"), params,
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+
+                    QVector<CodeAction> actions;
+                    for (const QJsonValue& value : result.toArray()) {
+                        const QJsonObject object = value.toObject();
+                        const QString title = object.value(QStringLiteral("title")).toString();
+                        const QJsonObject editObject = object.value(QStringLiteral("edit")).toObject();
+                        if (title.isEmpty() || editObject.isEmpty()) {
+                            continue;
+                        }
+
+                        CodeAction action;
+                        action.title = title;
+                        action.kind = object.value(QStringLiteral("kind")).toString();
+                        action.edit = parseWorkspaceEdit(editObject);
+                        if (!action.edit.changes.isEmpty()) {
+                            actions.append(action);
+                        }
+                    }
+                    emit codeActionsReady(path, actions);
+                });
+}
+
+void LspClient::requestFormatting(const QString& path)
+{
+    const QJsonObject params{
+        {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), pathToUri(path)}}},
+        {QStringLiteral("options"),
+         QJsonObject{{QStringLiteral("tabSize"), 4}, {QStringLiteral("insertSpaces"), true}}},
+    };
+
+    sendRequest(QStringLiteral("textDocument/formatting"), params,
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    WorkspaceEdit edit;
+                    const QVector<TextEdit> edits = parseTextEdits(result.toArray());
+                    if (!edits.isEmpty()) {
+                        edit.changes.insert(path, edits);
+                    }
+                    emit formattingReady(path, edit);
+                });
+}
+
+void LspClient::requestReferences(const QString& path, int line, int character)
+{
+    QJsonObject params = positionParams(path, line, character);
+    params.insert(QStringLiteral("context"), QJsonObject{{QStringLiteral("includeDeclaration"), true}});
+
+    sendRequest(QStringLiteral("textDocument/references"), params,
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    emit referencesReady(path, parseLocations(result));
+                });
+}
+
+void LspClient::requestRename(const QString& path, int line, int character, const QString& newName)
+{
+    QJsonObject params = positionParams(path, line, character);
+    params.insert(QStringLiteral("newName"), newName);
+
+    sendRequest(QStringLiteral("textDocument/rename"), params,
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    emit renameReady(path, parseWorkspaceEdit(result.toObject()));
+                });
+}
+
 void LspClient::shutdown()
 {
     if (!m_transport->isRunning()) {
@@ -458,6 +550,93 @@ void LspClient::applyDefinitionResult(const QJsonValue& result)
 
     emit definitionReady(uriToPath(uri), start.value(QStringLiteral("line")).toInt(),
                          start.value(QStringLiteral("character")).toInt());
+}
+
+WorkspaceEdit LspClient::parseWorkspaceEdit(const QJsonObject& edit) const
+{
+    WorkspaceEdit result;
+
+    const QJsonObject changes = edit.value(QStringLiteral("changes")).toObject();
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        const QVector<TextEdit> edits = parseTextEdits(it.value().toArray());
+        if (!edits.isEmpty()) {
+            result.changes.insert(uriToPath(it.key()), edits);
+        }
+    }
+
+    for (const QJsonValue& value : edit.value(QStringLiteral("documentChanges")).toArray()) {
+        const QJsonObject change = value.toObject();
+        if (!change.contains(QStringLiteral("textDocument"))) {
+            continue;
+        }
+        const QString path =
+            uriToPath(change.value(QStringLiteral("textDocument")).toObject().value(QStringLiteral("uri")).toString());
+        const QVector<TextEdit> edits = parseTextEdits(change.value(QStringLiteral("edits")).toArray());
+        if (!path.isEmpty() && !edits.isEmpty()) {
+            result.changes[path].append(edits);
+        }
+    }
+
+    return result;
+}
+
+QVector<TextEdit> LspClient::parseTextEdits(const QJsonArray& edits) const
+{
+    QVector<TextEdit> result;
+    result.reserve(edits.size());
+
+    for (const QJsonValue& value : edits) {
+        const QJsonObject object = value.toObject();
+        const QJsonObject range = object.value(QStringLiteral("range")).toObject();
+        const QJsonObject start = range.value(QStringLiteral("start")).toObject();
+        const QJsonObject end = range.value(QStringLiteral("end")).toObject();
+        if (start.isEmpty() || end.isEmpty()) {
+            continue;
+        }
+
+        TextEdit edit;
+        edit.startLine = start.value(QStringLiteral("line")).toInt();
+        edit.startColumn = start.value(QStringLiteral("character")).toInt();
+        edit.endLine = end.value(QStringLiteral("line")).toInt();
+        edit.endColumn = end.value(QStringLiteral("character")).toInt();
+        edit.newText = object.value(QStringLiteral("newText")).toString();
+        result.append(edit);
+    }
+
+    return result;
+}
+
+QVector<SourceLocation> LspClient::parseLocations(const QJsonValue& result) const
+{
+    QVector<SourceLocation> locations;
+
+    const auto add = [&locations](const QJsonObject& object) {
+        QString uri = object.value(QStringLiteral("uri")).toString();
+        if (uri.isEmpty()) {
+            uri = object.value(QStringLiteral("targetUri")).toString();
+        }
+        if (uri.isEmpty()) {
+            return;
+        }
+
+        QJsonObject range = object.value(QStringLiteral("range")).toObject();
+        if (range.isEmpty()) {
+            range = object.value(QStringLiteral("targetSelectionRange")).toObject();
+        }
+        const QJsonObject start = range.value(QStringLiteral("start")).toObject();
+        locations.append(SourceLocation{uriToPath(uri), start.value(QStringLiteral("line")).toInt(),
+                                        start.value(QStringLiteral("character")).toInt()});
+    };
+
+    if (result.isArray()) {
+        for (const QJsonValue& value : result.toArray()) {
+            add(value.toObject());
+        }
+    } else if (result.isObject()) {
+        add(result.toObject());
+    }
+
+    return locations;
 }
 
 QJsonObject LspClient::clientCapabilities() const

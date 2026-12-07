@@ -19,8 +19,15 @@
 - [x] 状态栏（行列、编码、语言、LSP、ACP）
 - [x] Catch2 单元测试 + Qt Test UI 测试
 - [x] LSP 客户端（Node.js / Python：诊断、补全、转到定义）
-- [ ] ACP Agent 任务
-- [ ] 终端、Git、运行/调试
+- [x] LSP 代码操作、格式化、查找引用、重命名
+- [x] ACP Agent 任务（客户端、权限请求、对话面板）
+- [x] 内置终端
+- [x] Git 面板（状态、diff、提交）
+- [x] 运行配置与控制台
+- [x] DAP 调试框架（Python / debugpy）
+- [ ] Node.js 调试适配器
+- [ ] ACP diff 审查与 worktree 隔离
+- [ ] 插件系统、远程开发
 
 规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。
 

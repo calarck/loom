@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QVector>
 
@@ -45,6 +46,27 @@ struct SourceLocation
     QString path;
     int line = 0;
     int column = 0;
+};
+
+struct TextEdit
+{
+    int startLine = 0;
+    int startColumn = 0;
+    int endLine = 0;
+    int endColumn = 0;
+    QString newText;
+};
+
+struct WorkspaceEdit
+{
+    QHash<QString, QVector<TextEdit>> changes;
+};
+
+struct CodeAction
+{
+    QString title;
+    QString kind;
+    WorkspaceEdit edit;
 };
 
 } // namespace loom

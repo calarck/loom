@@ -3,10 +3,15 @@
 
 #include "workbench/MainWindow.h"
 
+#include "acp/AcpPanel.h"
 #include "core/LanguageDetector.h"
+#include "dap/DebugPanel.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
 #include "lsp/LspManager.h"
+#include "run/RunPanel.h"
+#include "terminal/TerminalPanel.h"
+#include "vcs/GitPanel.h"
 #include "workbench/Theme.h"
 
 #include <QAction>
@@ -21,9 +26,11 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -113,6 +120,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorArea::applyDiagnostics);
     connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
     connect(m_lspManager, &LspManager::definitionReady, this, &MainWindow::onDefinitionReady);
+    connect(m_lspManager, &LspManager::codeActionsReady, this, &MainWindow::onCodeActionsReady);
+    connect(m_lspManager, &LspManager::formattingReady, this, &MainWindow::onFormattingReady);
+    connect(m_lspManager, &LspManager::referencesReady, this, &MainWindow::onReferencesReady);
+    connect(m_lspManager, &LspManager::renameReady, this, &MainWindow::onRenameReady);
     connect(m_lspManager, &LspManager::statusChanged, this, [this](const QString& path, const QString& status) {
         if (m_editorArea && path == m_editorArea->currentPath() && m_lspLabel) {
             m_lspLabel->setText(status);
@@ -120,6 +131,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     });
     connect(m_lspManager, &LspManager::logMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 4000); });
+
+    if (m_terminal) {
+        m_terminal->setWorkingDirectory(m_projectRoot);
+        m_terminal->startShell();
+    }
+    if (m_gitPanel) {
+        m_gitPanel->setRepositoryRoot(m_projectRoot);
+    }
+    if (m_runPanel) {
+        m_runPanel->setProjectRoot(m_projectRoot);
+    }
+    if (m_acpPanel) {
+        m_acpPanel->setProjectRoot(m_projectRoot);
+    }
+    if (m_debugPanel) {
+        m_debugPanel->setProjectRoot(m_projectRoot);
+        connect(m_editorArea, &EditorArea::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
+    }
 
     updateWindowTitle();
     updateStatusBar();
@@ -184,6 +213,70 @@ void MainWindow::createActions()
     m_definitionAction = new QAction(tr("Go to &Definition"), this);
     m_definitionAction->setShortcuts({QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)});
     connect(m_definitionAction, &QAction::triggered, this, &MainWindow::triggerDefinition);
+
+    m_codeActionAction = new QAction(tr("Show Context &Actions"), this);
+    m_codeActionAction->setShortcut(QKeySequence(QStringLiteral("Alt+Return")));
+    connect(m_codeActionAction, &QAction::triggered, this, &MainWindow::triggerCodeActions);
+
+    m_formatAction = new QAction(tr("Re&format Code"), this);
+    m_formatAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+L")));
+    connect(m_formatAction, &QAction::triggered, this, &MainWindow::triggerFormatting);
+
+    m_referencesAction = new QAction(tr("Find &References"), this);
+    m_referencesAction->setShortcut(QKeySequence(QStringLiteral("Alt+F7")));
+    connect(m_referencesAction, &QAction::triggered, this, &MainWindow::triggerReferences);
+
+    m_renameAction = new QAction(tr("&Rename..."), this);
+    m_renameAction->setShortcut(QKeySequence(QStringLiteral("Shift+F6")));
+    connect(m_renameAction, &QAction::triggered, this, &MainWindow::triggerRename);
+
+    m_runAction = new QAction(tr("&Run"), this);
+    m_runAction->setShortcut(QKeySequence(QStringLiteral("Shift+F10")));
+    connect(m_runAction, &QAction::triggered, this, [this] {
+        if (m_runPanel) {
+            m_runPanel->runSelected();
+        }
+    });
+
+    m_runFileAction = new QAction(tr("Run Current &File"), this);
+    m_runFileAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F10")));
+    connect(m_runFileAction, &QAction::triggered, this, [this] {
+        if (m_runPanel && m_editorArea) {
+            m_runPanel->runFile(m_editorArea->currentPath());
+        }
+    });
+
+    m_stopAction = new QAction(tr("&Stop"), this);
+    m_stopAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+F2")));
+    connect(m_stopAction, &QAction::triggered, this, [this] {
+        if (m_runPanel) {
+            m_runPanel->stop();
+        }
+    });
+
+    m_toggleBreakpointAction = new QAction(tr("Toggle &Breakpoint"), this);
+    m_toggleBreakpointAction->setShortcut(QKeySequence(Qt::Key_F9));
+    connect(m_toggleBreakpointAction, &QAction::triggered, this, [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            editor->toggleBreakpoint();
+        }
+    });
+
+    m_startDebugAction = new QAction(tr("Start &Debugging"), this);
+    m_startDebugAction->setShortcut(QKeySequence(QStringLiteral("Shift+F9")));
+    connect(m_startDebugAction, &QAction::triggered, this, [this] {
+        if (m_debugPanel && m_editorArea) {
+            m_debugPanel->startDebugging(m_editorArea->currentPath());
+        }
+    });
+
+    m_stopDebugAction = new QAction(tr("Stop De&bugging"), this);
+    m_stopDebugAction->setShortcut(QKeySequence(QStringLiteral("Shift+F5")));
+    connect(m_stopDebugAction, &QAction::triggered, this, [this] {
+        if (m_debugPanel) {
+            m_debugPanel->stopDebugging();
+        }
+    });
 }
 
 void MainWindow::createMenus()
@@ -243,9 +336,22 @@ void MainWindow::createMenus()
     editMenu->addSeparator();
     editMenu->addAction(m_completionAction);
     editMenu->addAction(m_definitionAction);
+    editMenu->addAction(m_codeActionAction);
+    editMenu->addAction(m_formatAction);
+    editMenu->addAction(m_referencesAction);
+    editMenu->addAction(m_renameAction);
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_toggleThemeAction);
+
+    QMenu* runMenu = menuBar()->addMenu(tr("&Run"));
+    runMenu->addAction(m_runAction);
+    runMenu->addAction(m_runFileAction);
+    runMenu->addAction(m_stopAction);
+    runMenu->addSeparator();
+    runMenu->addAction(m_toggleBreakpointAction);
+    runMenu->addAction(m_startDebugAction);
+    runMenu->addAction(m_stopDebugAction);
 
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
     addAction(helpMenu, tr("About &Qt"), QKeySequence(), this, [this] { QMessageBox::aboutQt(this); });
@@ -280,6 +386,8 @@ void MainWindow::createCentralArea()
     toolbar->addAction(m_redoAction);
     toolbar->addSeparator();
     toolbar->addAction(m_findAction);
+    toolbar->addSeparator();
+    toolbar->addAction(m_runAction);
     toolbarLayout->addWidget(toolbar);
     toolbarLayout->addStretch(1);
 
@@ -354,17 +462,31 @@ void MainWindow::createCentralArea()
         }
     });
 
-    auto* terminal = new QPlainTextEdit(m_toolWindowTabs);
-    terminal->setReadOnly(true);
-    terminal->setPlainText(tr("Terminal arrives in M0.2."));
+    auto* terminal = new TerminalPanel(m_toolWindowTabs);
+    m_terminal = terminal;
 
-    auto* runOutput = new QPlainTextEdit(m_toolWindowTabs);
-    runOutput->setReadOnly(true);
-    runOutput->setPlainText(tr("Run output will appear here."));
+    m_runPanel = new RunPanel(m_toolWindowTabs);
 
     m_toolWindowTabs->addTab(m_problemsTree, tr("Problems"));
+
+    m_referencesList = new QListWidget(m_toolWindowTabs);
+    connect(m_referencesList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+        const QString path = item->data(Qt::UserRole).toString();
+        if (!path.isEmpty()) {
+            openLocation(path, item->data(Qt::UserRole + 1).toInt(), item->data(Qt::UserRole + 2).toInt());
+        }
+    });
+    m_toolWindowTabs->addTab(m_referencesList, tr("References"));
+
     m_toolWindowTabs->addTab(terminal, tr("Terminal"));
-    m_toolWindowTabs->addTab(runOutput, tr("Run"));
+    m_toolWindowTabs->addTab(m_runPanel, tr("Run"));
+
+    m_gitPanel = new GitPanel(m_toolWindowTabs);
+    connect(m_gitPanel, &GitPanel::openFileRequested, this, &MainWindow::openPath);
+    m_toolWindowTabs->addTab(m_gitPanel, tr("Git"));
+
+    m_debugPanel = new DebugPanel(m_toolWindowTabs);
+    m_toolWindowTabs->addTab(m_debugPanel, tr("Debug"));
     rebuildProblems();
 
     centerSplitter->addWidget(m_editorArea);
@@ -385,19 +507,8 @@ void MainWindow::createCentralArea()
     assistantLayout->setSpacing(6);
     assistantLayout->addWidget(makeHeader(tr("AI Assistant")));
 
-    auto* assistantHint = new QLabel(tr("ACP agent panel. Agent tasks arrive in M4."));
-    assistantHint->setObjectName(QStringLiteral("PanelHint"));
-    assistantHint->setWordWrap(true);
-    assistantLayout->addWidget(assistantHint);
-
-    auto* transcript = new QPlainTextEdit(assistantIsland);
-    transcript->setReadOnly(true);
-    transcript->setPlaceholderText(tr("Conversation will appear here."));
-    assistantLayout->addWidget(transcript, 1);
-
-    auto* composer = new QLineEdit(assistantIsland);
-    composer->setPlaceholderText(tr("Ask the agent..."));
-    assistantLayout->addWidget(composer);
+    m_acpPanel = new AcpPanel(assistantIsland);
+    assistantLayout->addWidget(m_acpPanel, 1);
 
     rightLayout->addWidget(assistantIsland, 1);
     rightLayout->addWidget(makeStripe({tr("AI"), tr("MCP")}, 0));
@@ -492,6 +603,21 @@ void MainWindow::openFolder()
     m_projectTree->setRootIndex(m_projectModel->index(dir));
     if (m_lspManager) {
         m_lspManager->setWorkspaceRoot(dir);
+    }
+    if (m_terminal) {
+        m_terminal->setWorkingDirectory(dir);
+    }
+    if (m_gitPanel) {
+        m_gitPanel->setRepositoryRoot(dir);
+    }
+    if (m_runPanel) {
+        m_runPanel->setProjectRoot(dir);
+    }
+    if (m_acpPanel) {
+        m_acpPanel->setProjectRoot(dir);
+    }
+    if (m_debugPanel) {
+        m_debugPanel->setProjectRoot(dir);
     }
     updateWindowTitle();
 }
@@ -693,6 +819,175 @@ void MainWindow::rebuildProblems()
         auto* empty = new QTreeWidgetItem(m_problemsTree);
         empty->setText(0, tr("No problems detected."));
         empty->setFlags(Qt::NoItemFlags);
+    }
+}
+
+void MainWindow::triggerCodeActions()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestCodeActions(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::triggerFormatting()
+{
+    if (!m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (!path.isEmpty()) {
+        m_lspManager->requestFormatting(path);
+    }
+}
+
+void MainWindow::triggerReferences()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestReferences(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::triggerRename()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    bool ok = false;
+    const QString newName = QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal,
+                                                  editor->textCursor().selectedText(), &ok);
+    if (!ok || newName.isEmpty()) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestRename(path, cursor.blockNumber(), cursor.positionInBlock(), newName);
+}
+
+void MainWindow::onCodeActionsReady(const QString& path, const QVector<CodeAction>& actions)
+{
+    if (!m_editorArea || path != m_editorArea->currentPath()) {
+        return;
+    }
+
+    CodeEditor* editor = currentEditor();
+    if (!editor) {
+        return;
+    }
+
+    if (actions.isEmpty()) {
+        statusBar()->showMessage(tr("No context actions"), 2000);
+        return;
+    }
+
+    QMenu menu(this);
+    QVector<QAction*> entries;
+    for (const CodeAction& codeAction : actions) {
+        QAction* action = menu.addAction(codeAction.title);
+        entries.append(action);
+    }
+
+    const QPoint position = editor->mapToGlobal(editor->cursorRect().bottomLeft());
+    QAction* chosen = menu.exec(position);
+    if (!chosen) {
+        return;
+    }
+
+    const int index = entries.indexOf(chosen);
+    if (index < 0) {
+        return;
+    }
+
+    if (!m_editorArea->applyWorkspaceEdit(actions.at(index).edit)) {
+        statusBar()->showMessage(tr("Some edits could not be applied"), 3000);
+    }
+}
+
+void MainWindow::onFormattingReady(const QString& path, const WorkspaceEdit& edit)
+{
+    Q_UNUSED(path);
+
+    if (edit.changes.isEmpty()) {
+        statusBar()->showMessage(tr("No formatting changes"), 2000);
+        return;
+    }
+
+    if (!m_editorArea->applyWorkspaceEdit(edit)) {
+        statusBar()->showMessage(tr("Some edits could not be applied"), 3000);
+    }
+}
+
+void MainWindow::onReferencesReady(const QString& path, const QVector<SourceLocation>& locations)
+{
+    if (!m_referencesList || !m_toolWindowTabs) {
+        return;
+    }
+
+    m_referencesList->clear();
+    for (const SourceLocation& location : locations) {
+        auto* item = new QListWidgetItem(QStringLiteral("%1:%2:%3  %4")
+                                             .arg(QFileInfo(location.path).fileName())
+                                             .arg(location.line + 1)
+                                             .arg(location.column + 1)
+                                             .arg(QDir::toNativeSeparators(location.path)),
+                                         m_referencesList);
+        item->setData(Qt::UserRole, location.path);
+        item->setData(Qt::UserRole + 1, location.line);
+        item->setData(Qt::UserRole + 2, location.column);
+    }
+
+    m_toolWindowTabs->setCurrentWidget(m_referencesList);
+
+    if (locations.isEmpty()) {
+        statusBar()->showMessage(tr("No references found for %1").arg(QFileInfo(path).fileName()), 3000);
+    } else {
+        statusBar()->showMessage(tr("%1 references").arg(locations.size()), 3000);
+    }
+}
+
+void MainWindow::onRenameReady(const QString& path, const WorkspaceEdit& edit)
+{
+    Q_UNUSED(path);
+
+    if (edit.changes.isEmpty()) {
+        statusBar()->showMessage(tr("Rename produced no changes"), 3000);
+        return;
+    }
+
+    const QMessageBox::StandardButton answer =
+        QMessageBox::question(this, tr("Rename"), tr("Apply rename across %1 file(s)?").arg(edit.changes.size()),
+                              QMessageBox::Yes | QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+
+    if (!m_editorArea->applyWorkspaceEdit(edit)) {
+        statusBar()->showMessage(tr("Some edits could not be applied"), 3000);
     }
 }
 

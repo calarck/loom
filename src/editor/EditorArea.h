@@ -48,6 +48,7 @@ public:
     bool maybeSaveAll();
     void refreshSyntaxThemes();
     void applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics);
+    bool applyWorkspaceEdit(const WorkspaceEdit& edit);
 
 public slots:
     void closeTab(int index);
@@ -59,6 +60,7 @@ signals:
     void documentChanged(const QString& path, const QString& text);
     void documentSaved(const QString& path, const QString& text);
     void documentClosed(const QString& path);
+    void breakpointToggled(const QString& path, int line, bool enabled);
     void statusMessage(const QString& message);
 
 private:

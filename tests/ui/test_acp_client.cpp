@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "acp/AcpClient.h"
+
+#include <QFile>
+#include <QJsonValue>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+using namespace loom;
+
+class TestAcpClient : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void promptPermissionAndFileRead();
+};
+
+void TestAcpClient::promptPermissionAndFileRead()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString filePath = dir.filePath(QStringLiteral("sample.py"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("print('hi')\n");
+    file.close();
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral("python3");
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py"), filePath};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 10000);
+    QVERIFY(client.isReady());
+
+    QSignalSpy messageChunks(&client, &AcpClient::messageChunk);
+    QSignalSpy fileReads(&client, &AcpClient::fileRead);
+    QSignalSpy promptFinished(&client, &AcpClient::promptFinished);
+
+    QJsonValue permissionRequestId;
+    QString permissionOption;
+    connect(&client, &AcpClient::permissionRequested, this,
+            [&](const QJsonValue& requestId, const QJsonObject&, const QJsonArray& options) {
+                permissionRequestId = requestId;
+                if (!options.isEmpty()) {
+                    permissionOption = options.first().toObject().value(QStringLiteral("optionId")).toString();
+                }
+            });
+
+    client.sendPrompt(QStringLiteral("hello"));
+    QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 0, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(!permissionRequestId.isUndefined(), 10000);
+    QCOMPARE(permissionOption, QStringLiteral("allow_once"));
+
+    client.respondPermission(permissionRequestId, permissionOption);
+
+    QTRY_VERIFY_WITH_TIMEOUT(fileReads.count() > 0, 10000);
+    QCOMPARE(fileReads.at(0).at(0).toString(), filePath);
+    QTRY_VERIFY_WITH_TIMEOUT(promptFinished.count() > 0, 10000);
+    QCOMPARE(promptFinished.at(0).at(0).toString(), QStringLiteral("end_turn"));
+    QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 1, 10000);
+
+    client.stop();
+}
+
+QTEST_GUILESS_MAIN(TestAcpClient)
+
+#include "test_acp_client.moc"

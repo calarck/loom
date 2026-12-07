@@ -17,8 +17,16 @@ class JsonRpcTransport : public QObject
     Q_OBJECT
 
 public:
+    enum class Framing
+    {
+        ContentLength,
+        NewlineDelimited,
+    };
+
     explicit JsonRpcTransport(QObject* parent = nullptr);
     ~JsonRpcTransport() override;
+
+    void setFraming(Framing framing);
 
     bool start(const QString& program, const QStringList& arguments, const QString& workingDirectory,
                QString* errorMessage);
@@ -41,6 +49,7 @@ private:
 
     QProcess* m_process = nullptr;
     QByteArray m_buffer;
+    Framing m_framing = Framing::ContentLength;
 };
 
 } // namespace loom

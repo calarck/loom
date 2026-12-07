@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "acp/AcpClient.h"
+
+#include "lsp/JsonRpcTransport.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+
+namespace loom {
+
+AcpClient::AcpClient(QObject* parent) : QObject(parent), m_transport(new JsonRpcTransport(this))
+{
+    m_transport->setFraming(JsonRpcTransport::Framing::NewlineDelimited);
+
+    connect(m_transport, &JsonRpcTransport::started, this, &AcpClient::onStarted);
+    connect(m_transport, &JsonRpcTransport::messageReceived, this, &AcpClient::onMessage);
+    connect(m_transport, &JsonRpcTransport::errorOccurred, this, &AcpClient::logMessage);
+    connect(m_transport, &JsonRpcTransport::finished, this, [this] {
+        m_ready = false;
+        emit stateChanged(QStringLiteral("stopped"));
+    });
+}
+
+AcpClient::~AcpClient() = default;
+
+bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
+{
+    m_config = config;
+    m_sessionId.clear();
+    m_ready = false;
+    emit stateChanged(QStringLiteral("starting"));
+    return m_transport->start(config.program, config.arguments, config.workingDirectory, errorMessage);
+}
+
+void AcpClient::stop()
+{
+    if (m_ready && !m_sessionId.isEmpty()) {
+        cancelTurn();
+    }
+    m_transport->stop();
+    m_ready = false;
+}
+
+bool AcpClient::isReady() const { return m_ready; }
+
+QString AcpClient::sessionId() const { return m_sessionId; }
+
+void AcpClient::sendPrompt(const QString& text)
+{
+    if (!m_ready || m_sessionId.isEmpty()) {
+        emit logMessage(tr("Agent is not ready"));
+        return;
+    }
+
+    const QJsonObject params{
+        {QStringLiteral("sessionId"), m_sessionId},
+        {QStringLiteral("prompt"),
+         QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), text}}}},
+    };
+
+    sendRequest(QStringLiteral("session/prompt"), params, [this](const QJsonValue& result, const QJsonObject& error) {
+        if (!error.isEmpty()) {
+            emit logMessage(error.value(QStringLiteral("message")).toString());
+            emit promptFinished(QStringLiteral("error"));
+            return;
+        }
+        emit promptFinished(result.toObject().value(QStringLiteral("stopReason")).toString());
+    });
+}
+
+void AcpClient::cancelTurn()
+{
+    if (!m_sessionId.isEmpty()) {
+        sendNotification(QStringLiteral("session/cancel"), QJsonObject{{QStringLiteral("sessionId"), m_sessionId}});
+    }
+}
+
+void AcpClient::respondPermission(const QJsonValue& requestId, const QString& optionId)
+{
+    replyToServer(requestId, QJsonObject{{QStringLiteral("outcome"),
+                                          QJsonObject{{QStringLiteral("outcome"), QStringLiteral("selected")},
+                                                      {QStringLiteral("optionId"), optionId}}}});
+}
+
+void AcpClient::onStarted()
+{
+    emit stateChanged(QStringLiteral("initializing"));
+
+    const QJsonObject params{
+        {QStringLiteral("protocolVersion"), 1},
+        {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Loom")},
+                                                   {QStringLiteral("version"), QStringLiteral("0.1.0")}}},
+        {QStringLiteral("clientCapabilities"),
+         QJsonObject{
+             {QStringLiteral("fs"),
+              QJsonObject{{QStringLiteral("readTextFile"), true}, {QStringLiteral("writeTextFile"), true}}},
+             {QStringLiteral("terminal"), false},
+         }},
+    };
+
+    sendRequest(QStringLiteral("initialize"), params, [this](const QJsonValue& result, const QJsonObject& error) {
+        Q_UNUSED(result);
+        if (!error.isEmpty()) {
+            emit logMessage(error.value(QStringLiteral("message")).toString());
+            emit stateChanged(QStringLiteral("error"));
+            return;
+        }
+
+        emit stateChanged(QStringLiteral("creating-session"));
+        const QJsonObject sessionParams{
+            {QStringLiteral("cwd"), m_config.workingDirectory},
+            {QStringLiteral("mcpServers"), QJsonArray{}},
+        };
+
+        sendRequest(QStringLiteral("session/new"), sessionParams,
+                    [this](const QJsonValue& sessionResult, const QJsonObject& sessionError) {
+                        if (!sessionError.isEmpty()) {
+                            emit logMessage(sessionError.value(QStringLiteral("message")).toString());
+                            emit stateChanged(QStringLiteral("error"));
+                            return;
+                        }
+
+                        m_sessionId = sessionResult.toObject().value(QStringLiteral("sessionId")).toString();
+                        m_ready = true;
+                        emit ready(m_sessionId);
+                        emit stateChanged(QStringLiteral("ready"));
+                    });
+    });
+}
+
+void AcpClient::onMessage(const QJsonObject& message)
+{
+    if (message.contains(QStringLiteral("method"))) {
+        if (message.contains(QStringLiteral("id"))) {
+            handleServerRequest(message);
+        } else {
+            handleNotification(message.value(QStringLiteral("method")).toString(),
+                               message.value(QStringLiteral("params")).toObject());
+        }
+        return;
+    }
+
+    if (!message.contains(QStringLiteral("id"))) {
+        return;
+    }
+
+    const int id = message.value(QStringLiteral("id")).toInt(-1);
+    auto it = m_pending.find(id);
+    if (it == m_pending.end()) {
+        return;
+    }
+
+    ResponseHandler handler = std::move(it.value());
+    m_pending.erase(it);
+    handler(message.value(QStringLiteral("result")), message.value(QStringLiteral("error")).toObject());
+}
+
+void AcpClient::handleServerRequest(const QJsonObject& message)
+{
+    const QJsonValue id = message.value(QStringLiteral("id"));
+    const QString method = message.value(QStringLiteral("method")).toString();
+    const QJsonObject params = message.value(QStringLiteral("params")).toObject();
+
+    if (method == QStringLiteral("session/request_permission")) {
+        emit permissionRequested(id, params.value(QStringLiteral("toolCall")).toObject(),
+                                 params.value(QStringLiteral("options")).toArray());
+        return;
+    }
+
+    if (method == QStringLiteral("fs/read_text_file")) {
+        const QString path = params.value(QStringLiteral("path")).toString();
+        if (!pathAllowed(path)) {
+            replyError(id, -32602, tr("Path outside the workspace"));
+            return;
+        }
+
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            replyError(id, -32603, tr("Cannot read file"));
+            return;
+        }
+
+        emit fileRead(path);
+        replyToServer(id, QJsonObject{{QStringLiteral("content"), QString::fromUtf8(file.readAll())}});
+        return;
+    }
+
+    if (method == QStringLiteral("fs/write_text_file")) {
+        const QString path = params.value(QStringLiteral("path")).toString();
+        if (!pathAllowed(path)) {
+            replyError(id, -32602, tr("Path outside the workspace"));
+            return;
+        }
+
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            replyError(id, -32603, tr("Cannot write file"));
+            return;
+        }
+
+        file.write(params.value(QStringLiteral("content")).toString().toUtf8());
+        emit fileWritten(path);
+        replyToServer(id, QJsonValue::Null);
+        return;
+    }
+
+    if (method.startsWith(QStringLiteral("terminal/"))) {
+        replyError(id, -32601, tr("Terminal is not supported by this client"));
+        return;
+    }
+
+    replyToServer(id, QJsonValue::Null);
+}
+
+void AcpClient::handleNotification(const QString& method, const QJsonObject& params)
+{
+    if (method != QStringLiteral("session/update")) {
+        return;
+    }
+
+    const QJsonObject update = params.value(QStringLiteral("update")).toObject();
+    const QString kind = update.value(QStringLiteral("sessionUpdate")).toString();
+
+    if (kind == QStringLiteral("agent_message_chunk") || kind == QStringLiteral("agent_thought_chunk")) {
+        const QJsonValue content = update.value(QStringLiteral("content"));
+        QString text;
+        if (content.isObject()) {
+            text = content.toObject().value(QStringLiteral("text")).toString();
+        } else if (content.isArray()) {
+            for (const QJsonValue& value : content.toArray()) {
+                text += value.toObject().value(QStringLiteral("text")).toString();
+            }
+        }
+
+        if (!text.isEmpty()) {
+            if (kind == QStringLiteral("agent_message_chunk")) {
+                emit messageChunk(text);
+            } else {
+                emit thoughtChunk(text);
+            }
+        }
+        return;
+    }
+
+    if (kind == QStringLiteral("tool_call")) {
+        emit toolCallStarted(update.value(QStringLiteral("title")).toString(),
+                             update.value(QStringLiteral("kind")).toString(),
+                             update.value(QStringLiteral("status")).toString());
+        return;
+    }
+
+    if (kind == QStringLiteral("tool_call_update")) {
+        emit toolCallUpdated(update.value(QStringLiteral("title")).toString(),
+                             update.value(QStringLiteral("status")).toString());
+    }
+}
+
+void AcpClient::sendRequest(const QString& method, const QJsonObject& params, ResponseHandler handler)
+{
+    const int id = m_nextId++;
+    m_pending.insert(id, std::move(handler));
+
+    m_transport->send(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), id},
+        {QStringLiteral("method"), method},
+        {QStringLiteral("params"), params},
+    });
+}
+
+void AcpClient::sendNotification(const QString& method, const QJsonObject& params)
+{
+    m_transport->send(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("method"), method},
+        {QStringLiteral("params"), params},
+    });
+}
+
+void AcpClient::replyToServer(const QJsonValue& id, const QJsonValue& result)
+{
+    m_transport->send(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), id},
+        {QStringLiteral("result"), result},
+    });
+}
+
+void AcpClient::replyError(const QJsonValue& id, int code, const QString& message)
+{
+    m_transport->send(QJsonObject{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), id},
+        {QStringLiteral("error"), QJsonObject{{QStringLiteral("code"), code}, {QStringLiteral("message"), message}}},
+    });
+}
+
+bool AcpClient::pathAllowed(const QString& path) const
+{
+    const QString root = QFileInfo(m_config.workingDirectory).canonicalFilePath();
+    QString target = QFileInfo(path).canonicalFilePath();
+    if (target.isEmpty()) {
+        target = QFileInfo(path).absoluteFilePath();
+    }
+
+    return !root.isEmpty() && (target == root || target.startsWith(root + QDir::separator()));
+}
+
+} // namespace loom

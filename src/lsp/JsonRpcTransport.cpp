@@ -43,6 +43,8 @@ JsonRpcTransport::~JsonRpcTransport()
     }
 }
 
+void JsonRpcTransport::setFraming(Framing framing) { m_framing = framing; }
+
 bool JsonRpcTransport::start(const QString& program, const QStringList& arguments, const QString& workingDirectory,
                              QString* errorMessage)
 {
@@ -98,11 +100,16 @@ void JsonRpcTransport::send(const QJsonObject& message)
 
     const QByteArray payload = QJsonDocument(message).toJson(QJsonDocument::Compact);
     QByteArray frame;
-    frame.reserve(payload.size() + 32);
-    frame.append("Content-Length: ");
-    frame.append(QByteArray::number(payload.size()));
-    frame.append("\r\n\r\n");
-    frame.append(payload);
+    if (m_framing == Framing::NewlineDelimited) {
+        frame = payload;
+        frame.append('\n');
+    } else {
+        frame.reserve(payload.size() + 32);
+        frame.append("Content-Length: ");
+        frame.append(QByteArray::number(payload.size()));
+        frame.append("\r\n\r\n");
+        frame.append(payload);
+    }
 
     m_process->write(frame);
 }
@@ -123,6 +130,35 @@ void JsonRpcTransport::readStandardError()
 
 void JsonRpcTransport::parseBuffer()
 {
+    if (m_framing == Framing::NewlineDelimited) {
+        while (true) {
+            const int newline = m_buffer.indexOf('\n');
+            if (newline < 0) {
+                if (m_buffer.size() > kMaxMessageBytes) {
+                    m_buffer.clear();
+                    emit errorOccurred(tr("Language server sent an oversized message"));
+                }
+                return;
+            }
+
+            const QByteArray line = m_buffer.left(newline).trimmed();
+            m_buffer.remove(0, newline + 1);
+            if (line.isEmpty()) {
+                continue;
+            }
+
+            QJsonParseError error;
+            const QJsonDocument document = QJsonDocument::fromJson(line, &error);
+            if (error.error != QJsonParseError::NoError) {
+                emit errorOccurred(tr("Invalid JSON from language server: %1").arg(error.errorString()));
+                continue;
+            }
+            if (document.isObject()) {
+                emit messageReceived(document.object());
+            }
+        }
+    }
+
     while (true) {
         const int headerEnd = m_buffer.indexOf("\r\n\r\n");
         if (headerEnd < 0) {

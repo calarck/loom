@@ -139,6 +139,50 @@ void LspManager::requestDefinition(const QString& path, int line, int character)
     }
 }
 
+void LspManager::requestCodeActions(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestCodeActions(path, line, character);
+    }
+}
+
+void LspManager::requestFormatting(const QString& path)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestFormatting(path);
+    }
+}
+
+void LspManager::requestReferences(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestReferences(path, line, character);
+    }
+}
+
+void LspManager::requestRename(const QString& path, int line, int character, const QString& newName)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestRename(path, line, character, newName);
+    }
+}
+
 QString LspManager::statusForPath(const QString& path) const { return m_status.value(path, tr("LSP: off")); }
 
 QString LspManager::clientKey(const QString& languageId, const QString& rootPath) const
@@ -259,6 +303,10 @@ void LspManager::connectClient(LspClient* client)
             });
     connect(client, &LspClient::completionReady, this, &LspManager::completionReady);
     connect(client, &LspClient::definitionReady, this, &LspManager::definitionReady);
+    connect(client, &LspClient::codeActionsReady, this, &LspManager::codeActionsReady);
+    connect(client, &LspClient::formattingReady, this, &LspManager::formattingReady);
+    connect(client, &LspClient::referencesReady, this, &LspManager::referencesReady);
+    connect(client, &LspClient::renameReady, this, &LspManager::renameReady);
     connect(client, &LspClient::logMessage, this, &LspManager::logMessage);
     connect(client, &LspClient::stateChanged, this, [this, client](const QString& state) {
         for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {

@@ -32,6 +32,10 @@ public:
 
     void requestCompletion(const QString& path, int line, int character);
     void requestDefinition(const QString& path, int line, int character);
+    void requestCodeActions(const QString& path, int line, int character);
+    void requestFormatting(const QString& path);
+    void requestReferences(const QString& path, int line, int character);
+    void requestRename(const QString& path, int line, int character, const QString& newName);
 
     QString statusForPath(const QString& path) const;
 
@@ -39,6 +43,10 @@ signals:
     void diagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void completionReady(const QString& path, const QVector<CompletionItem>& items);
     void definitionReady(const QString& path, int line, int character);
+    void codeActionsReady(const QString& path, const QVector<CodeAction>& actions);
+    void formattingReady(const QString& path, const WorkspaceEdit& edit);
+    void referencesReady(const QString& path, const QVector<SourceLocation>& locations);
+    void renameReady(const QString& path, const WorkspaceEdit& edit);
     void statusChanged(const QString& path, const QString& status);
     void logMessage(const QString& message);
 

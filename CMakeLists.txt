@@ -62,9 +62,17 @@ endforeach()
 # ---------------------------------------------------------------------------
 
 add_library(loom_lib STATIC
+    src/acp/AcpClient.cpp
+    src/acp/AcpClient.h
+    src/acp/AcpPanel.cpp
+    src/acp/AcpPanel.h
     src/core/EditorTypes.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
+    src/dap/DapClient.cpp
+    src/dap/DapClient.h
+    src/dap/DebugPanel.cpp
+    src/dap/DebugPanel.h
     src/editor/CodeEditor.cpp
     src/editor/CodeEditor.h
     src/editor/EditorArea.cpp
@@ -83,6 +91,16 @@ add_library(loom_lib STATIC
     src/lsp/LspManager.h
     src/lsp/Uri.cpp
     src/lsp/Uri.h
+    src/run/RunPanel.cpp
+    src/run/RunPanel.h
+    src/run/RunService.cpp
+    src/run/RunService.h
+    src/terminal/TerminalPanel.cpp
+    src/terminal/TerminalPanel.h
+    src/vcs/GitPanel.cpp
+    src/vcs/GitPanel.h
+    src/vcs/GitService.cpp
+    src/vcs/GitService.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
     src/workbench/Theme.cpp
@@ -137,6 +155,24 @@ target_compile_definitions(loom_lsp_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
 )
 add_test(NAME loom_lsp_tests COMMAND loom_lsp_tests)
+
+add_executable(loom_acp_tests
+    tests/ui/test_acp_client.cpp
+)
+target_link_libraries(loom_acp_tests PRIVATE loom_lib Qt6::Test)
+target_compile_definitions(loom_acp_tests PRIVATE
+    TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+add_test(NAME loom_acp_tests COMMAND loom_acp_tests)
+
+add_executable(loom_dap_tests
+    tests/ui/test_dap_client.cpp
+)
+target_link_libraries(loom_dap_tests PRIVATE loom_lib Qt6::Test)
+target_compile_definitions(loom_dap_tests PRIVATE
+    TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+add_test(NAME loom_dap_tests COMMAND loom_dap_tests)
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

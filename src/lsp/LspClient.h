@@ -46,6 +46,10 @@ public:
 
     void requestCompletion(const QString& path, int line, int character);
     void requestDefinition(const QString& path, int line, int character);
+    void requestCodeActions(const QString& path, int line, int character);
+    void requestFormatting(const QString& path);
+    void requestReferences(const QString& path, int line, int character);
+    void requestRename(const QString& path, int line, int character, const QString& newName);
 
     void shutdown();
 
@@ -54,6 +58,10 @@ signals:
     void diagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void completionReady(const QString& path, const QVector<CompletionItem>& items);
     void definitionReady(const QString& path, int line, int character);
+    void codeActionsReady(const QString& path, const QVector<CodeAction>& actions);
+    void formattingReady(const QString& path, const WorkspaceEdit& edit);
+    void referencesReady(const QString& path, const QVector<SourceLocation>& locations);
+    void renameReady(const QString& path, const WorkspaceEdit& edit);
     void stateChanged(const QString& state);
     void logMessage(const QString& message);
 
@@ -69,6 +77,9 @@ private:
     void flushPendingOpens();
     void applyCompletionResult(const QString& path, const QJsonValue& result);
     void applyDefinitionResult(const QJsonValue& result);
+    WorkspaceEdit parseWorkspaceEdit(const QJsonObject& edit) const;
+    QVector<TextEdit> parseTextEdits(const QJsonArray& edits) const;
+    QVector<SourceLocation> parseLocations(const QJsonValue& result) const;
     QJsonObject clientCapabilities() const;
     QJsonObject positionParams(const QString& path, int line, int character) const;
     void replyToServer(const QJsonValue& id, const QJsonValue& result);

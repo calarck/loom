@@ -14,15 +14,21 @@ class QAction;
 class QCloseEvent;
 class QFileSystemModel;
 class QLabel;
+class QListWidget;
 class QTabWidget;
 class QTreeView;
 class QTreeWidget;
 
 namespace loom {
 
+class AcpPanel;
 class CodeEditor;
+class DebugPanel;
 class EditorArea;
+class GitPanel;
 class LspManager;
+class RunPanel;
+class TerminalPanel;
 
 class MainWindow : public QMainWindow
 {
@@ -54,9 +60,17 @@ private:
     void showAbout();
     void triggerCompletion();
     void triggerDefinition();
+    void triggerCodeActions();
+    void triggerFormatting();
+    void triggerReferences();
+    void triggerRename();
     void onDiagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void onCompletionReady(const QString& path, const QVector<CompletionItem>& items);
     void onDefinitionReady(const QString& path, int line, int character);
+    void onCodeActionsReady(const QString& path, const QVector<CodeAction>& actions);
+    void onFormattingReady(const QString& path, const WorkspaceEdit& edit);
+    void onReferencesReady(const QString& path, const QVector<SourceLocation>& locations);
+    void onRenameReady(const QString& path, const WorkspaceEdit& edit);
     void rebuildProblems();
     void openLocation(const QString& path, int line, int character);
 
@@ -66,10 +80,16 @@ private:
 
     EditorArea* m_editorArea = nullptr;
     LspManager* m_lspManager = nullptr;
+    TerminalPanel* m_terminal = nullptr;
+    GitPanel* m_gitPanel = nullptr;
+    RunPanel* m_runPanel = nullptr;
+    AcpPanel* m_acpPanel = nullptr;
+    DebugPanel* m_debugPanel = nullptr;
     QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;
     QTreeWidget* m_problemsTree = nullptr;
+    QListWidget* m_referencesList = nullptr;
     QHash<QString, QVector<Diagnostic>> m_diagnostics;
 
     QLabel* m_positionLabel = nullptr;
@@ -89,6 +109,16 @@ private:
     QAction* m_toggleThemeAction = nullptr;
     QAction* m_completionAction = nullptr;
     QAction* m_definitionAction = nullptr;
+    QAction* m_codeActionAction = nullptr;
+    QAction* m_formatAction = nullptr;
+    QAction* m_referencesAction = nullptr;
+    QAction* m_renameAction = nullptr;
+    QAction* m_runAction = nullptr;
+    QAction* m_runFileAction = nullptr;
+    QAction* m_stopAction = nullptr;
+    QAction* m_toggleBreakpointAction = nullptr;
+    QAction* m_startDebugAction = nullptr;
+    QAction* m_stopDebugAction = nullptr;
 
     QString m_projectRoot;
     Theme::Variant m_themeVariant = Theme::Variant::Dark;

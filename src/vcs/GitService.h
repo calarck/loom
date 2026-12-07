@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#pragma once
+
+#include <QByteArray>
+#include <QObject>
+#include <QQueue>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <functional>
+
+class QProcess;
+
+namespace loom {
+
+struct GitFileStatus
+{
+    QString path;
+    QChar indexStatus;
+    QChar worktreeStatus;
+    QString kind;
+};
+
+struct GitStatus
+{
+    QString branch;
+    QVector<GitFileStatus> files;
+};
+
+struct GitLogEntry
+{
+    QString hash;
+    QString author;
+    QString date;
+    QString subject;
+};
+
+class GitService : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit GitService(QObject* parent = nullptr);
+
+    void setRepositoryRoot(const QString& root);
+    QString repositoryRoot() const;
+
+    void refreshStatus();
+    void requestDiff(const QString& path, bool staged = false);
+    void requestLog(int maxEntries = 100);
+    void stageAll();
+    void commit(const QString& message);
+
+signals:
+    void statusReady(const GitStatus& status);
+    void diffReady(const QString& path, const QString& diff);
+    void logReady(const QVector<GitLogEntry>& entries);
+    void operationFinished(bool success, const QString& message);
+
+private:
+    using Callback = std::function<void(int, const QByteArray&, const QByteArray&)>;
+    struct Job
+    {
+        QStringList arguments;
+        Callback callback;
+    };
+
+    void enqueue(const QStringList& arguments, Callback callback);
+    void runNext();
+    void finishCurrent();
+
+    QProcess* m_process = nullptr;
+    QQueue<Job> m_jobs;
+    Callback m_current;
+    QString m_root;
+    bool m_busy = false;
+};
+
+} // namespace loom

@@ -214,6 +214,20 @@ void EditorArea::applyDiagnostics(const QString& path, const QVector<Diagnostic>
     }
 }
 
+bool EditorArea::applyWorkspaceEdit(const WorkspaceEdit& edit)
+{
+    bool ok = true;
+    for (auto it = edit.changes.cbegin(); it != edit.changes.cend(); ++it) {
+        CodeEditor* editor = openFile(it.key());
+        if (!editor) {
+            ok = false;
+            continue;
+        }
+        editor->applyTextEdits(it.value());
+    }
+    return ok;
+}
+
 void EditorArea::closeTab(int index)
 {
     auto* editor = qobject_cast<CodeEditor*>(widget(index));
@@ -301,6 +315,12 @@ void EditorArea::connectEditor(CodeEditor* editor)
         const OpenDocument* doc = documentFor(editor);
         if (doc && !doc->path.isEmpty()) {
             emit documentChanged(doc->path, editor->toPlainText());
+        }
+    });
+    connect(editor, &CodeEditor::breakpointToggled, this, [this, editor](int line, bool enabled) {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit breakpointToggled(doc->path, line, enabled);
         }
     });
 }

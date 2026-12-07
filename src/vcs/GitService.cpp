@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "vcs/GitService.h"
+
+#include <QProcess>
+
+namespace {
+
+QString statusKind(QChar index, QChar worktree)
+{
+    if (index == QLatin1Char('U') || worktree == QLatin1Char('U') ||
+        (index == QLatin1Char('A') && worktree == QLatin1Char('A')) ||
+        (index == QLatin1Char('D') && worktree == QLatin1Char('D'))) {
+        return QStringLiteral("Conflict");
+    }
+    if (index == QLatin1Char('R') || worktree == QLatin1Char('R')) {
+        return QStringLiteral("Renamed");
+    }
+    if (index == QLatin1Char('A') || worktree == QLatin1Char('A')) {
+        return QStringLiteral("Added");
+    }
+    if (index == QLatin1Char('D') || worktree == QLatin1Char('D')) {
+        return QStringLiteral("Deleted");
+    }
+    if (index == QLatin1Char('M') || worktree == QLatin1Char('M')) {
+        return QStringLiteral("Modified");
+    }
+    return QStringLiteral("Changed");
+}
+
+loom::GitStatus parseStatus(const QByteArray& output)
+{
+    loom::GitStatus status;
+    const QList<QByteArray> records = output.split('\0');
+
+    for (int i = 0; i < records.size(); ++i) {
+        const QByteArray& record = records.at(i);
+        if (record.isEmpty()) {
+            continue;
+        }
+
+        if (record.startsWith("# branch.head ")) {
+            status.branch = QString::fromUtf8(record.mid(14));
+            continue;
+        }
+
+        if (record.startsWith("1 ")) {
+            const QList<QByteArray> fields = record.split(' ');
+            if (fields.size() < 9) {
+                continue;
+            }
+            loom::GitFileStatus file;
+            file.indexStatus = QChar::fromLatin1(fields.at(1).at(0));
+            file.worktreeStatus = QChar::fromLatin1(fields.at(1).at(1));
+            file.path = QString::fromUtf8(fields.mid(8).join(' '));
+            file.kind = statusKind(file.indexStatus, file.worktreeStatus);
+            status.files.append(file);
+            continue;
+        }
+
+        if (record.startsWith("2 ")) {
+            const QList<QByteArray> fields = record.split(' ');
+            if (fields.size() < 10) {
+                continue;
+            }
+            loom::GitFileStatus file;
+            file.indexStatus = QChar::fromLatin1(fields.at(1).at(0));
+            file.worktreeStatus = QChar::fromLatin1(fields.at(1).at(1));
+            file.path = QString::fromUtf8(fields.mid(9).join(' '));
+            file.kind = statusKind(file.indexStatus, file.worktreeStatus);
+            status.files.append(file);
+            if (i + 1 < records.size()) {
+                ++i;
+            }
+            continue;
+        }
+
+        if (record.startsWith("u ")) {
+            const QList<QByteArray> fields = record.split(' ');
+            if (fields.size() < 11) {
+                continue;
+            }
+            loom::GitFileStatus file;
+            file.indexStatus = QChar::fromLatin1(fields.at(1).at(0));
+            file.worktreeStatus = QChar::fromLatin1(fields.at(1).at(1));
+            file.path = QString::fromUtf8(fields.mid(10).join(' '));
+            file.kind = QStringLiteral("Conflict");
+            status.files.append(file);
+            continue;
+        }
+
+        if (record.startsWith("? ")) {
+            loom::GitFileStatus file;
+            file.path = QString::fromUtf8(record.mid(2));
+            file.indexStatus = QLatin1Char('?');
+            file.worktreeStatus = QLatin1Char('?');
+            file.kind = QStringLiteral("Untracked");
+            status.files.append(file);
+        }
+    }
+
+    return status;
+}
+
+} // namespace
+
+namespace loom {
+
+GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProcess(this))
+{
+    connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int, QProcess::ExitStatus) { finishCurrent(); });
+    connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || !m_current) {
+            return;
+        }
+        Callback callback = std::move(m_current);
+        m_current = nullptr;
+        m_busy = false;
+        callback(-1, {}, QByteArrayLiteral("git executable not found"));
+        runNext();
+    });
+}
+
+void GitService::setRepositoryRoot(const QString& root) { m_root = root; }
+
+QString GitService::repositoryRoot() const { return m_root; }
+
+void GitService::refreshStatus()
+{
+    enqueue(
+        {QStringLiteral("status"), QStringLiteral("--porcelain=v2"), QStringLiteral("--branch"), QStringLiteral("-z")},
+        [this](int code, const QByteArray& output, const QByteArray& error) {
+            if (code != 0) {
+                emit operationFinished(false, QString::fromUtf8(error));
+                return;
+            }
+            emit statusReady(parseStatus(output));
+        });
+}
+
+void GitService::requestDiff(const QString& path, bool staged)
+{
+    QStringList arguments{QStringLiteral("diff"), QStringLiteral("--no-color")};
+    if (staged) {
+        arguments.append(QStringLiteral("--cached"));
+    }
+    arguments.append(QStringLiteral("--"));
+    if (!path.isEmpty()) {
+        arguments.append(path);
+    }
+
+    enqueue(arguments, [this, path](int code, const QByteArray& output, const QByteArray& error) {
+        emit diffReady(path, code == 0 ? QString::fromUtf8(output) : QString::fromUtf8(error));
+    });
+}
+
+void GitService::requestLog(int maxEntries)
+{
+    enqueue({QStringLiteral("log"), QStringLiteral("--pretty=format:%h%x09%an%x09%ar%x09%s"), QStringLiteral("-n"),
+             QString::number(maxEntries)},
+            [this](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error));
+                    return;
+                }
+
+                QVector<GitLogEntry> entries;
+                for (const QByteArray& line : output.split('\n')) {
+                    const QList<QByteArray> fields = line.split('\t');
+                    if (fields.size() < 4) {
+                        continue;
+                    }
+                    entries.append(GitLogEntry{QString::fromUtf8(fields.at(0)), QString::fromUtf8(fields.at(1)),
+                                               QString::fromUtf8(fields.at(2)),
+                                               QString::fromUtf8(fields.mid(3).join('\t'))});
+                }
+                emit logReady(entries);
+            });
+}
+
+void GitService::stageAll()
+{
+    enqueue({QStringLiteral("add"), QStringLiteral("-A")},
+            [this](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0, code == 0 ? tr("Staged all changes") : QString::fromUtf8(error));
+                if (code == 0) {
+                    refreshStatus();
+                }
+            });
+}
+
+void GitService::commit(const QString& message)
+{
+    enqueue({QStringLiteral("add"), QStringLiteral("-A")}, [this, message](int code, const QByteArray&,
+                                                                           const QByteArray& error) {
+        if (code != 0) {
+            emit operationFinished(false, QString::fromUtf8(error));
+            return;
+        }
+
+        enqueue({QStringLiteral("commit"), QStringLiteral("-m"), message}, [this](int commitCode, const QByteArray&,
+                                                                                  const QByteArray& commitError) {
+            emit operationFinished(commitCode == 0, commitCode == 0 ? tr("Committed") : QString::fromUtf8(commitError));
+            if (commitCode == 0) {
+                refreshStatus();
+            }
+        });
+    });
+}
+
+void GitService::enqueue(const QStringList& arguments, Callback callback)
+{
+    m_jobs.enqueue(Job{arguments, std::move(callback)});
+    runNext();
+}
+
+void GitService::runNext()
+{
+    if (m_busy || m_jobs.isEmpty()) {
+        return;
+    }
+
+    m_busy = true;
+    Job job = m_jobs.dequeue();
+    m_current = std::move(job.callback);
+    m_process->setWorkingDirectory(m_root);
+    m_process->start(QStringLiteral("git"), job.arguments);
+}
+
+void GitService::finishCurrent()
+{
+    const QByteArray output = m_process->readAllStandardOutput();
+    const QByteArray error = m_process->readAllStandardError();
+    const int exitCode = m_process->exitCode();
+
+    Callback callback = std::move(m_current);
+    m_current = nullptr;
+    m_busy = false;
+
+    if (callback) {
+        callback(exitCode, output, error);
+    }
+    runNext();
+}
+
+} // namespace loom

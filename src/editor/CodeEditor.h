@@ -6,6 +6,7 @@
 #include "core/EditorTypes.h"
 
 #include <QPlainTextEdit>
+#include <QSet>
 
 class QFrame;
 class QListWidget;
@@ -30,7 +31,14 @@ public:
     void showReplaceBar();
     void setDiagnostics(const QVector<Diagnostic>& diagnostics);
     void showCompletion(const QVector<CompletionItem>& items);
+    void applyTextEdits(const QVector<TextEdit>& edits);
     void jumpTo(int line, int column);
+    void toggleBreakpoint();
+    bool hasBreakpoint(int line) const;
+    void clearBreakpoints();
+
+signals:
+    void breakpointToggled(int line, bool enabled);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -54,6 +62,7 @@ private:
     QListWidget* m_completionList = nullptr;
     QVector<CompletionItem> m_completionItems;
     QVector<Diagnostic> m_diagnostics;
+    QSet<int> m_breakpoints;
     void positionFindBar();
 };
 
