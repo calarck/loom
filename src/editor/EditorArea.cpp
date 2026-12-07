@@ -175,6 +175,13 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
     }
     editor->setLanguageForPath(doc->path);
 
+    if (!previousPath.isEmpty() && previousPath != doc->path) {
+        emit documentClosed(previousPath);
+        emit documentOpened(doc->path, editor->toPlainText());
+    } else {
+        emit documentSaved(doc->path, editor->toPlainText());
+    }
+
     emit statusMessage(tr("Saved %1").arg(doc->title));
     return true;
 }
@@ -197,6 +204,16 @@ void EditorArea::refreshSyntaxThemes()
     }
 }
 
+void EditorArea::applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics)
+{
+    for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
+        if (it->path == path) {
+            it->editor->setDiagnostics(diagnostics);
+            return;
+        }
+    }
+}
+
 void EditorArea::closeTab(int index)
 {
     auto* editor = qobject_cast<CodeEditor*>(widget(index));
@@ -211,6 +228,7 @@ void EditorArea::closeTab(int index)
     const OpenDocument* doc = documentFor(editor);
     if (doc && !doc->path.isEmpty()) {
         m_watcher->removePath(doc->path);
+        emit documentClosed(doc->path);
     }
 
     removeTab(index);
@@ -250,6 +268,10 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
         m_watcher->addPath(path);
     }
 
+    if (!path.isEmpty()) {
+        emit documentOpened(path, text);
+    }
+
     return editor;
 }
 
@@ -273,6 +295,12 @@ void EditorArea::connectEditor(CodeEditor* editor)
         emit documentModified(editor, modified);
         if (editor == currentEditor()) {
             emit currentDocumentChanged();
+        }
+    });
+    connect(editor->document(), &QTextDocument::contentsChanged, this, [this, editor] {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit documentChanged(doc->path, editor->toPlainText());
         }
     });
 }

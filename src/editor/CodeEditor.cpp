@@ -9,10 +9,14 @@
 
 #include <QFontDatabase>
 #include <QFontMetricsF>
+#include <QFrame>
+#include <QKeyEvent>
+#include <QListWidget>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTextBlock>
+#include <QVBoxLayout>
 
 namespace {
 
@@ -56,6 +60,8 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
 
     m_findBar = new FindReplaceBar(this);
     m_findBar->hide();
+
+    connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::hideCompletion);
 }
 
 void CodeEditor::setLanguageForPath(const QString& path)
@@ -146,6 +152,7 @@ void CodeEditor::resizeEvent(QResizeEvent* event)
     const QRect area = contentsRect();
     m_lineNumberArea->setGeometry(QRect(area.left(), area.top(), lineNumberAreaWidth(), area.height()));
     positionFindBar();
+    positionCompletionPopup();
 }
 
 void CodeEditor::updateLineNumberAreaWidth(int newBlockCount)
@@ -167,22 +174,217 @@ void CodeEditor::updateLineNumberArea(const QRect& rect, int dy)
     }
 }
 
-void CodeEditor::highlightCurrentLine()
+void CodeEditor::highlightCurrentLine() { updateExtraSelections(); }
+
+void CodeEditor::setDiagnostics(const QVector<Diagnostic>& diagnostics)
 {
-    if (isReadOnly()) {
-        setExtraSelections({});
+    m_diagnostics = diagnostics;
+    updateExtraSelections();
+}
+
+void CodeEditor::updateExtraSelections()
+{
+    QList<QTextEdit::ExtraSelection> selections;
+
+    if (!isReadOnly()) {
+        QTextEdit::ExtraSelection currentLine;
+        currentLine.format.setBackground(palette().color(QPalette::AlternateBase));
+        currentLine.format.setProperty(QTextFormat::FullWidthSelection, true);
+        currentLine.cursor = textCursor();
+        currentLine.cursor.clearSelection();
+        selections.append(currentLine);
+    }
+
+    const auto severityColor = [](DiagnosticSeverity severity) {
+        switch (severity) {
+        case DiagnosticSeverity::Error:
+            return QColor(QStringLiteral("#f14c4c"));
+        case DiagnosticSeverity::Warning:
+            return QColor(QStringLiteral("#cca700"));
+        case DiagnosticSeverity::Information:
+            return QColor(QStringLiteral("#3794ff"));
+        case DiagnosticSeverity::Hint:
+            return QColor(QStringLiteral("#8c8f95"));
+        }
+        return QColor(QStringLiteral("#f14c4c"));
+    };
+
+    int count = 0;
+    for (const Diagnostic& diagnostic : m_diagnostics) {
+        if (++count > 500) {
+            break;
+        }
+
+        const QTextBlock startBlock = document()->findBlockByNumber(qMax(0, diagnostic.startLine));
+        const QTextBlock endBlock = document()->findBlockByNumber(qMax(diagnostic.startLine, diagnostic.endLine));
+        if (!startBlock.isValid()) {
+            continue;
+        }
+
+        const int start = startBlock.position() + qMin(diagnostic.startColumn, qMax(0, startBlock.length() - 1));
+        int end = start + 1;
+        if (endBlock.isValid()) {
+            end = endBlock.position() + qMin(diagnostic.endColumn, qMax(0, endBlock.length() - 1));
+        }
+        end = qBound(start + 1, end, document()->characterCount() - 1);
+
+        QTextCursor cursor(document());
+        cursor.setPosition(start);
+        cursor.setPosition(end, QTextCursor::KeepAnchor);
+
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = cursor;
+        selection.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+        selection.format.setUnderlineColor(severityColor(diagnostic.severity));
+        selections.append(selection);
+    }
+
+    setExtraSelections(selections);
+}
+
+void CodeEditor::jumpTo(int line, int column)
+{
+    const QTextBlock block = document()->findBlockByNumber(qMax(0, line));
+    if (!block.isValid()) {
         return;
     }
 
-    QTextEdit::ExtraSelection selection;
-    selection.format.setBackground(palette().color(QPalette::AlternateBase));
-    selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-    selection.cursor = textCursor();
-    selection.cursor.clearSelection();
+    QTextCursor cursor(block);
+    cursor.movePosition(QTextCursor::Right, QTextCursor::MoveAnchor, qMin(column, qMax(0, block.length() - 1)));
+    setTextCursor(cursor);
+    centerCursor();
+    setFocus();
+}
 
-    // v0: the current-line layer owns extra selections. A layered selection
-    // model (search hits, diagnostics, diff) replaces this in M1.
-    setExtraSelections({selection});
+void CodeEditor::showCompletion(const QVector<CompletionItem>& items)
+{
+    if (items.isEmpty()) {
+        hideCompletion();
+        return;
+    }
+
+    if (!m_completionFrame) {
+        m_completionFrame = new QFrame(this);
+        m_completionFrame->setObjectName(QStringLiteral("CompletionPopup"));
+        m_completionFrame->setFrameShape(QFrame::NoFrame);
+
+        auto* layout = new QVBoxLayout(m_completionFrame);
+        layout->setContentsMargins(0, 0, 0, 0);
+
+        m_completionList = new QListWidget(m_completionFrame);
+        m_completionList->setFocusPolicy(Qt::NoFocus);
+        m_completionList->setUniformItemSizes(true);
+        layout->addWidget(m_completionList);
+
+        connect(m_completionList, &QListWidget::itemActivated, this, [this](QListWidgetItem*) { acceptCompletion(); });
+        connect(m_completionList, &QListWidget::itemClicked, this, [this](QListWidgetItem*) { acceptCompletion(); });
+    }
+
+    m_completionItems = items;
+    m_completionList->clear();
+    for (int i = 0; i < items.size(); ++i) {
+        const CompletionItem& item = items.at(i);
+        QString text = item.label;
+        if (!item.detail.isEmpty()) {
+            text += QStringLiteral("    ") + item.detail;
+        }
+        auto* listItem = new QListWidgetItem(text, m_completionList);
+        listItem->setData(Qt::UserRole, i);
+        if (!item.documentation.isEmpty()) {
+            listItem->setToolTip(item.documentation);
+        }
+    }
+    m_completionList->setCurrentRow(0);
+    positionCompletionPopup();
+    m_completionFrame->show();
+    m_completionFrame->raise();
+}
+
+void CodeEditor::hideCompletion()
+{
+    if (m_completionFrame) {
+        m_completionFrame->hide();
+    }
+}
+
+void CodeEditor::acceptCompletion()
+{
+    if (!m_completionFrame || !m_completionFrame->isVisible() || !m_completionList) {
+        return;
+    }
+
+    QListWidgetItem* current = m_completionList->currentItem();
+    if (!current) {
+        hideCompletion();
+        return;
+    }
+
+    const int index = current->data(Qt::UserRole).toInt();
+    if (index < 0 || index >= m_completionItems.size()) {
+        hideCompletion();
+        return;
+    }
+
+    const CompletionItem item = m_completionItems.at(index);
+    hideCompletion();
+
+    QTextCursor cursor = textCursor();
+    if (item.replaceStartLine >= 0 && item.replaceEndLine >= 0) {
+        const QTextBlock startBlock = document()->findBlockByNumber(item.replaceStartLine);
+        const QTextBlock endBlock = document()->findBlockByNumber(item.replaceEndLine);
+        if (startBlock.isValid() && endBlock.isValid()) {
+            const int start = startBlock.position() + item.replaceStartColumn;
+            const int end = endBlock.position() + item.replaceEndColumn;
+            cursor.setPosition(start);
+            cursor.setPosition(end, QTextCursor::KeepAnchor);
+        }
+    }
+    cursor.insertText(item.insertText);
+    setTextCursor(cursor);
+}
+
+void CodeEditor::positionCompletionPopup()
+{
+    if (!m_completionFrame || !m_completionFrame->isVisible() || !m_completionList) {
+        return;
+    }
+
+    const QRect caret = cursorRect();
+    const QPoint anchor = viewport()->mapTo(this, caret.bottomLeft());
+    const int popupWidth = qBound(280, width() / 2, 480);
+    const int rowHeight = qMax(20, m_completionList->sizeHintForRow(0));
+    const int rows = qBound(1, int(m_completionItems.size()), 12);
+    const int popupHeight = rows * rowHeight + 4;
+
+    const int x = qBound(8, anchor.x(), qMax(8, width() - popupWidth - 8));
+    int y = anchor.y() + 4;
+    if (y + popupHeight > height() - 8) {
+        y = qMax(8, anchor.y() - popupHeight - 4);
+    }
+
+    m_completionFrame->setGeometry(x, y, popupWidth, popupHeight);
+}
+
+void CodeEditor::keyPressEvent(QKeyEvent* event)
+{
+    if (m_completionFrame && m_completionFrame->isVisible()) {
+        if (event->key() == Qt::Key_Escape) {
+            hideCompletion();
+            return;
+        }
+        if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Tab) {
+            acceptCompletion();
+            return;
+        }
+        if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
+            const int row = qBound(0, m_completionList->currentRow() + (event->key() == Qt::Key_Down ? 1 : -1),
+                                   m_completionList->count() - 1);
+            m_completionList->setCurrentRow(row);
+            return;
+        }
+    }
+
+    QPlainTextEdit::keyPressEvent(event);
 }
 
 } // namespace loom

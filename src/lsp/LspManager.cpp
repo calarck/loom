@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "lsp/LspManager.h"
+
+#include "core/LanguageDetector.h"
+#include "lsp/LspClient.h"
+
+#include <QDebug>
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QTimer>
+
+namespace loom {
+
+LspManager::LspManager(QObject* parent) : QObject(parent) {}
+
+LspManager::~LspManager()
+{
+    for (LspClient* client : m_clients) {
+        client->shutdown();
+    }
+}
+
+void LspManager::setWorkspaceRoot(const QString& root)
+{
+    m_workspaceRoot = QDir::cleanPath(QFileInfo(root).absoluteFilePath());
+}
+
+void LspManager::documentOpened(const QString& path, const QString& text)
+{
+    if (m_documents.contains(path)) {
+        documentChanged(path, text);
+        return;
+    }
+
+    const QString languageId = lspLanguageIdForPath(path);
+    if (languageId.isEmpty()) {
+        updateStatus(path, tr("LSP: off"));
+        return;
+    }
+
+    LspClient* client = ensureClient(path, languageId);
+    if (!client) {
+        return;
+    }
+
+    const QString rootPath = projectRootFor(path, languageId);
+    const QString key = clientKey(languageId, rootPath);
+    m_documents.insert(path, DocumentBinding{key, languageId});
+    m_clientDocumentCounts[key] += 1;
+    client->openDocument(path, text);
+    updateStatus(path, client->isReady() ? tr("LSP: ready") : tr("LSP: starting"));
+}
+
+void LspManager::documentChanged(const QString& path, const QString& text)
+{
+    if (!m_documents.contains(path)) {
+        return;
+    }
+
+    m_pendingChanges.insert(path, text);
+
+    QTimer* timer = m_changeTimers.value(path);
+    if (!timer) {
+        timer = new QTimer(this);
+        timer->setSingleShot(true);
+        timer->setInterval(150);
+        connect(timer, &QTimer::timeout, this, [this, path] { flushChange(path); });
+        m_changeTimers.insert(path, timer);
+    }
+    timer->start();
+}
+
+void LspManager::documentSaved(const QString& path, const QString& text)
+{
+    if (QTimer* timer = m_changeTimers.value(path)) {
+        timer->stop();
+    }
+    m_pendingChanges.remove(path);
+
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->saveDocument(path, text);
+    }
+}
+
+void LspManager::documentClosed(const QString& path)
+{
+    auto it = m_documents.find(path);
+    if (it == m_documents.end()) {
+        return;
+    }
+
+    if (QTimer* timer = m_changeTimers.take(path)) {
+        timer->deleteLater();
+    }
+    m_pendingChanges.remove(path);
+
+    const QString key = it->clientKey;
+    if (LspClient* client = m_clients.value(key)) {
+        client->closeDocument(path);
+    }
+
+    m_documents.erase(it);
+    m_clientDocumentCounts[key] -= 1;
+    if (m_clientDocumentCounts.value(key) <= 0) {
+        m_clientDocumentCounts.remove(key);
+    }
+
+    m_status.remove(path);
+    emit diagnosticsReady(path, {});
+    emit statusChanged(path, tr("LSP: off"));
+}
+
+void LspManager::requestCompletion(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestCompletion(path, line, character);
+    }
+}
+
+void LspManager::requestDefinition(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestDefinition(path, line, character);
+    }
+}
+
+QString LspManager::statusForPath(const QString& path) const { return m_status.value(path, tr("LSP: off")); }
+
+QString LspManager::clientKey(const QString& languageId, const QString& rootPath) const
+{
+    return languageId + QLatin1Char('|') + rootPath;
+}
+
+QString LspManager::projectRootFor(const QString& path, const QString& languageId) const
+{
+    const QStringList markers =
+        languageId == QStringLiteral("python")
+            ? QStringList{QStringLiteral("pyproject.toml"), QStringLiteral("setup.py"),
+                          QStringLiteral("setup.cfg"),      QStringLiteral("requirements.txt"),
+                          QStringLiteral("Pipfile"),        QStringLiteral("pyrightconfig.json"),
+                          QStringLiteral("ruff.toml")}
+            : QStringList{QStringLiteral("package.json"), QStringLiteral("tsconfig.json"),
+                          QStringLiteral("jsconfig.json")};
+
+    QDir dir = QFileInfo(path).absoluteDir();
+    const QString stop = m_workspaceRoot;
+
+    while (true) {
+        for (const QString& marker : markers) {
+            if (QFileInfo::exists(dir.filePath(marker))) {
+                return dir.absolutePath();
+            }
+        }
+
+        if (!stop.isEmpty() && dir.absolutePath() == stop) {
+            break;
+        }
+        if (!dir.cdUp()) {
+            break;
+        }
+    }
+
+    return stop.isEmpty() ? QFileInfo(path).absolutePath() : stop;
+}
+
+QStringList LspManager::serverCandidates(const QString& languageId) const
+{
+    if (languageId == QStringLiteral("python")) {
+        return {QStringLiteral("basedpyright-langserver"), QStringLiteral("pyright-langserver"), QStringLiteral("ty")};
+    }
+    return {QStringLiteral("vtsls"), QStringLiteral("typescript-language-server")};
+}
+
+QString LspManager::findServer(const QString& languageId, const QString& rootPath) const
+{
+    const QStringList candidates = serverCandidates(languageId);
+    const QStringList localDirectories{
+        rootPath + QStringLiteral("/node_modules/.bin"),
+        rootPath + QStringLiteral("/.venv/bin"),
+        rootPath + QStringLiteral("/venv/bin"),
+    };
+
+    for (const QString& candidate : candidates) {
+        const QString fromPath = QStandardPaths::findExecutable(candidate);
+        if (!fromPath.isEmpty()) {
+            return fromPath;
+        }
+
+        for (const QString& directory : localDirectories) {
+            const QString local = QDir(directory).filePath(candidate);
+            if (QFileInfo(local).isExecutable()) {
+                return local;
+            }
+        }
+    }
+
+    return {};
+}
+
+LspClient* LspManager::ensureClient(const QString& path, const QString& languageId)
+{
+    const QString rootPath = projectRootFor(path, languageId);
+    const QString key = clientKey(languageId, rootPath);
+
+    if (LspClient* existing = m_clients.value(key)) {
+        return existing;
+    }
+
+    const QString program = findServer(languageId, rootPath);
+    if (program.isEmpty()) {
+        updateStatus(path, tr("LSP: missing %1").arg(serverCandidates(languageId).value(0)));
+        return nullptr;
+    }
+
+    LspServerConfig config;
+    config.languageId = languageId;
+    config.displayName = QFileInfo(program).fileName();
+    config.program = program;
+    config.arguments = program.endsWith(QStringLiteral("ty")) ? QStringList{QStringLiteral("server")}
+                                                              : QStringList{QStringLiteral("--stdio")};
+    config.rootPath = rootPath;
+
+    auto* client = new LspClient(config, this);
+    connectClient(client);
+
+    QString error;
+    if (!client->start(&error)) {
+        updateStatus(path, tr("LSP: %1").arg(error));
+        client->deleteLater();
+        return nullptr;
+    }
+
+    m_clients.insert(key, client);
+    return client;
+}
+
+void LspManager::connectClient(LspClient* client)
+{
+    connect(client, &LspClient::diagnosticsReady, this,
+            [this](const QString& path, const QVector<Diagnostic>& diagnostics) {
+                if (m_documents.contains(path)) {
+                    emit diagnosticsReady(path, diagnostics);
+                }
+            });
+    connect(client, &LspClient::completionReady, this, &LspManager::completionReady);
+    connect(client, &LspClient::definitionReady, this, &LspManager::definitionReady);
+    connect(client, &LspClient::logMessage, this, &LspManager::logMessage);
+    connect(client, &LspClient::stateChanged, this, [this, client](const QString& state) {
+        for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+            if (m_clients.value(it->clientKey) == client) {
+                updateStatus(it.key(), tr("LSP: %1").arg(state));
+            }
+        }
+    });
+}
+
+void LspManager::updateStatus(const QString& path, const QString& status)
+{
+    if (m_status.value(path) == status) {
+        return;
+    }
+    m_status.insert(path, status);
+    qDebug() << "LSP status" << path << status;
+    emit statusChanged(path, status);
+}
+
+void LspManager::flushChange(const QString& path)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        m_pendingChanges.remove(path);
+        return;
+    }
+
+    const QString text = m_pendingChanges.take(path);
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->changeDocument(path, text);
+    }
+}
+
+} // namespace loom

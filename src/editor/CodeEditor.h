@@ -3,7 +3,12 @@
 
 #pragma once
 
+#include "core/EditorTypes.h"
+
 #include <QPlainTextEdit>
+
+class QFrame;
+class QListWidget;
 
 namespace loom {
 
@@ -23,9 +28,13 @@ public:
     void refreshSyntaxTheme();
     void showFindBar();
     void showReplaceBar();
+    void setDiagnostics(const QVector<Diagnostic>& diagnostics);
+    void showCompletion(const QVector<CompletionItem>& items);
+    void jumpTo(int line, int column);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private slots:
     void updateLineNumberAreaWidth(int newBlockCount);
@@ -33,9 +42,18 @@ private slots:
     void highlightCurrentLine();
 
 private:
+    void updateExtraSelections();
+    void hideCompletion();
+    void acceptCompletion();
+    void positionCompletionPopup();
+
     QWidget* m_lineNumberArea = nullptr;
     TreeSitterHighlighter* m_highlighter = nullptr;
     FindReplaceBar* m_findBar = nullptr;
+    QFrame* m_completionFrame = nullptr;
+    QListWidget* m_completionList = nullptr;
+    QVector<CompletionItem> m_completionItems;
+    QVector<Diagnostic> m_diagnostics;
     void positionFindBar();
 };
 

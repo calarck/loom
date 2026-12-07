@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "core/EditorTypes.h"
+
 #include <QByteArray>
 #include <QHash>
 #include <QSet>
@@ -45,6 +47,7 @@ public:
     bool saveDocumentTo(CodeEditor* editor, const QString& path);
     bool maybeSaveAll();
     void refreshSyntaxThemes();
+    void applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics);
 
 public slots:
     void closeTab(int index);
@@ -52,6 +55,10 @@ public slots:
 signals:
     void currentDocumentChanged();
     void documentModified(CodeEditor* editor, bool modified);
+    void documentOpened(const QString& path, const QString& text);
+    void documentChanged(const QString& path, const QString& text);
+    void documentSaved(const QString& path, const QString& text);
+    void documentClosed(const QString& path);
     void statusMessage(const QString& message);
 
 private:

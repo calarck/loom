@@ -6,6 +6,7 @@
 #include "core/LanguageDetector.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
+#include "lsp/LspManager.h"
 #include "workbench/Theme.h"
 
 #include <QAction>
@@ -19,6 +20,7 @@
 #include <QFileSystemModel>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -33,6 +35,8 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -98,6 +102,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     createCentralArea();
     createStatusBar();
 
+    m_lspManager = new LspManager(this);
+    m_lspManager->setWorkspaceRoot(m_projectRoot);
+
+    connect(m_editorArea, &EditorArea::documentOpened, m_lspManager, &LspManager::documentOpened);
+    connect(m_editorArea, &EditorArea::documentChanged, m_lspManager, &LspManager::documentChanged);
+    connect(m_editorArea, &EditorArea::documentSaved, m_lspManager, &LspManager::documentSaved);
+    connect(m_editorArea, &EditorArea::documentClosed, m_lspManager, &LspManager::documentClosed);
+    connect(m_lspManager, &LspManager::diagnosticsReady, this, &MainWindow::onDiagnosticsReady);
+    connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorArea::applyDiagnostics);
+    connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
+    connect(m_lspManager, &LspManager::definitionReady, this, &MainWindow::onDefinitionReady);
+    connect(m_lspManager, &LspManager::statusChanged, this, [this](const QString& path, const QString& status) {
+        if (m_editorArea && path == m_editorArea->currentPath() && m_lspLabel) {
+            m_lspLabel->setText(status);
+        }
+    });
+    connect(m_lspManager, &LspManager::logMessage, this,
+            [this](const QString& message) { statusBar()->showMessage(message, 4000); });
+
     updateWindowTitle();
     updateStatusBar();
 }
@@ -153,6 +176,14 @@ void MainWindow::createActions()
 
     m_toggleThemeAction = new QAction(tr("Toggle &Theme"), this);
     connect(m_toggleThemeAction, &QAction::triggered, this, &MainWindow::toggleTheme);
+
+    m_completionAction = new QAction(tr("Code &Completion"), this);
+    m_completionAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Space")));
+    connect(m_completionAction, &QAction::triggered, this, &MainWindow::triggerCompletion);
+
+    m_definitionAction = new QAction(tr("Go to &Definition"), this);
+    m_definitionAction->setShortcuts({QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)});
+    connect(m_definitionAction, &QAction::triggered, this, &MainWindow::triggerDefinition);
 }
 
 void MainWindow::createMenus()
@@ -209,6 +240,9 @@ void MainWindow::createMenus()
             editor->showReplaceBar();
         }
     });
+    editMenu->addSeparator();
+    editMenu->addAction(m_completionAction);
+    editMenu->addAction(m_definitionAction);
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_toggleThemeAction);
@@ -305,9 +339,20 @@ void MainWindow::createCentralArea()
     m_toolWindowTabs = new QTabWidget(centerSplitter);
     m_toolWindowTabs->setDocumentMode(true);
 
-    auto* problems = new QPlainTextEdit(m_toolWindowTabs);
-    problems->setReadOnly(true);
-    problems->setPlainText(tr("No problems detected."));
+    m_problemsTree = new QTreeWidget(m_toolWindowTabs);
+    m_problemsTree->setColumnCount(2);
+    m_problemsTree->setHeaderLabels({tr("Problem"), tr("Location")});
+    m_problemsTree->setRootIsDecorated(true);
+    m_problemsTree->setUniformRowHeights(true);
+    m_problemsTree->header()->setStretchLastSection(false);
+    m_problemsTree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_problemsTree->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    connect(m_problemsTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        const QString path = item->data(0, Qt::UserRole).toString();
+        if (!path.isEmpty()) {
+            openLocation(path, item->data(0, Qt::UserRole + 1).toInt(), item->data(0, Qt::UserRole + 2).toInt());
+        }
+    });
 
     auto* terminal = new QPlainTextEdit(m_toolWindowTabs);
     terminal->setReadOnly(true);
@@ -317,9 +362,10 @@ void MainWindow::createCentralArea()
     runOutput->setReadOnly(true);
     runOutput->setPlainText(tr("Run output will appear here."));
 
-    m_toolWindowTabs->addTab(problems, tr("Problems"));
+    m_toolWindowTabs->addTab(m_problemsTree, tr("Problems"));
     m_toolWindowTabs->addTab(terminal, tr("Terminal"));
     m_toolWindowTabs->addTab(runOutput, tr("Run"));
+    rebuildProblems();
 
     centerSplitter->addWidget(m_editorArea);
     centerSplitter->addWidget(m_toolWindowTabs);
@@ -419,9 +465,18 @@ void MainWindow::openFile()
         return;
     }
 
+    openPath(path);
+}
+
+void MainWindow::openPath(const QString& path)
+{
+    if (!m_editorArea) {
+        return;
+    }
+
     QString error;
     if (!m_editorArea->openFile(path, &error) && !error.isEmpty()) {
-        QMessageBox::warning(this, tr("Loom"), error);
+        statusBar()->showMessage(error, 5000);
     }
 }
 
@@ -435,6 +490,9 @@ void MainWindow::openFolder()
     m_projectRoot = dir;
     m_projectModel->setRootPath(dir);
     m_projectTree->setRootIndex(m_projectModel->index(dir));
+    if (m_lspManager) {
+        m_lspManager->setWorkspaceRoot(dir);
+    }
     updateWindowTitle();
 }
 
@@ -501,12 +559,141 @@ void MainWindow::updateStatusBar()
     m_encodingLabel->setText(tr("UTF-8"));
     m_lineEndingLabel->setText(m_editorArea->currentLineEnding());
     m_languageLabel->setText(languageForPath(m_editorArea->currentPath()));
-    m_lspLabel->setText(tr("LSP: off"));
+    m_lspLabel->setText(m_lspManager ? m_lspManager->statusForPath(m_editorArea->currentPath()) : tr("LSP: off"));
     m_agentLabel->setText(tr("ACP: idle"));
 }
 
 CodeEditor* MainWindow::currentEditor() const { return m_editorArea ? m_editorArea->currentEditor() : nullptr; }
 
 QString MainWindow::languageForPath(const QString& path) const { return languageNameForPath(path); }
+
+void MainWindow::triggerCompletion()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestCompletion(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::triggerDefinition()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestDefinition(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::onDiagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics)
+{
+    if (diagnostics.isEmpty()) {
+        m_diagnostics.remove(path);
+    } else {
+        m_diagnostics.insert(path, diagnostics);
+    }
+    rebuildProblems();
+}
+
+void MainWindow::onCompletionReady(const QString& path, const QVector<CompletionItem>& items)
+{
+    if (!m_editorArea || path != m_editorArea->currentPath()) {
+        return;
+    }
+    if (CodeEditor* editor = currentEditor()) {
+        editor->showCompletion(items);
+    }
+}
+
+void MainWindow::onDefinitionReady(const QString& path, int line, int character)
+{
+    openLocation(path, line, character);
+}
+
+void MainWindow::openLocation(const QString& path, int line, int character)
+{
+    if (!m_editorArea || path.isEmpty()) {
+        return;
+    }
+
+    if (CodeEditor* editor = m_editorArea->openFile(path)) {
+        editor->jumpTo(line, character);
+    }
+}
+
+void MainWindow::rebuildProblems()
+{
+    if (!m_problemsTree) {
+        return;
+    }
+
+    m_problemsTree->clear();
+
+    int total = 0;
+    for (auto it = m_diagnostics.cbegin(); it != m_diagnostics.cend(); ++it) {
+        if (it.value().isEmpty()) {
+            continue;
+        }
+
+        auto* fileItem = new QTreeWidgetItem(m_problemsTree);
+        fileItem->setText(0, QStringLiteral("%1 (%2)").arg(QFileInfo(it.key()).fileName()).arg(it.value().size()));
+        fileItem->setText(1, QFileInfo(it.key()).absolutePath());
+        fileItem->setToolTip(0, it.key());
+
+        for (const Diagnostic& diagnostic : it.value()) {
+            QString severity;
+            QColor color;
+            switch (diagnostic.severity) {
+            case DiagnosticSeverity::Error:
+                severity = tr("Error");
+                color = QColor(QStringLiteral("#f14c4c"));
+                break;
+            case DiagnosticSeverity::Warning:
+                severity = tr("Warning");
+                color = QColor(QStringLiteral("#cca700"));
+                break;
+            case DiagnosticSeverity::Information:
+                severity = tr("Info");
+                color = QColor(QStringLiteral("#3794ff"));
+                break;
+            case DiagnosticSeverity::Hint:
+                severity = tr("Hint");
+                color = QColor(QStringLiteral("#8c8f95"));
+                break;
+            }
+
+            auto* item = new QTreeWidgetItem(fileItem);
+            item->setText(0, QStringLiteral("%1: %2").arg(severity, diagnostic.message));
+            item->setText(1, QStringLiteral("%1:%2").arg(diagnostic.startLine + 1).arg(diagnostic.startColumn + 1));
+            item->setForeground(0, color);
+            item->setData(0, Qt::UserRole, it.key());
+            item->setData(0, Qt::UserRole + 1, diagnostic.startLine);
+            item->setData(0, Qt::UserRole + 2, diagnostic.startColumn);
+            ++total;
+        }
+
+        fileItem->setExpanded(true);
+    }
+
+    if (total == 0) {
+        auto* empty = new QTreeWidgetItem(m_problemsTree);
+        empty->setText(0, tr("No problems detected."));
+        empty->setFlags(Qt::NoItemFlags);
+    }
+}
 
 } // namespace loom

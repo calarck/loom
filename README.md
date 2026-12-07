@@ -18,7 +18,7 @@
 - [x] 项目树、底部工具窗口、AI 面板占位
 - [x] 状态栏（行列、编码、语言、LSP、ACP）
 - [x] Catch2 单元测试 + Qt Test UI 测试
-- [ ] LSP 客户端（Node.js / Python）
+- [x] LSP 客户端（Node.js / Python：诊断、补全、转到定义）
 - [ ] ACP Agent 任务
 - [ ] 终端、Git、运行/调试
 

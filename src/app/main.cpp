@@ -57,6 +57,14 @@ int main(int argc, char* argv[])
     loom::MainWindow window;
     window.show();
 
+    const QStringList arguments = app.arguments();
+    for (int i = 1; i < arguments.size(); ++i) {
+        if (!arguments.at(i).startsWith(QLatin1Char('-'))) {
+            window.openPath(arguments.at(i));
+            break;
+        }
+    }
+
     if (app.arguments().contains(QStringLiteral("--smoke-test"))) {
         QTimer::singleShot(250, &app, &QCoreApplication::quit);
     }

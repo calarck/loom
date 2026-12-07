@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "lsp/LspClient.h"
+
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+Q_DECLARE_METATYPE(loom::Diagnostic)
+Q_DECLARE_METATYPE(loom::CompletionItem)
+Q_DECLARE_METATYPE(QVector<loom::Diagnostic>)
+Q_DECLARE_METATYPE(QVector<loom::CompletionItem>)
+
+using namespace loom;
+
+class TestLspClient : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void fullSession();
+};
+
+void TestLspClient::initTestCase()
+{
+    qRegisterMetaType<QVector<Diagnostic>>();
+    qRegisterMetaType<QVector<CompletionItem>>();
+}
+
+void TestLspClient::fullSession()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString filePath = dir.filePath(QStringLiteral("sample.py"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("abc\n");
+    file.close();
+
+    LspServerConfig config;
+    config.languageId = QStringLiteral("python");
+    config.displayName = QStringLiteral("mock");
+    config.program = QStringLiteral("python3");
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_lsp.py")};
+    config.rootPath = dir.path();
+
+    LspClient client(config);
+    QSignalSpy initialized(&client, &LspClient::initialized);
+    QString error;
+    QVERIFY2(client.start(&error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(initialized.count() > 0, 10000);
+    QCOMPARE(initialized.at(0).at(0).toBool(), true);
+    QVERIFY(client.isReady());
+
+    QSignalSpy diagnostics(&client, &LspClient::diagnosticsReady);
+    client.openDocument(filePath, QStringLiteral("abc\n"));
+    QTRY_VERIFY_WITH_TIMEOUT(diagnostics.count() > 0, 10000);
+    const auto diagnosticsList = diagnostics.at(0).at(1).value<QVector<Diagnostic>>();
+    QCOMPARE(diagnosticsList.size(), 1);
+    QCOMPARE(diagnosticsList.first().message, QStringLiteral("mock error"));
+
+    QSignalSpy completion(&client, &LspClient::completionReady);
+    client.requestCompletion(filePath, 0, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(completion.count() > 0, 10000);
+    const auto completionItems = completion.at(0).at(1).value<QVector<CompletionItem>>();
+    QCOMPARE(completionItems.size(), 1);
+    QCOMPARE(completionItems.first().label, QStringLiteral("mockItem"));
+
+    QSignalSpy definition(&client, &LspClient::definitionReady);
+    client.requestDefinition(filePath, 0, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(definition.count() > 0, 10000);
+    QCOMPARE(definition.at(0).at(1).toInt(), 2);
+    QCOMPARE(definition.at(0).at(2).toInt(), 4);
+
+    client.shutdown();
+}
+
+QTEST_GUILESS_MAIN(TestLspClient)
+
+#include "test_lsp_client.moc"

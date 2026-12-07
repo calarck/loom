@@ -27,6 +27,24 @@ QString syntaxLanguageIdForPath(const QString& path)
     return {};
 }
 
+QString lspLanguageIdForPath(const QString& path)
+{
+    const QString suffix = QFileInfo(path).suffix().toLower();
+
+    if (suffix == QStringLiteral("py") || suffix == QStringLiteral("pyi") || suffix == QStringLiteral("pyw")) {
+        return QStringLiteral("python");
+    }
+    if (suffix == QStringLiteral("js") || suffix == QStringLiteral("mjs") || suffix == QStringLiteral("cjs") ||
+        suffix == QStringLiteral("jsx")) {
+        return QStringLiteral("javascript");
+    }
+    if (suffix == QStringLiteral("ts") || suffix == QStringLiteral("tsx")) {
+        return QStringLiteral("typescript");
+    }
+
+    return {};
+}
+
 QString languageNameForPath(const QString& path)
 {
     const QString suffix = QFileInfo(path).suffix().toLower();

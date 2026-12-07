@@ -62,6 +62,7 @@ endforeach()
 # ---------------------------------------------------------------------------
 
 add_library(loom_lib STATIC
+    src/core/EditorTypes.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
     src/editor/CodeEditor.cpp
@@ -74,6 +75,14 @@ add_library(loom_lib STATIC
     src/editor/SyntaxLanguage.h
     src/editor/TreeSitterHighlighter.cpp
     src/editor/TreeSitterHighlighter.h
+    src/lsp/JsonRpcTransport.cpp
+    src/lsp/JsonRpcTransport.h
+    src/lsp/LspClient.cpp
+    src/lsp/LspClient.h
+    src/lsp/LspManager.cpp
+    src/lsp/LspManager.h
+    src/lsp/Uri.cpp
+    src/lsp/Uri.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
     src/workbench/Theme.cpp
@@ -114,10 +123,20 @@ enable_testing()
 add_executable(loom_unit_tests
     tests/unit/test_language_detector.cpp
     tests/unit/test_syntax.cpp
+    tests/unit/test_uri.cpp
     resources/resources.qrc
 )
 target_link_libraries(loom_unit_tests PRIVATE loom_lib Catch2::Catch2WithMain)
 add_test(NAME loom_unit_tests COMMAND loom_unit_tests)
+
+add_executable(loom_lsp_tests
+    tests/ui/test_lsp_client.cpp
+)
+target_link_libraries(loom_lsp_tests PRIVATE loom_lib Qt6::Test)
+target_compile_definitions(loom_lsp_tests PRIVATE
+    TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+add_test(NAME loom_lsp_tests COMMAND loom_lsp_tests)
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

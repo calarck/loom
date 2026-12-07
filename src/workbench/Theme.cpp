@@ -276,6 +276,22 @@ QLabel#FindResult {
     color: {textMuted};
     padding-left: 4px;
 }
+QFrame#CompletionPopup {
+    background: {elevated};
+    border: 1px solid {border};
+    border-radius: 6px;
+}
+QFrame#CompletionPopup QListWidget {
+    background: transparent;
+    border: none;
+}
+QFrame#CompletionPopup QListWidget::item {
+    padding: 3px 6px;
+}
+QFrame#CompletionPopup QListWidget::item:selected {
+    background: {selection};
+    color: {text};
+}
 QSplitter::handle {
     background: transparent;
 }
