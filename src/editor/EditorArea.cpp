@@ -17,10 +17,99 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QStringConverter>
+#include <QTextCodec>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
+
+namespace {
+
+struct DecodedFile
+{
+    QString text;
+    QString encoding;
+    bool bom = false;
+};
+
+DecodedFile decodeFile(const QByteArray& data)
+{
+    if (data.startsWith(QByteArrayLiteral("\x00\x00\xFE\xFF"))) {
+        QStringDecoder decoder(QStringDecoder::Utf32BE);
+        return {decoder.decode(data.mid(4)), QStringLiteral("UTF-32BE"), true};
+    }
+    if (data.startsWith(QByteArrayLiteral("\xFF\xFE\x00\x00"))) {
+        QStringDecoder decoder(QStringDecoder::Utf32LE);
+        return {decoder.decode(data.mid(4)), QStringLiteral("UTF-32LE"), true};
+    }
+    if (data.startsWith(QByteArrayLiteral("\xEF\xBB\xBF"))) {
+        return {QString::fromUtf8(data.mid(3)), QStringLiteral("UTF-8"), true};
+    }
+    if (data.startsWith(QByteArrayLiteral("\xFE\xFF"))) {
+        QStringDecoder decoder(QStringDecoder::Utf16BE);
+        return {decoder.decode(data.mid(2)), QStringLiteral("UTF-16BE"), true};
+    }
+    if (data.startsWith(QByteArrayLiteral("\xFF\xFE"))) {
+        QStringDecoder decoder(QStringDecoder::Utf16LE);
+        return {decoder.decode(data.mid(2)), QStringLiteral("UTF-16LE"), true};
+    }
+
+    QStringDecoder utf8(QStringDecoder::Utf8);
+    const QString text = utf8.decode(data);
+    if (!utf8.hasError()) {
+        return {text, QStringLiteral("UTF-8"), false};
+    }
+
+    if (QTextCodec* gb18030 = QTextCodec::codecForName("GB18030")) {
+        return {gb18030->toUnicode(data), QStringLiteral("GB18030"), false};
+    }
+
+    return {QString::fromLatin1(data), QStringLiteral("ISO-8859-1"), false};
+}
+
+QByteArray encodeFile(const QString& text, const QString& encoding, bool bom)
+{
+    QByteArray result;
+
+    if (encoding == QStringLiteral("UTF-16LE")) {
+        QStringEncoder encoder(QStringEncoder::Utf16LE);
+        result = encoder.encode(text);
+        if (bom) {
+            result.prepend(QByteArrayLiteral("\xFF\xFE"));
+        }
+    } else if (encoding == QStringLiteral("UTF-16BE")) {
+        QStringEncoder encoder(QStringEncoder::Utf16BE);
+        result = encoder.encode(text);
+        if (bom) {
+            result.prepend(QByteArrayLiteral("\xFE\xFF"));
+        }
+    } else if (encoding == QStringLiteral("UTF-32LE")) {
+        QStringEncoder encoder(QStringEncoder::Utf32LE);
+        result = encoder.encode(text);
+        if (bom) {
+            result.prepend(QByteArrayLiteral("\xFF\xFE\x00\x00"));
+        }
+    } else if (encoding == QStringLiteral("UTF-32BE")) {
+        QStringEncoder encoder(QStringEncoder::Utf32BE);
+        result = encoder.encode(text);
+        if (bom) {
+            result.prepend(QByteArrayLiteral("\x00\x00\xFE\xFF"));
+        }
+    } else if (encoding == QStringLiteral("GB18030")) {
+        QTextCodec* codec = QTextCodec::codecForName("GB18030");
+        result = codec ? codec->fromUnicode(text) : text.toUtf8();
+    } else {
+        result = text.toUtf8();
+        if (bom) {
+            result.prepend(QByteArrayLiteral("\xEF\xBB\xBF"));
+        }
+    }
+
+    return result;
+}
+
+} // namespace
 
 namespace loom {
 
@@ -85,6 +174,32 @@ bool EditorArea::currentIsLargeFile() const
     return doc && doc->largeFile;
 }
 
+QString EditorArea::currentEncoding() const
+{
+    const OpenDocument* doc = documentFor(currentEditor());
+    if (!doc) {
+        return QStringLiteral("UTF-8");
+    }
+    if (doc->bom && doc->encoding == QStringLiteral("UTF-8")) {
+        return QStringLiteral("UTF-8 BOM");
+    }
+    return doc->encoding;
+}
+
+void EditorArea::setCurrentEncoding(const QString& encoding, bool bom)
+{
+    CodeEditor* editor = currentEditor();
+    OpenDocument* doc = documentFor(editor);
+    if (!doc) {
+        return;
+    }
+
+    doc->encoding = encoding;
+    doc->bom = bom;
+    editor->document()->setModified(true);
+    emit statusMessage(tr("Encoding set to %1").arg(currentEncoding()));
+}
+
 CodeEditor* EditorArea::newDocument()
 {
     if (CodeEditor* editor = currentEditor()) {
@@ -130,16 +245,15 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
         return nullptr;
     }
 
-    QString text = QString::fromUtf8(data);
-    if (text.startsWith(QChar(0xFEFF))) {
-        text.remove(0, 1);
-    }
-
+    const DecodedFile decoded = decodeFile(data);
     const QString lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
-    CodeEditor* editor = createEditor(text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName(), largeFile);
+    CodeEditor* editor =
+        createEditor(decoded.text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName(), largeFile);
 
     if (OpenDocument* doc = documentFor(editor)) {
         doc->diskHash = hashBytes(data);
+        doc->encoding = decoded.encoding;
+        doc->bom = decoded.bom;
         if (!m_watcher->files().contains(absolutePath)) {
             m_watcher->addPath(absolutePath);
         }
@@ -193,7 +307,7 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
         text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
     }
 
-    const QByteArray data = text.toUtf8();
+    const QByteArray data = encodeFile(text, doc->encoding, doc->bom);
     if (file.write(data) != data.size()) {
         QMessageBox::warning(this, tr("Loom"), tr("Failed while writing:\n%1").arg(path));
         return false;
@@ -204,6 +318,9 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
     doc->path = QFileInfo(path).absoluteFilePath();
     doc->title = QFileInfo(path).fileName();
     doc->diskHash = hashBytes(data);
+    if (doc->changeTimer) {
+        doc->changeTimer->stop();
+    }
 
     if (!previousPath.isEmpty() && previousPath != doc->path) {
         m_watcher->removePath(previousPath);
@@ -370,6 +487,15 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     doc.title = title;
     doc.lineEnding = lineEnding;
     doc.largeFile = largeFile;
+    doc.changeTimer = new QTimer(editor);
+    doc.changeTimer->setSingleShot(true);
+    doc.changeTimer->setInterval(150);
+    connect(doc.changeTimer, &QTimer::timeout, this, [this, editor] {
+        const OpenDocument* current = documentFor(editor);
+        if (current && !current->path.isEmpty()) {
+            emit documentChanged(current->path, editor->toPlainText());
+        }
+    });
     m_documents.insert(editor, doc);
 
     connectEditor(editor);
@@ -417,8 +543,8 @@ void EditorArea::connectEditor(CodeEditor* editor)
     });
     connect(editor->document(), &QTextDocument::contentsChanged, this, [this, editor] {
         const OpenDocument* doc = documentFor(editor);
-        if (doc && !doc->path.isEmpty()) {
-            emit documentChanged(doc->path, editor->toPlainText());
+        if (doc && !doc->path.isEmpty() && doc->changeTimer) {
+            doc->changeTimer->start();
         }
     });
     connect(editor, &CodeEditor::breakpointToggled, this, [this, editor](int line, bool enabled) {
@@ -589,15 +715,13 @@ void EditorArea::reloadDocument(OpenDocument& doc, const QByteArray& data)
     const int position = editor->textCursor().position();
     const int scrollValue = editor->verticalScrollBar()->value();
 
-    QString text = QString::fromUtf8(data);
-    if (text.startsWith(QChar(0xFEFF))) {
-        text.remove(0, 1);
-    }
-
+    const DecodedFile decoded = decodeFile(data);
     doc.lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
     doc.diskHash = hashBytes(data);
+    doc.encoding = decoded.encoding;
+    doc.bom = decoded.bom;
 
-    editor->setPlainText(text);
+    editor->setPlainText(decoded.text);
     editor->document()->setModified(false);
 
     QTextCursor cursor(editor->document());

@@ -57,30 +57,18 @@ void LspManager::documentOpened(const QString& path, const QString& text)
 
 void LspManager::documentChanged(const QString& path, const QString& text)
 {
-    if (!m_documents.contains(path)) {
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
         return;
     }
 
-    m_pendingChanges.insert(path, text);
-
-    QTimer* timer = m_changeTimers.value(path);
-    if (!timer) {
-        timer = new QTimer(this);
-        timer->setSingleShot(true);
-        timer->setInterval(150);
-        connect(timer, &QTimer::timeout, this, [this, path] { flushChange(path); });
-        m_changeTimers.insert(path, timer);
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->changeDocument(path, text);
     }
-    timer->start();
 }
 
 void LspManager::documentSaved(const QString& path, const QString& text)
 {
-    if (QTimer* timer = m_changeTimers.value(path)) {
-        timer->stop();
-    }
-    m_pendingChanges.remove(path);
-
     const auto it = m_documents.constFind(path);
     if (it == m_documents.cend()) {
         return;
@@ -96,11 +84,6 @@ void LspManager::documentClosed(const QString& path)
     if (it == m_documents.end()) {
         return;
     }
-
-    if (QTimer* timer = m_changeTimers.take(path)) {
-        timer->deleteLater();
-    }
-    m_pendingChanges.remove(path);
 
     const QString key = it->clientKey;
     if (LspClient* client = m_clients.value(key)) {
@@ -137,6 +120,39 @@ void LspManager::requestDefinition(const QString& path, int line, int character)
     }
     if (LspClient* client = m_clients.value(it->clientKey)) {
         client->requestDefinition(path, line, character);
+    }
+}
+
+void LspManager::requestHover(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestHover(path, line, character);
+    }
+}
+
+void LspManager::requestDocumentSymbols(const QString& path)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestDocumentSymbols(path);
+    }
+}
+
+void LspManager::requestWorkspaceSymbols(const QString& path, const QString& query)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestWorkspaceSymbols(query);
     }
 }
 
@@ -315,6 +331,9 @@ void LspManager::connectClient(LspClient* client)
             });
     connect(client, &LspClient::completionReady, this, &LspManager::completionReady);
     connect(client, &LspClient::definitionReady, this, &LspManager::definitionReady);
+    connect(client, &LspClient::hoverReady, this, &LspManager::hoverReady);
+    connect(client, &LspClient::documentSymbolsReady, this, &LspManager::documentSymbolsReady);
+    connect(client, &LspClient::workspaceSymbolsReady, this, &LspManager::workspaceSymbolsReady);
     connect(client, &LspClient::codeActionsReady, this, &LspManager::codeActionsReady);
     connect(client, &LspClient::formattingReady, this, &LspManager::formattingReady);
     connect(client, &LspClient::referencesReady, this, &LspManager::referencesReady);
@@ -337,20 +356,6 @@ void LspManager::updateStatus(const QString& path, const QString& status)
     m_status.insert(path, status);
     qDebug() << "LSP status" << path << status;
     emit statusChanged(path, status);
-}
-
-void LspManager::flushChange(const QString& path)
-{
-    const auto it = m_documents.constFind(path);
-    if (it == m_documents.cend()) {
-        m_pendingChanges.remove(path);
-        return;
-    }
-
-    const QString text = m_pendingChanges.take(path);
-    if (LspClient* client = m_clients.value(it->clientKey)) {
-        client->changeDocument(path, text);
-    }
 }
 
 } // namespace loom

@@ -29,6 +29,7 @@ def send(message):
 
 
 def main():
+    last_uri = ""
     while True:
         message = read_message()
         if message is None:
@@ -57,6 +58,7 @@ def main():
             break
         elif method == "textDocument/didOpen":
             uri = message["params"]["textDocument"]["uri"]
+            last_uri = uri
             send(
                 {
                     "jsonrpc": "2.0",
@@ -87,6 +89,61 @@ def main():
                             "label": "mockItem",
                             "detail": "mock detail",
                             "insertText": "mockItem",
+                        }
+                    ],
+                }
+            )
+        elif method == "textDocument/hover":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "contents": {"kind": "markdown", "value": "**mock hover**"},
+                        "range": {
+                            "start": {"line": 0, "character": 0},
+                            "end": {"line": 0, "character": 3},
+                        },
+                    },
+                }
+            )
+        elif method == "textDocument/documentSymbol":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": [
+                        {
+                            "name": "mockFunction",
+                            "kind": 12,
+                            "range": {
+                                "start": {"line": 0, "character": 0},
+                                "end": {"line": 2, "character": 0},
+                            },
+                            "selectionRange": {
+                                "start": {"line": 0, "character": 4},
+                                "end": {"line": 0, "character": 10},
+                            },
+                        }
+                    ],
+                }
+            )
+        elif method == "workspace/symbol":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": [
+                        {
+                            "name": "mockSymbol",
+                            "kind": 12,
+                            "location": {
+                                "uri": last_uri,
+                                "range": {
+                                    "start": {"line": 1, "character": 2},
+                                    "end": {"line": 1, "character": 5},
+                                },
+                            },
                         }
                     ],
                 }

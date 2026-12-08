@@ -27,6 +27,9 @@ struct OpenDocument
     QString lineEnding = QStringLiteral("LF");
     QByteArray diskHash;
     bool largeFile = false;
+    QString encoding = QStringLiteral("UTF-8");
+    bool bom = false;
+    QTimer* changeTimer = nullptr;
 };
 
 class EditorArea : public QTabWidget
@@ -43,6 +46,8 @@ public:
     QStringList openPaths() const;
     bool activatePath(const QString& path);
     bool currentIsLargeFile() const;
+    QString currentEncoding() const;
+    void setCurrentEncoding(const QString& encoding, bool bom);
 
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);

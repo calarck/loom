@@ -9,6 +9,7 @@
 #include <QAction>
 #include <QFile>
 #include <QLineEdit>
+#include <QStringConverter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -25,6 +26,7 @@ private slots:
     void findBarSelectsNextMatch();
     void keymapPresets();
     void splitPanes();
+    void encodingRoundTrip();
 };
 
 void TestEditorArea::openFileCreatesOneTab()
@@ -142,6 +144,41 @@ void TestEditorArea::splitPanes()
 
     container.closeActiveSplit();
     QCOMPARE(container.areaCount(), 1);
+}
+
+void TestEditorArea::encodingRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("utf16.txt"));
+    const QString original = QStringLiteral("hello");
+
+    QByteArray data("\xFF\xFE", 2);
+    data.append(reinterpret_cast<const char*>(original.utf16()), original.size() * 2);
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(data);
+    file.close();
+
+    EditorArea area;
+    CodeEditor* editor = area.openFile(path);
+    QVERIFY(editor != nullptr);
+    QCOMPARE(editor->toPlainText(), original);
+    QCOMPARE(area.currentEncoding(), QStringLiteral("UTF-16LE"));
+
+    editor->moveCursor(QTextCursor::End);
+    editor->insertPlainText(QStringLiteral("!"));
+    QVERIFY(area.saveDocumentTo(editor, path));
+
+    QFile saved(path);
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    const QByteArray savedData = saved.readAll();
+    QVERIFY(savedData.startsWith(QByteArray("\xFF\xFE", 2)));
+
+    QStringDecoder decoder(QStringDecoder::Utf16LE);
+    QCOMPARE(decoder.decode(savedData.mid(2)), QStringLiteral("hello!"));
 }
 
 QTEST_MAIN(TestEditorArea)

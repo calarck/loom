@@ -10,6 +10,7 @@
 
 class QFrame;
 class QListWidget;
+class QTextBrowser;
 
 namespace loom {
 
@@ -35,6 +36,8 @@ public:
     void setLargeFileMode(bool enabled);
     bool isLargeFileMode() const;
     void showCompletion(const QVector<CompletionItem>& items);
+    void showHover(const QString& markdown);
+    void hideHover();
     void applyTextEdits(const QVector<TextEdit>& edits);
     void jumpTo(int line, int column);
     void toggleBreakpoint();
@@ -58,12 +61,15 @@ private:
     void hideCompletion();
     void acceptCompletion();
     void positionCompletionPopup();
+    void positionHoverPopup();
 
     QWidget* m_lineNumberArea = nullptr;
     TreeSitterHighlighter* m_highlighter = nullptr;
     FindReplaceBar* m_findBar = nullptr;
     QFrame* m_completionFrame = nullptr;
     QListWidget* m_completionList = nullptr;
+    QFrame* m_hoverFrame = nullptr;
+    QTextBrowser* m_hoverText = nullptr;
     QVector<CompletionItem> m_completionItems;
     QVector<Diagnostic> m_diagnostics;
     QSet<int> m_breakpoints;

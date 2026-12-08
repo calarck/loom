@@ -76,6 +76,27 @@ void TestLspClient::fullSession()
     QCOMPARE(definition.at(0).at(1).toInt(), 2);
     QCOMPARE(definition.at(0).at(2).toInt(), 4);
 
+    QSignalSpy hover(&client, &LspClient::hoverReady);
+    client.requestHover(filePath, 0, 1);
+    QTRY_VERIFY_WITH_TIMEOUT(hover.count() > 0, 10000);
+    QCOMPARE(hover.at(0).at(1).toString(), QStringLiteral("**mock hover**"));
+
+    QVector<DocumentSymbol> symbols;
+    connect(&client, &LspClient::documentSymbolsReady, this,
+            [&symbols](const QString&, const QVector<DocumentSymbol>& value) { symbols = value; });
+    client.requestDocumentSymbols(filePath);
+    QTRY_VERIFY_WITH_TIMEOUT(!symbols.isEmpty(), 10000);
+    QCOMPARE(symbols.first().name, QStringLiteral("mockFunction"));
+    QCOMPARE(symbols.first().kind, QStringLiteral("Function"));
+
+    QVector<WorkspaceSymbol> workspaceSymbols;
+    connect(&client, &LspClient::workspaceSymbolsReady, this,
+            [&workspaceSymbols](const QVector<WorkspaceSymbol>& value) { workspaceSymbols = value; });
+    client.requestWorkspaceSymbols(QStringLiteral("mock"));
+    QTRY_VERIFY_WITH_TIMEOUT(!workspaceSymbols.isEmpty(), 10000);
+    QCOMPARE(workspaceSymbols.first().name, QStringLiteral("mockSymbol"));
+    QCOMPARE(workspaceSymbols.first().location.line, 1);
+
     client.shutdown();
 }
 

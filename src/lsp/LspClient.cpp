@@ -204,6 +204,70 @@ void LspClient::requestDefinition(const QString& path, int line, int character)
                 });
 }
 
+void LspClient::requestHover(const QString& path, int line, int character)
+{
+    sendRequest(QStringLiteral("textDocument/hover"), positionParams(path, line, character),
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+
+                    const QJsonObject object = result.toObject();
+                    const QJsonObject range = object.value(QStringLiteral("range")).toObject();
+                    const QJsonObject start = range.value(QStringLiteral("start")).toObject();
+                    const QJsonObject end = range.value(QStringLiteral("end")).toObject();
+                    emit hoverReady(
+                        path, hoverText(object.value(QStringLiteral("contents"))),
+                        start.value(QStringLiteral("line")).toInt(), start.value(QStringLiteral("character")).toInt(),
+                        end.value(QStringLiteral("line")).toInt(), end.value(QStringLiteral("character")).toInt());
+                });
+}
+
+void LspClient::requestDocumentSymbols(const QString& path)
+{
+    const QJsonObject params{
+        {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), pathToUri(path)}}},
+    };
+
+    sendRequest(QStringLiteral("textDocument/documentSymbol"), params,
+                [this, path](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    emit documentSymbolsReady(path, parseDocumentSymbols(result.toArray()));
+                });
+}
+
+void LspClient::requestWorkspaceSymbols(const QString& query)
+{
+    sendRequest(
+        QStringLiteral("workspace/symbol"), QJsonObject{{QStringLiteral("query"), query}},
+        [this](const QJsonValue& result, const QJsonObject& error) {
+            if (!error.isEmpty()) {
+                emit logMessage(error.value(QStringLiteral("message")).toString());
+                return;
+            }
+
+            QVector<WorkspaceSymbol> symbols;
+            for (const QJsonValue& value : result.toArray()) {
+                const QJsonObject object = value.toObject();
+                const QJsonObject location = object.value(QStringLiteral("location")).toObject();
+                const QJsonObject start =
+                    location.value(QStringLiteral("range")).toObject().value(QStringLiteral("start")).toObject();
+                symbols.append(WorkspaceSymbol{
+                    object.value(QStringLiteral("name")).toString(),
+                    symbolKindName(object.value(QStringLiteral("kind")).toInt()),
+                    SourceLocation{uriToPath(location.value(QStringLiteral("uri")).toString()),
+                                   start.value(QStringLiteral("line")).toInt(),
+                                   start.value(QStringLiteral("character")).toInt()},
+                });
+            }
+            emit workspaceSymbolsReady(symbols);
+        });
+}
+
 void LspClient::requestCodeActions(const QString& path, int line, int character)
 {
     const QJsonObject position{
@@ -550,6 +614,77 @@ void LspClient::applyDefinitionResult(const QJsonValue& result)
 
     emit definitionReady(uriToPath(uri), start.value(QStringLiteral("line")).toInt(),
                          start.value(QStringLiteral("character")).toInt());
+}
+
+QString LspClient::hoverText(const QJsonValue& contents) const
+{
+    if (contents.isString()) {
+        return contents.toString();
+    }
+    if (contents.isArray()) {
+        QStringList parts;
+        for (const QJsonValue& value : contents.toArray()) {
+            const QString part = hoverText(value);
+            if (!part.isEmpty()) {
+                parts.append(part);
+            }
+        }
+        return parts.join(QStringLiteral("\n\n"));
+    }
+    if (contents.isObject()) {
+        const QJsonObject object = contents.toObject();
+        const QString value = object.value(QStringLiteral("value")).toString();
+        const QString language = object.value(QStringLiteral("language")).toString();
+        if (!language.isEmpty() && !value.isEmpty()) {
+            return QStringLiteral("```%1\n%2\n```").arg(language, value);
+        }
+        return value;
+    }
+    return {};
+}
+
+QString LspClient::symbolKindName(int kind) const
+{
+    static const char* names[] = {
+        "File",       "Module",      "Namespace", "Package",   "Class",         "Method",   "Property",
+        "Field",      "Constructor", "Enum",      "Interface", "Function",      "Variable", "Constant",
+        "String",     "Number",      "Boolean",   "Array",     "Object",        "Key",      "Null",
+        "EnumMember", "Struct",      "Event",     "Operator",  "TypeParameter",
+    };
+    if (kind < 1 || kind > int(sizeof(names) / sizeof(names[0]))) {
+        return QStringLiteral("Unknown");
+    }
+    return QString::fromLatin1(names[kind - 1]);
+}
+
+QVector<DocumentSymbol> LspClient::parseDocumentSymbols(const QJsonArray& array) const
+{
+    QVector<DocumentSymbol> symbols;
+
+    for (const QJsonValue& value : array) {
+        const QJsonObject object = value.toObject();
+        DocumentSymbol symbol;
+        symbol.name = object.value(QStringLiteral("name")).toString();
+        symbol.kind = symbolKindName(object.value(QStringLiteral("kind")).toInt());
+
+        QJsonObject start;
+        if (object.contains(QStringLiteral("selectionRange"))) {
+            start = object.value(QStringLiteral("selectionRange")).toObject().value(QStringLiteral("start")).toObject();
+        } else {
+            start = object.value(QStringLiteral("location"))
+                        .toObject()
+                        .value(QStringLiteral("range"))
+                        .toObject()
+                        .value(QStringLiteral("start"))
+                        .toObject();
+        }
+        symbol.line = start.value(QStringLiteral("line")).toInt();
+        symbol.column = start.value(QStringLiteral("character")).toInt();
+        symbol.children = parseDocumentSymbols(object.value(QStringLiteral("children")).toArray());
+        symbols.append(symbol);
+    }
+
+    return symbols;
 }
 
 WorkspaceEdit LspClient::parseWorkspaceEdit(const QJsonObject& edit) const

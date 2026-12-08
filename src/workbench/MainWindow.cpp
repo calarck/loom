@@ -66,6 +66,8 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <functional>
+
 namespace {
 
 QFrame* makeIsland()
@@ -156,6 +158,9 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorAreaContainer::applyDiagnostics);
     connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
     connect(m_lspManager, &LspManager::definitionReady, this, &MainWindow::onDefinitionReady);
+    connect(m_lspManager, &LspManager::hoverReady, this, &MainWindow::onHoverReady);
+    connect(m_lspManager, &LspManager::documentSymbolsReady, this, &MainWindow::onDocumentSymbolsReady);
+    connect(m_lspManager, &LspManager::workspaceSymbolsReady, this, &MainWindow::onWorkspaceSymbolsReady);
     connect(m_lspManager, &LspManager::codeActionsReady, this, &MainWindow::onCodeActionsReady);
     connect(m_lspManager, &LspManager::formattingReady, this, &MainWindow::onFormattingReady);
     connect(m_lspManager, &LspManager::referencesReady, this, &MainWindow::onReferencesReady);
@@ -268,6 +273,9 @@ void MainWindow::createActions()
     m_findAction->setShortcut(QKeySequence::Find);
     connect(m_findAction, &QAction::triggered, this, &MainWindow::findText);
 
+    m_encodingAction = new QAction(tr("File &Encoding..."), this);
+    connect(m_encodingAction, &QAction::triggered, this, &MainWindow::changeEncoding);
+
     m_toggleThemeAction = new QAction(tr("Toggle &Theme"), this);
     connect(m_toggleThemeAction, &QAction::triggered, this, &MainWindow::toggleTheme);
 
@@ -278,6 +286,18 @@ void MainWindow::createActions()
     m_definitionAction = new QAction(tr("Go to &Definition"), this);
     m_definitionAction->setShortcuts({QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)});
     connect(m_definitionAction, &QAction::triggered, this, &MainWindow::triggerDefinition);
+
+    m_hoverAction = new QAction(tr("&Quick Documentation"), this);
+    m_hoverAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
+    connect(m_hoverAction, &QAction::triggered, this, &MainWindow::triggerHover);
+
+    m_documentSymbolsAction = new QAction(tr("File &Structure"), this);
+    m_documentSymbolsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+F12")));
+    connect(m_documentSymbolsAction, &QAction::triggered, this, &MainWindow::triggerDocumentSymbols);
+
+    m_workspaceSymbolsAction = new QAction(tr("Symbols in &Project"), this);
+    m_workspaceSymbolsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+Shift+N")));
+    connect(m_workspaceSymbolsAction, &QAction::triggered, this, &MainWindow::triggerWorkspaceSymbols);
 
     m_codeActionAction = new QAction(tr("Show Context &Actions"), this);
     m_codeActionAction->setShortcut(QKeySequence(QStringLiteral("Alt+Return")));
@@ -389,6 +409,7 @@ void MainWindow::createActions()
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+O"))});
     m_actionRegistry->registerAction(QStringLiteral("file.save"), m_saveAction, tr("File"),
                                      {QKeySequence(QKeySequence::Save)});
+    m_actionRegistry->registerAction(QStringLiteral("file.encoding"), m_encodingAction, tr("File"), {});
     m_actionRegistry->registerAction(QStringLiteral("edit.undo"), m_undoAction, tr("Edit"),
                                      {QKeySequence(QKeySequence::Undo)});
     m_actionRegistry->registerAction(QStringLiteral("edit.redo"), m_redoAction, tr("Edit"),
@@ -399,6 +420,12 @@ void MainWindow::createActions()
                                      {QKeySequence(QStringLiteral("Ctrl+Space"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.definition"), m_definitionAction, tr("Edit"),
                                      {QKeySequence(QStringLiteral("Ctrl+B"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.hover"), m_hoverAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Q"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.documentSymbols"), m_documentSymbolsAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+F12"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.workspaceSymbols"), m_workspaceSymbolsAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Alt+Shift+N"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.codeAction"), m_codeActionAction, tr("Edit"),
                                      {QKeySequence(QStringLiteral("Alt+Return"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.format"), m_formatAction, tr("Edit"),
@@ -459,6 +486,7 @@ void MainWindow::createMenus()
         addAction(fileMenu, tr("Save &As..."), QKeySequence::SaveAs, this, [this] { saveFileAs(); });
     m_actionRegistry->registerAction(QStringLiteral("file.saveAs"), saveAsAction, tr("File"),
                                      {QKeySequence(QKeySequence::SaveAs)});
+    fileMenu->addAction(m_encodingAction);
     fileMenu->addSeparator();
     QAction* quitAction = addAction(fileMenu, tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
     m_actionRegistry->registerAction(QStringLiteral("file.quit"), quitAction, tr("File"),
@@ -510,6 +538,9 @@ void MainWindow::createMenus()
     editMenu->addSeparator();
     editMenu->addAction(m_completionAction);
     editMenu->addAction(m_definitionAction);
+    editMenu->addAction(m_hoverAction);
+    editMenu->addAction(m_documentSymbolsAction);
+    editMenu->addAction(m_workspaceSymbolsAction);
     editMenu->addAction(m_codeActionAction);
     editMenu->addAction(m_formatAction);
     editMenu->addAction(m_referencesAction);
@@ -660,6 +691,19 @@ void MainWindow::createCentralArea()
         }
     });
     m_toolWindowTabs->addTab(m_referencesList, tr("References"));
+
+    m_structureTree = new QTreeWidget(m_toolWindowTabs);
+    m_structureTree->setColumnCount(2);
+    m_structureTree->setHeaderLabels({tr("Symbol"), tr("Kind")});
+    m_structureTree->setUniformRowHeights(true);
+    connect(m_structureTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
+        if (!item) {
+            return;
+        }
+        openLocation(item->data(0, Qt::UserRole).toString(), item->data(0, Qt::UserRole + 1).toInt(),
+                     item->data(0, Qt::UserRole + 2).toInt());
+    });
+    m_toolWindowTabs->addTab(m_structureTree, tr("Structure"));
 
     m_searchPanel = new SearchPanel(m_toolWindowTabs);
     connect(m_searchPanel, &SearchPanel::openRequested, this, &MainWindow::openLocation);
@@ -884,6 +928,31 @@ void MainWindow::findText()
     if (CodeEditor* editor = currentEditor()) {
         editor->showFindBar();
     }
+}
+
+void MainWindow::changeEncoding()
+{
+    if (!m_editorArea) {
+        return;
+    }
+
+    const QStringList encodings{QStringLiteral("UTF-8"),    QStringLiteral("UTF-8 BOM"), QStringLiteral("UTF-16LE"),
+                                QStringLiteral("UTF-16BE"), QStringLiteral("UTF-32LE"),  QStringLiteral("UTF-32BE"),
+                                QStringLiteral("GB18030")};
+    const QString current = m_editorArea->currentEncoding();
+
+    bool ok = false;
+    const QString choice = QInputDialog::getItem(this, tr("File Encoding"), tr("Encoding:"), encodings,
+                                                 qMax(0, encodings.indexOf(current)), false, &ok);
+    if (!ok) {
+        return;
+    }
+
+    const bool bom = choice == QStringLiteral("UTF-8 BOM") || choice.startsWith(QStringLiteral("UTF-16")) ||
+                     choice.startsWith(QStringLiteral("UTF-32"));
+    const QString encoding = choice == QStringLiteral("UTF-8 BOM") ? QStringLiteral("UTF-8") : choice;
+    m_editorArea->setCurrentEncoding(encoding, bom);
+    updateStatusBar();
 }
 
 void MainWindow::toggleTheme()
@@ -1210,7 +1279,7 @@ void MainWindow::updateStatusBar()
     const int column = cursor.positionInBlock() + 1;
 
     m_positionLabel->setText(tr("Ln %1, Col %2").arg(line).arg(column));
-    m_encodingLabel->setText(tr("UTF-8"));
+    m_encodingLabel->setText(m_editorArea->currentEncoding());
     m_lineEndingLabel->setText(m_editorArea->currentLineEnding());
     if (m_editorArea->currentIsLargeFile()) {
         m_languageLabel->setText(tr("Large File (read-only)"));
@@ -1258,6 +1327,49 @@ void MainWindow::triggerDefinition()
     m_lspManager->requestDefinition(path, cursor.blockNumber(), cursor.positionInBlock());
 }
 
+void MainWindow::triggerHover()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_lspManager || !m_editorArea) {
+        return;
+    }
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+    const QTextCursor cursor = editor->textCursor();
+    m_lspManager->requestHover(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::triggerDocumentSymbols()
+{
+    if (!m_lspManager || !m_editorArea) {
+        return;
+    }
+    const QString path = m_editorArea->currentPath();
+    if (!path.isEmpty()) {
+        m_lspManager->requestDocumentSymbols(path);
+    }
+}
+
+void MainWindow::triggerWorkspaceSymbols()
+{
+    if (!m_lspManager || !m_editorArea) {
+        return;
+    }
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    bool ok = false;
+    const QString query =
+        QInputDialog::getText(this, tr("Symbols in Project"), tr("Query:"), QLineEdit::Normal, {}, &ok);
+    if (ok) {
+        m_lspManager->requestWorkspaceSymbols(path, query);
+    }
+}
+
 void MainWindow::onDiagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics)
 {
     if (diagnostics.isEmpty()) {
@@ -1281,6 +1393,69 @@ void MainWindow::onCompletionReady(const QString& path, const QVector<Completion
 void MainWindow::onDefinitionReady(const QString& path, int line, int character)
 {
     openLocation(path, line, character);
+}
+
+void MainWindow::onHoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
+                              int endColumn)
+{
+    Q_UNUSED(startLine);
+    Q_UNUSED(startColumn);
+    Q_UNUSED(endLine);
+    Q_UNUSED(endColumn);
+
+    if (!m_editorArea || path != m_editorArea->currentPath()) {
+        return;
+    }
+    if (CodeEditor* editor = currentEditor()) {
+        editor->showHover(text);
+    }
+}
+
+void MainWindow::onDocumentSymbolsReady(const QString& path, const QVector<DocumentSymbol>& symbols)
+{
+    if (!m_structureTree) {
+        return;
+    }
+
+    m_structureTree->clear();
+    const std::function<void(QTreeWidgetItem*, const QVector<DocumentSymbol>&)> add =
+        [&](QTreeWidgetItem* parent, const QVector<DocumentSymbol>& list) {
+            for (const DocumentSymbol& symbol : list) {
+                auto* item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(m_structureTree);
+                item->setText(0, symbol.name);
+                item->setText(1, symbol.kind);
+                item->setData(0, Qt::UserRole, path);
+                item->setData(0, Qt::UserRole + 1, symbol.line);
+                item->setData(0, Qt::UserRole + 2, symbol.column);
+                add(item, symbol.children);
+            }
+        };
+    add(nullptr, symbols);
+    m_structureTree->expandAll();
+    m_toolWindowTabs->setCurrentWidget(m_structureTree);
+}
+
+void MainWindow::onWorkspaceSymbolsReady(const QVector<WorkspaceSymbol>& symbols)
+{
+    if (!m_referencesList) {
+        return;
+    }
+
+    m_referencesList->clear();
+    for (const WorkspaceSymbol& symbol : symbols) {
+        auto* item = new QListWidgetItem(QStringLiteral("%1  %2:%3  %4")
+                                             .arg(symbol.name)
+                                             .arg(QFileInfo(symbol.location.path).fileName())
+                                             .arg(symbol.location.line + 1)
+                                             .arg(QDir::toNativeSeparators(symbol.location.path)),
+                                         m_referencesList);
+        item->setData(Qt::UserRole, symbol.location.path);
+        item->setData(Qt::UserRole + 1, symbol.location.line);
+        item->setData(Qt::UserRole + 2, symbol.location.column);
+    }
+
+    m_toolWindowTabs->setCurrentWidget(m_referencesList);
+    statusBar()->showMessage(tr("%1 symbols").arg(symbols.size()), 3000);
 }
 
 void MainWindow::openLocation(const QString& path, int line, int character)

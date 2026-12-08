@@ -16,6 +16,7 @@
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTextBlock>
+#include <QTextBrowser>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -65,6 +66,7 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
     m_findBar->hide();
 
     connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::hideCompletion);
+    connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::hideHover);
 }
 
 void CodeEditor::setLanguageForPath(const QString& path)
@@ -472,8 +474,67 @@ void CodeEditor::positionCompletionPopup()
     m_completionFrame->setGeometry(x, y, popupWidth, popupHeight);
 }
 
+void CodeEditor::showHover(const QString& markdown)
+{
+    if (markdown.trimmed().isEmpty()) {
+        hideHover();
+        return;
+    }
+
+    if (!m_hoverFrame) {
+        m_hoverFrame = new QFrame(this);
+        m_hoverFrame->setObjectName(QStringLiteral("HoverPopup"));
+
+        auto* layout = new QVBoxLayout(m_hoverFrame);
+        layout->setContentsMargins(6, 6, 6, 6);
+
+        m_hoverText = new QTextBrowser(m_hoverFrame);
+        m_hoverText->setOpenExternalLinks(true);
+        m_hoverText->setFrameShape(QFrame::NoFrame);
+        layout->addWidget(m_hoverText);
+    }
+
+    m_hoverText->setMarkdown(markdown);
+    positionHoverPopup();
+    m_hoverFrame->show();
+    m_hoverFrame->raise();
+}
+
+void CodeEditor::hideHover()
+{
+    if (m_hoverFrame) {
+        m_hoverFrame->hide();
+    }
+}
+
+void CodeEditor::positionHoverPopup()
+{
+    if (!m_hoverFrame || !m_hoverText) {
+        return;
+    }
+
+    const int popupWidth = qMin(520, qMax(320, width() - 40));
+    m_hoverText->document()->setTextWidth(popupWidth - 12);
+    m_hoverFrame->setFixedWidth(popupWidth);
+    m_hoverFrame->adjustSize();
+
+    const int popupHeight = qMin(320, m_hoverFrame->sizeHint().height());
+    m_hoverFrame->resize(popupWidth, popupHeight);
+
+    const QRect caret = cursorRect();
+    const QPoint anchor = viewport()->mapTo(this, caret.topRight());
+    const int x = qBound(8, anchor.x() + 8, qMax(8, width() - popupWidth - 8));
+    int y = anchor.y() + 18;
+    if (y + popupHeight > height() - 8) {
+        y = qMax(8, anchor.y() - popupHeight - 8);
+    }
+    m_hoverFrame->move(x, y);
+}
+
 void CodeEditor::keyPressEvent(QKeyEvent* event)
 {
+    hideHover();
+
     if (m_completionFrame && m_completionFrame->isVisible()) {
         if (event->key() == Qt::Key_Escape) {
             hideCompletion();

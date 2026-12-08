@@ -27,6 +27,8 @@ public:
     QString currentPath() const;
     QString currentLineEnding() const;
     bool currentIsLargeFile() const;
+    QString currentEncoding() const;
+    void setCurrentEncoding(const QString& encoding, bool bom);
     QString currentTabText() const;
 
     CodeEditor* newDocument();

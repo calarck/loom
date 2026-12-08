@@ -48,6 +48,22 @@ struct SourceLocation
     int column = 0;
 };
 
+struct DocumentSymbol
+{
+    QString name;
+    QString kind;
+    int line = 0;
+    int column = 0;
+    QVector<DocumentSymbol> children;
+};
+
+struct WorkspaceSymbol
+{
+    QString name;
+    QString kind;
+    SourceLocation location;
+};
+
 struct TextEdit
 {
     int startLine = 0;

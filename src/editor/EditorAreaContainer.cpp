@@ -79,6 +79,18 @@ QString EditorAreaContainer::currentLineEnding() const
 
 bool EditorAreaContainer::currentIsLargeFile() const { return m_activeArea && m_activeArea->currentIsLargeFile(); }
 
+QString EditorAreaContainer::currentEncoding() const
+{
+    return m_activeArea ? m_activeArea->currentEncoding() : QStringLiteral("UTF-8");
+}
+
+void EditorAreaContainer::setCurrentEncoding(const QString& encoding, bool bom)
+{
+    if (m_activeArea) {
+        m_activeArea->setCurrentEncoding(encoding, bom);
+    }
+}
+
 QString EditorAreaContainer::currentTabText() const
 {
     return m_activeArea ? m_activeArea->tabText(m_activeArea->currentIndex()) : QString();

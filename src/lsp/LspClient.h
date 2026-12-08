@@ -46,6 +46,9 @@ public:
 
     void requestCompletion(const QString& path, int line, int character);
     void requestDefinition(const QString& path, int line, int character);
+    void requestHover(const QString& path, int line, int character);
+    void requestDocumentSymbols(const QString& path);
+    void requestWorkspaceSymbols(const QString& query);
     void requestCodeActions(const QString& path, int line, int character);
     void requestFormatting(const QString& path);
     void requestReferences(const QString& path, int line, int character);
@@ -58,6 +61,10 @@ signals:
     void diagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void completionReady(const QString& path, const QVector<CompletionItem>& items);
     void definitionReady(const QString& path, int line, int character);
+    void hoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
+                    int endColumn);
+    void documentSymbolsReady(const QString& path, const QVector<DocumentSymbol>& symbols);
+    void workspaceSymbolsReady(const QVector<WorkspaceSymbol>& symbols);
     void codeActionsReady(const QString& path, const QVector<CodeAction>& actions);
     void formattingReady(const QString& path, const WorkspaceEdit& edit);
     void referencesReady(const QString& path, const QVector<SourceLocation>& locations);
@@ -77,6 +84,9 @@ private:
     void flushPendingOpens();
     void applyCompletionResult(const QString& path, const QJsonValue& result);
     void applyDefinitionResult(const QJsonValue& result);
+    QString hoverText(const QJsonValue& contents) const;
+    QString symbolKindName(int kind) const;
+    QVector<DocumentSymbol> parseDocumentSymbols(const QJsonArray& array) const;
     WorkspaceEdit parseWorkspaceEdit(const QJsonObject& edit) const;
     QVector<TextEdit> parseTextEdits(const QJsonArray& edits) const;
     QVector<SourceLocation> parseLocations(const QJsonValue& result) const;

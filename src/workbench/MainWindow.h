@@ -66,6 +66,7 @@ private:
     bool saveFileAs();
     bool maybeSave();
     void findText();
+    void changeEncoding();
     void toggleTheme();
     void showAbout();
     void openSettings();
@@ -83,6 +84,9 @@ private:
     void rebuildRecentProjectsMenu();
     void triggerCompletion();
     void triggerDefinition();
+    void triggerHover();
+    void triggerDocumentSymbols();
+    void triggerWorkspaceSymbols();
     void triggerCodeActions();
     void triggerFormatting();
     void triggerReferences();
@@ -90,6 +94,10 @@ private:
     void onDiagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void onCompletionReady(const QString& path, const QVector<CompletionItem>& items);
     void onDefinitionReady(const QString& path, int line, int character);
+    void onHoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
+                      int endColumn);
+    void onDocumentSymbolsReady(const QString& path, const QVector<DocumentSymbol>& symbols);
+    void onWorkspaceSymbolsReady(const QVector<WorkspaceSymbol>& symbols);
     void onCodeActionsReady(const QString& path, const QVector<CodeAction>& actions);
     void onFormattingReady(const QString& path, const WorkspaceEdit& edit);
     void onReferencesReady(const QString& path, const QVector<SourceLocation>& locations);
@@ -127,6 +135,7 @@ private:
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;
     QTreeWidget* m_problemsTree = nullptr;
+    QTreeWidget* m_structureTree = nullptr;
     QListWidget* m_referencesList = nullptr;
     QHash<QString, QVector<Diagnostic>> m_diagnostics;
 
@@ -144,9 +153,13 @@ private:
     QAction* m_undoAction = nullptr;
     QAction* m_redoAction = nullptr;
     QAction* m_findAction = nullptr;
+    QAction* m_encodingAction = nullptr;
     QAction* m_toggleThemeAction = nullptr;
     QAction* m_completionAction = nullptr;
     QAction* m_definitionAction = nullptr;
+    QAction* m_hoverAction = nullptr;
+    QAction* m_documentSymbolsAction = nullptr;
+    QAction* m_workspaceSymbolsAction = nullptr;
     QAction* m_codeActionAction = nullptr;
     QAction* m_formatAction = nullptr;
     QAction* m_referencesAction = nullptr;

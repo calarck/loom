@@ -35,18 +35,31 @@ private:
     {
         quint64 generation = 0;
         QVector<QVector<SyntaxSpan>> lines;
+        TSTree* tree = nullptr;
+        QByteArray text;
+        ~ParseResult()
+        {
+            if (tree) {
+                ts_tree_delete(tree);
+            }
+        }
     };
 
     void scheduleParse();
     void startParse();
     void onParseFinished();
     void rebuildFormats();
+    static QSharedPointer<ParseResult> parseIncremental(SyntaxLanguage* language, const QByteArray& utf8,
+                                                        TSTree* oldTree, quint64 generation);
+    static QVector<QVector<SyntaxSpan>> spansFromTree(SyntaxLanguage* language, TSTree* tree, const QByteArray& utf8);
 
     SyntaxLanguage* m_language = nullptr;
     QVector<QVector<SyntaxSpan>> m_lines;
     QVector<QTextCharFormat> m_formats;
     QTimer* m_timer = nullptr;
     QFutureWatcher<QSharedPointer<ParseResult>>* m_watcher = nullptr;
+    TSTree* m_lastTree = nullptr;
+    QByteArray m_lastText;
     quint64 m_generation = 0;
     bool m_pending = false;
 };

@@ -378,6 +378,16 @@ QFrame#CompletionPopup QListWidget::item:selected {
     background: {selection};
     color: {text};
 }
+QFrame#HoverPopup {
+    background: {elevated};
+    border: 1px solid {border};
+    border-radius: 6px;
+}
+QFrame#HoverPopup QTextBrowser {
+    background: transparent;
+    border: none;
+    color: {text};
+}
 QSplitter::handle {
     background: transparent;
 }

@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent LinguistTools Network Test Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core5Compat LinguistTools Network Test Widgets)
 find_package(Catch2 3 REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(PkgConfig QUIET)
@@ -186,6 +186,7 @@ target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
     Qt6::Network
+    Qt6::Core5Compat
     ${LOOM_VTERM_TARGET}
     tomlplusplus::tomlplusplus
     tree-sitter

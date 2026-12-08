@@ -31,6 +31,58 @@ int utf16ColumnForByte(const QString& line, uint32_t byteColumn)
     return utf16;
 }
 
+TSPoint pointAt(const QByteArray& text, int offset)
+{
+    TSPoint point{0, 0};
+    const int limit = qMin(offset, int(text.size()));
+    for (int i = 0; i < limit; ++i) {
+        if (text.at(i) == '\n') {
+            ++point.row;
+            point.column = 0;
+        } else {
+            ++point.column;
+        }
+    }
+    return point;
+}
+
+TSInputEdit computeEdit(const QByteArray& oldText, const QByteArray& newText)
+{
+    TSInputEdit edit{};
+
+    int prefix = 0;
+    const int maxPrefix = qMin(oldText.size(), newText.size());
+    while (prefix < maxPrefix && oldText.at(prefix) == newText.at(prefix)) {
+        ++prefix;
+    }
+    while (prefix > 0 && prefix < oldText.size() && (oldText.at(prefix) & 0xC0) == 0x80) {
+        --prefix;
+    }
+
+    int suffix = 0;
+    const int maxSuffix = qMin(oldText.size() - prefix, newText.size() - prefix);
+    while (suffix < maxSuffix && oldText.at(oldText.size() - 1 - suffix) == newText.at(newText.size() - 1 - suffix)) {
+        ++suffix;
+    }
+
+    int oldEnd = oldText.size() - suffix;
+    int newEnd = newText.size() - suffix;
+    while (oldEnd > prefix && oldEnd < oldText.size() && (oldText.at(oldEnd) & 0xC0) == 0x80) {
+        --oldEnd;
+    }
+    while (newEnd > prefix && newEnd < newText.size() && (newText.at(newEnd) & 0xC0) == 0x80) {
+        --newEnd;
+    }
+
+    edit.start_byte = uint32_t(prefix);
+    edit.old_end_byte = uint32_t(oldEnd);
+    edit.new_end_byte = uint32_t(newEnd);
+    edit.start_point = pointAt(oldText, prefix);
+    edit.old_end_point = pointAt(oldText, oldEnd);
+    edit.new_end_point = pointAt(newText, newEnd);
+    return edit;
+}
+
 } // namespace
 
 namespace loom {
@@ -49,10 +101,21 @@ TreeSitterHighlighter::TreeSitterHighlighter(QTextDocument* document)
     rebuildFormats();
 }
 
-TreeSitterHighlighter::~TreeSitterHighlighter() = default;
+TreeSitterHighlighter::~TreeSitterHighlighter()
+{
+    if (m_lastTree) {
+        ts_tree_delete(m_lastTree);
+    }
+}
 
 void TreeSitterHighlighter::setLanguage(SyntaxLanguage* language)
 {
+    if (m_lastTree) {
+        ts_tree_delete(m_lastTree);
+        m_lastTree = nullptr;
+    }
+    m_lastText.clear();
+
     m_language = language;
     m_lines.clear();
     ++m_generation;
@@ -91,23 +154,54 @@ void TreeSitterHighlighter::highlightBlock(const QString& text)
 
 QVector<QVector<SyntaxSpan>> TreeSitterHighlighter::computeSpans(SyntaxLanguage* language, const QString& text)
 {
-    QVector<QVector<SyntaxSpan>> result;
-
     if (!language || !language->language || !language->query || text.size() > 5 * 1024 * 1024) {
-        return result;
+        return {};
     }
 
     const QByteArray utf8 = text.toUtf8();
+    const QSharedPointer<ParseResult> result = parseIncremental(language, utf8, nullptr, 0);
+    return result->lines;
+}
+
+QSharedPointer<TreeSitterHighlighter::ParseResult> TreeSitterHighlighter::parseIncremental(SyntaxLanguage* language,
+                                                                                           const QByteArray& utf8,
+                                                                                           TSTree* oldTree,
+                                                                                           quint64 generation)
+{
+    auto result = QSharedPointer<ParseResult>::create();
+    result->generation = generation;
+    result->text = utf8;
+
+    if (!language || !language->language || !language->query) {
+        if (oldTree) {
+            ts_tree_delete(oldTree);
+        }
+        return result;
+    }
+
     TSParser* parser = ts_parser_new();
     ts_parser_set_language(parser, language->language);
-    TSTree* tree = ts_parser_parse_string(parser, nullptr, utf8.constData(), static_cast<uint32_t>(utf8.size()));
+    TSTree* tree = ts_parser_parse_string(parser, oldTree, utf8.constData(), static_cast<uint32_t>(utf8.size()));
     ts_parser_delete(parser);
 
+    if (oldTree) {
+        ts_tree_delete(oldTree);
+    }
     if (!tree) {
         return result;
     }
 
-    const QStringList lines = text.split(QLatin1Char('\n'));
+    result->tree = tree;
+    result->lines = spansFromTree(language, tree, utf8);
+    return result;
+}
+
+QVector<QVector<SyntaxSpan>> TreeSitterHighlighter::spansFromTree(SyntaxLanguage* language, TSTree* tree,
+                                                                  const QByteArray& utf8)
+{
+    QVector<QVector<SyntaxSpan>> result;
+
+    const QStringList lines = QString::fromUtf8(utf8).split(QLatin1Char('\n'));
     result.resize(lines.size());
 
     TSQueryCursor* cursor = ts_query_cursor_new();
@@ -143,7 +237,6 @@ QVector<QVector<SyntaxSpan>> TreeSitterHighlighter::computeSpans(SyntaxLanguage*
     }
 
     ts_query_cursor_delete(cursor);
-    ts_tree_delete(tree);
     return result;
 }
 
@@ -166,14 +259,18 @@ void TreeSitterHighlighter::startParse()
     }
 
     const QString text = document()->toPlainText();
+    const QByteArray utf8 = text.toUtf8();
+    const QByteArray previousText = m_lastText;
+    TSTree* oldTree = m_lastTree ? ts_tree_copy(m_lastTree) : nullptr;
     const quint64 generation = m_generation;
     SyntaxLanguage* language = m_language;
 
-    m_watcher->setFuture(QtConcurrent::run([language, text, generation] {
-        auto result = QSharedPointer<ParseResult>::create();
-        result->generation = generation;
-        result->lines = computeSpans(language, text);
-        return result;
+    m_watcher->setFuture(QtConcurrent::run([language, utf8, previousText, oldTree, generation] {
+        if (oldTree) {
+            const TSInputEdit edit = computeEdit(previousText, utf8);
+            ts_tree_edit(oldTree, &edit);
+        }
+        return parseIncremental(language, utf8, oldTree, generation);
     }));
 }
 
@@ -181,6 +278,12 @@ void TreeSitterHighlighter::onParseFinished()
 {
     const QSharedPointer<ParseResult> result = m_watcher->result();
     if (result && result->generation == m_generation) {
+        if (m_lastTree) {
+            ts_tree_delete(m_lastTree);
+        }
+        m_lastTree = result->tree;
+        result->tree = nullptr;
+        m_lastText = result->text;
         m_lines = result->lines;
         rehighlight();
     }
