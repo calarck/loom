@@ -1,0 +1,381 @@
+# Loom UI 高保真对齐计划
+
+> 目标：让熟悉 OpenIDEA / IntelliJ IDEA 的用户在 Loom 中获得一致的布局、密度、颜色层级和交互习惯。
+> 本文档描述范围、差距、阶段、验收标准和度量方式。
+> 最后更新：2026-12-08
+
+---
+
+## 1. 目标与定义
+
+### 1.1 目标
+
+在相同窗口尺寸、缩放和主题下，Loom 与 OpenIDEA 的：
+
+- 布局结构一致；
+- 固定尺寸指标一致；
+- 颜色语义和层级一致；
+- 工具窗口行为一致；
+- 键盘与鼠标交互习惯一致。
+
+### 1.2 非目标
+
+- **不做像素级 1:1 复刻**：Qt Widgets 与 WebView/CSS 的字体渲染、阴影、滚动条、动画不可能完全一致。
+- **不复制品牌资产**：不使用 OpenIDEA 的名称、Logo、图标主题或 IntelliJ IDEA/JetBrains 的专有资源。
+- **不照搬 Web 实现**：不引入 WebView、React、CSS 运行时。
+- **不追求动态跟随上游**：以 OpenIDEA 0.1.58 的设计契约为基线，后续按需同步。
+
+### 1.3 “高保真”的可量化定义
+
+| 维度 | 目标 |
+|---|---|
+| 语义 token 覆盖 | OpenIDEA 设计文档中列出的语义 token 100% 有 Loom 对应项 |
+| 固定布局指标 | 误差 0 px（100% 缩放） |
+| 主要区域边界 | 误差 ≤ 1 px |
+| 截图结构差异 | 1440×900 下差异像素 ≤ 3%，且所有主要矩形边缘 ≤ 1 px |
+| 工具窗口交互 | IDEA 常用行为清单 100% 通过 |
+| 键盘可达性 | 所有可见动作可用键盘完成 |
+| 性能回归 | 启动/按键基准退化 ≤ 10% |
+
+---
+
+## 2. 参考基线
+
+来源：`/home/catkic/Documents/projects/qt/openidea-main`（Apache-2.0）。
+
+| 参考 | 用途 |
+|---|---|
+| `DESIGN.md` | 设计规则、组件规格、Do/Don't |
+| `PRODUCT.md` | 用户、原则、无障碍要求 |
+| `src/styles/tokens.css` | 颜色、排版、间距、组件 metrics |
+| `src/workbench/toolwindows/ToolWindows.tsx` | 工具窗口布局、条纹、面板、拖放 |
+| `src/workbench/toolwindows/store.ts` | 工具窗口状态、可见性、尺寸、布局快照 |
+| `src/workbench/toolwindows/stripes.ts` | 条纹尺寸与命名显示 |
+| `src/workbench/toolwindows/layouts.ts` | 命名布局保存/恢复 |
+| `src/workbench/TitleBar.tsx` / `StatusBar.tsx` | 标题栏与状态栏 |
+| `src/workbench/EditorArea.tsx` | 编辑器区域与标签 |
+| `src/ui/` | 基础组件原语 |
+| `src/platform/keymaps/` | IDEA/VS Code/Eclipse 等键位 |
+
+---
+
+## 3. 当前状态与差距
+
+| 区域 | OpenIDEA | Loom 现状 | 差距 |
+|---|---|---|---|
+| 设计 token | 1742 行 `tokens.css`，完整语义层 | `Theme.cpp` 中约 60 个 token | 大 |
+| 主题 | Islands Light/Dark、High Contrast、Solarized ×2、可导入 IntelliJ 主题 | Dark/Light/High Contrast，插件覆盖 | 中 |
+| 工具窗口锚点 | left / left-split / bottom / bottom-split / right-split / right | 左栈、右栈、底部标签 | 大 |
+| 工具窗口行为 | 显示/隐藏、切换、移动、分割、最大化、取消停靠、布局保存 | 显示/隐藏、切换 | 大 |
+| 条纹 | 左右条纹、可调宽度、名称显示、拖放、更多菜单 | 左右条纹，固定宽度 | 中 |
+| 底部工具区 | 独立区域与分割 | 单一 `QTabWidget` | 中 |
+| 组件原语 | 完整 `src/ui/` 设计系统 | Qt 默认控件 + QSS | 中 |
+| 标题栏 | 自绘 Overlay 标题栏、工具栏 | 原生窗口框架 + 工具栏岛屿 | 中 |
+| 状态栏 | 可贡献 widget | QLabel 状态项 | 小 |
+| 编辑器外观 | CodeMirror 6 + 自定义主题 | `QPlainTextEdit` + 自绘 gutter | 中（不追求内核一致） |
+| 标签栏 | 28px 标签 / 38px 栏、预览、固定、着色 | `QTabWidget` 默认样式 | 中 |
+| 设置/对话框 | 大量页面与统一原语 | 8 页设置，部分原生对话框 | 中 |
+| 欢迎页 | 完整欢迎工作台 | 基础欢迎 tab | 中 |
+| 图标 | 统一 registry | 插件图标包 + Qt 标准图标 | 中 |
+| 动效 | 80/140/220 ms | 无 | 低（后置） |
+| 无障碍 | aria、焦点管理、高对比度 | accessible name 基础 | 中 |
+
+---
+
+## 4. 总体策略
+
+1. **先结构，后皮肤**：先对齐布局网格和工具窗口模型，再调颜色和控件细节。
+2. **Token 单一来源**：所有颜色和固定尺寸必须来自 `Theme` token，禁止组件内硬编码。
+3. **行为优先于像素**：工具窗口行为、焦点、快捷键先对齐，再做像素微调。
+4. **可回归**：每个阶段都有自动化断言和截图基线。
+5. **独立品牌**：沿用 Islands 视觉语言，但保持 Loom 自己的名称与图标体系。
+
+---
+
+## 5. 阶段计划
+
+### Phase 0：基线与环境（1 周）
+
+任务：
+
+- 固定参考版本：OpenIDEA 0.1.58。
+- 建立截图矩阵：1440×900、1920×1080、900×600；Dark/Light/High Contrast；100%/125%/200% 缩放。
+- 增加 Loom 截图工具：`QT_QPA_PLATFORM=offscreen` + `QWidget::grab()` 输出 PNG。
+- 增加 token 导出：`Theme::tokens()` → JSON 快照。
+- 记录当前基准：启动时间、按键 P95、内存。
+
+验收：
+
+- [ ] `docs/ui-alignment/baseline/` 下有当前 Loom 截图和 token JSON。
+- [ ] 截图脚本可重复运行。
+- [ ] 与 OpenIDEA 参考截图的对比模板就绪。
+
+### Phase 1：设计 Token 对齐（2 周）
+
+任务：
+
+- 从 `tokens.css` 提取完整语义 token 清单，按类别映射：
+  - surfaces：app、island、elevated、popup、hover、selected、current-line；
+  - lines：border、border-strong、control-edge；
+  - text：strong、default、secondary、muted、faint、gutter；
+  - accent/link/status/VCS/diff/syntax；
+  - metrics：行高、控件高、标签、条纹、工具栏、状态栏、间距、圆角。
+- `ThemeTokens` 扩展到覆盖全部类别。
+- 保持 JSON 主题格式，允许插件覆盖。
+- 在 Dark/Light/High Contrast 三套主题中给出所有 token 值。
+- 增加 token 完整性测试：任何 token 缺失即失败。
+
+验收：
+
+- [ ] token 覆盖率 100%。
+- [ ] 组件中无颜色/尺寸字面量（CI grep 检查）。
+- [ ] 三套主题截图无明显不可读区域。
+
+### Phase 2：工作台布局网格（3 周）
+
+任务：
+
+- 对齐 Islands 框架：
+  - 窗口框架底色；
+  - 岛屿圆角 10px、间距 6px（紧凑模式 8px/4px）；
+  - 左右条纹 58px；
+  - 标题栏/工具栏 40px；
+  - 状态栏 32px。
+- 重做中心布局为网格模型：
+  - 左侧工具区（可上下分割）；
+  - 编辑器岛屿；
+  - 右侧工具区（可上下分割）；
+  - 底部工具区（可左右分割）。
+- 用 `QSplitter` + 自定义 `DockArea` 实现六个锚点：
+  `left`、`left-split`、`bottom`、`bottom-split`、`right-split`、`right`。
+- 每个区域同一时间只显示一个工具窗口；区域可折叠为 0。
+- 尺寸记忆：每个锚点独立尺寸，最小尺寸按内容类型限制。
+
+验收：
+
+- [ ] 六个锚点都可显示/隐藏。
+- [ ] 区域尺寸可拖动并持久化。
+- [ ] 同一窗口最小尺寸下编辑器不被挤没。
+- [ ] 固定 metrics 断言通过。
+
+### Phase 3：工具窗口行为（3 周）
+
+任务：
+
+- 工具窗口状态模型：
+  - id、锚点、可见性、视图模式（dock pinned / dock unpinned / undock）、激活状态；
+  - 每个锚点主区域/分割区域的活动窗口。
+- 行为：
+  - 点击条纹按钮：切换显示/隐藏；
+  - 激活时条纹按钮高亮；
+  - 右键菜单：隐藏、移动、视图模式、布局重置；
+  - 拖动条纹按钮到另一侧：移动工具窗口；
+  - 最大化工位窗口 / 还原；
+  - 取消停靠（浮动窗口）；
+  - 保存/恢复/重命名/删除命名布局。
+- 条纹：
+  - 宽度拖动（44–96px）；
+  - 名称显示开关；
+  - “更多”溢出按钮；
+  - 拖放目标反馈。
+- 键盘：
+  - `Alt+1` Project、`Alt+7` Structure、`Alt+F12` Terminal、`Alt+9` Git 等 IDEA 习惯。
+
+验收：
+
+- [ ] 行为清单全部通过。
+- [ ] 布局保存后重启可恢复。
+- [ ] 条纹拖放、最大化、浮动有 UI 测试。
+
+### Phase 4：组件原语对齐（3 周）
+
+任务：
+
+- 按 `src/ui/` 实现 Loom 版本：
+  - Button（primary/secondary/ghost/icon）
+  - Input / SearchField
+  - Chip
+  - Tree / List / Table 行高与选择样式
+  - Tabs（编辑器标签、工具窗口标签）
+  - Menu / Popup / Tooltip / Balloon
+  - Dialog 框架与 footer
+  - Progress / Badge / Banner
+- 使用 `QProxyStyle` + 少量 QSS，避免全局大样式表。
+- 焦点环、悬停、按下、禁用、选中状态全部对齐。
+- 高对比度下保证边框可见。
+
+验收：
+
+- [ ] 组件画廊截图与参考对照。
+- [ ] 键盘焦点在所有状态可见且顺序合理。
+- [ ] 组件无硬编码颜色。
+
+### Phase 5：编辑器外观与标签（2 周）
+
+任务：
+
+- 编辑器标签栏：
+  - 28px 标签 / 38px 栏；
+  - 选中/非选中/悬停样式；
+  - 脏标记；
+  - 预览标签（斜体或标记）；
+  - 固定/着色/拆分指示。
+- 面包屑、状态栏编辑器项、查找栏、补全弹窗、Hover 弹窗样式。
+- Gutter：行号、断点、折叠、Git 标记的宽度与颜色。
+- 编辑器配色与主题 token 对齐。
+
+验收：
+
+- [ ] 标签栏 metrics 断言通过。
+- [ ] 查找、补全、Hover、诊断的视觉状态与参考一致。
+
+### Phase 6：对话框、设置与欢迎页（2 周）
+
+任务：
+
+- 设置对话框：
+  - 左侧分类树、右侧页面、搜索框；
+  - 统一表单行高和控件；
+  - 页面分组与说明文字。
+- Welcome 页：
+  - 最近项目、打开、克隆、新建；
+  - 与 Islands 布局一致。
+- 通用对话框：信任、权限、冲突解决、Diff 审查。
+
+验收：
+
+- [ ] 设置页所有控件使用统一原语。
+- [ ] Welcome 页在空项目/有最近项目两种状态截图通过。
+
+### Phase 7：平台细节与无障碍（1 周）
+
+任务：
+
+- macOS：原生菜单栏、窗口按钮、Command 键位标签。
+- Windows：窗口按钮、文件对话框、高 DPI。
+- Linux：Wayland/X11 焦点和拖放。
+- 无障碍：
+  - 所有图标按钮有 accessible name；
+  - Tab 顺序；
+  - 对话框焦点返回；
+  - 高对比度模式。
+
+验收：
+
+- [ ] 键盘-only 完成“打开项目→搜索→编辑→运行”。
+- [ ] 高对比度截图无不可读文本。
+
+### Phase 8：回归与发布门禁（持续）
+
+任务：
+
+- 自动化：
+  - token 完整性；
+  - metrics 断言；
+  - 截图基线（允许阈值）；
+  - 工具窗口行为测试；
+  - 性能基准。
+- 人工：
+  - 10 屏截图审查；
+  - IDE 老用户可用性走查。
+- 文档：
+  - `docs/ui-alignment/README.md` 记录 token 映射与偏差。
+  - 偏差必须写明原因（平台、Qt 渲染、字体等）。
+
+验收：
+
+- [ ] CI 中新增对齐测试全绿。
+- [ ] 偏差清单无未解释项。
+
+---
+
+## 6. 工作分解与文件影响
+
+| 工作 | 主要文件 |
+|---|---|
+| Token 扩展 | `src/workbench/Theme.h/.cpp`、`resources/themes/*.json` |
+| 布局网格 | `src/workbench/MainWindow.h/.cpp`、新增 `src/workbench/DockArea.*` |
+| 工具窗口模型 | 新增 `src/workbench/ToolWindowModel.*`、`ToolWindowManager.*` |
+| 条纹 | 新增 `src/workbench/ToolWindowStripe.*` |
+| 组件原语 | 新增 `src/workbench/components/` |
+| 编辑器标签 | `src/editor/EditorArea.*`、`EditorAreaContainer.*` |
+| 设置/欢迎 | `src/workbench/SettingsDialog.*`、`WelcomeWidget.*` |
+| 测试 | `tests/ui/test_ui_alignment.cpp`、`tests/ui/test_tool_windows.cpp` |
+
+---
+
+## 7. 度量与验收
+
+### 7.1 自动断言
+
+- Token 快照：所有语义 token 存在且类型正确。
+- Metrics 断言：使用 Qt Test 遍历控件，检查固定高度/宽度。
+- 工具窗口行为：显示/隐藏、切换、分割、移动、最大化、布局恢复。
+- 截图基线：结构差异阈值 + 主要矩形边界容差。
+
+### 7.2 对比矩阵
+
+| 维度 | 取值 |
+|---|---|
+| 窗口尺寸 | 1440×900、1920×1080、900×600 |
+| 主题 | Dark、Light、High Contrast |
+| 缩放 | 100%、125%、200% |
+| 工具窗口 | 全隐藏、项目+AI、终端+Git、最大化、浮动 |
+| 编辑状态 | 空、单文件、多标签、分割、含诊断 |
+
+### 7.3 偏差登记
+
+每个未对齐项记录：
+
+- 项目；
+- 参考值；
+- Loom 值；
+- 原因（Qt 渲染、平台、字体、暂缓）；
+- 是否可接受。
+
+---
+
+## 8. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 追求像素级导致无限返工 | 进度失控 | 采用结构对比 + 容差，不追字体渲染 |
+| 上游 OpenIDEA 变化 | 基线漂移 | 固定 0.1.58 基线，定期同步 |
+| Qt 样式表性能 | 卡顿 | 少量 QSS + 自绘岛屿，避免全局大样式表 |
+| 工具窗口模型复杂 | 回归多 | 先建模型与行为测试，再接 UI |
+| 品牌/许可混淆 | 法律风险 | 不复制品牌资产，保留 Apache-2.0 归属 |
+| 三平台差异 | 体验不一致 | 每阶段至少 Linux 实机 + CI 矩阵 |
+
+---
+
+## 9. 工作量估算
+
+| 阶段 | 估计 |
+|---|---|
+| Phase 0 基线 | 1 周 |
+| Phase 1 Token | 2 周 |
+| Phase 2 布局网格 | 3 周 |
+| Phase 3 工具窗口行为 | 3 周 |
+| Phase 4 组件原语 | 3 周 |
+| Phase 5 编辑器外观 | 2 周 |
+| Phase 6 对话框/欢迎 | 2 周 |
+| Phase 7 平台/无障碍 | 1 周 |
+| Phase 8 回归 | 持续 |
+| **合计** | **约 17 周（4 个月）** |
+
+AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截图对比仍是瓶颈。
+
+---
+
+## 10. 完成定义
+
+- [ ] 所有语义 token 映射完成。
+- [ ] 固定布局指标 0 px 误差。
+- [ ] 六个工具窗口锚点与分割可用。
+- [ ] 工具窗口移动/最大化/浮动/布局保存可用。
+- [ ] 组件原语统一，无硬编码颜色。
+- [ ] 三套主题、三种窗口尺寸、两档缩放截图审查通过。
+- [ ] 键盘-only 主流程通过。
+- [ ] 对齐测试与现有 13 个测试套件全部通过。
+- [ ] 偏差清单无未解释项。
+- [ ] 未复制 OpenIDEA/JetBrains 品牌资产。

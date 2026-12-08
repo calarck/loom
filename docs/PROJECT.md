@@ -598,6 +598,7 @@ Mock 服务器/Agent：
 
 - 产品规划：`/home/catkic/loom-ide-plan-v2-qt.md`
 - 编辑器 ADR：`docs/adr/0003-editor-core.md`
+- UI 高保真对齐计划：`docs/UI_ALIGNMENT_PLAN.md`
 - 第三方来源：`third_party/README.md`
 - ACP：<https://agentclientprotocol.com>
 - MCP：<https://modelcontextprotocol.io>
