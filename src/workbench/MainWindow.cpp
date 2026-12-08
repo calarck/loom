@@ -8,10 +8,13 @@
 #include "dap/DebugPanel.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
+#include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
 #include "run/RunPanel.h"
+#include "settings/Settings.h"
 #include "terminal/TerminalPanel.h"
 #include "vcs/GitPanel.h"
+#include "workbench/SettingsDialog.h"
 #include "workbench/Theme.h"
 
 #include <QAction>
@@ -103,6 +106,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     setMinimumSize(800, 500);
 
     m_projectRoot = QDir::currentPath();
+    m_actionRegistry = new ActionRegistry(this);
 
     createActions();
     createMenus();
@@ -149,6 +153,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         m_debugPanel->setProjectRoot(m_projectRoot);
         connect(m_editorArea, &EditorArea::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
     }
+
+    const Settings& settings = SettingsService::instance().settings();
+    m_themeVariant = settings.theme == QStringLiteral("light") ? Theme::Variant::Light : Theme::Variant::Dark;
+    m_actionRegistry->applyKeymap(settings.keymap, settings.keyOverrides);
+    applyEditorSettings();
 
     updateWindowTitle();
     updateStatusBar();
@@ -277,6 +286,52 @@ void MainWindow::createActions()
             m_debugPanel->stopDebugging();
         }
     });
+
+    m_settingsAction = new QAction(tr("&Settings..."), this);
+    m_settingsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    connect(m_settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
+
+    m_actionRegistry->registerAction(QStringLiteral("file.new"), m_newAction, tr("File"),
+                                     {QKeySequence(QKeySequence::New)});
+    m_actionRegistry->registerAction(QStringLiteral("file.open"), m_openAction, tr("File"),
+                                     {QKeySequence(QKeySequence::Open)});
+    m_actionRegistry->registerAction(QStringLiteral("file.openFolder"), m_openFolderAction, tr("File"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+O"))});
+    m_actionRegistry->registerAction(QStringLiteral("file.save"), m_saveAction, tr("File"),
+                                     {QKeySequence(QKeySequence::Save)});
+    m_actionRegistry->registerAction(QStringLiteral("edit.undo"), m_undoAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Undo)});
+    m_actionRegistry->registerAction(QStringLiteral("edit.redo"), m_redoAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Redo)});
+    m_actionRegistry->registerAction(QStringLiteral("edit.find"), m_findAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Find)});
+    m_actionRegistry->registerAction(QStringLiteral("edit.completion"), m_completionAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Space"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.definition"), m_definitionAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+B"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.codeAction"), m_codeActionAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Alt+Return"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.format"), m_formatAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Alt+L"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.references"), m_referencesAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Alt+F7"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.rename"), m_renameAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Shift+F6"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.run"), m_runAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Shift+F10"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.runFile"), m_runFileAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+F10"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.stop"), m_stopAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Ctrl+F2"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.breakpoint"), m_toggleBreakpointAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Ctrl+F8"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.debug"), m_startDebugAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Shift+F9"))});
+    m_actionRegistry->registerAction(QStringLiteral("run.stopDebug"), m_stopDebugAction, tr("Run"),
+                                     {QKeySequence(QStringLiteral("Shift+F5"))});
+    m_actionRegistry->registerAction(QStringLiteral("view.toggleTheme"), m_toggleThemeAction, tr("View"), {});
+    m_actionRegistry->registerAction(QStringLiteral("view.settings"), m_settingsAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+,"))});
 }
 
 void MainWindow::createMenus()
@@ -298,41 +353,56 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_openFolderAction);
     fileMenu->addSeparator();
     fileMenu->addAction(m_saveAction);
-    addAction(fileMenu, tr("Save &As..."), QKeySequence::SaveAs, this, [this] { saveFileAs(); });
+    QAction* saveAsAction =
+        addAction(fileMenu, tr("Save &As..."), QKeySequence::SaveAs, this, [this] { saveFileAs(); });
+    m_actionRegistry->registerAction(QStringLiteral("file.saveAs"), saveAsAction, tr("File"),
+                                     {QKeySequence(QKeySequence::SaveAs)});
     fileMenu->addSeparator();
-    addAction(fileMenu, tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
+    QAction* quitAction = addAction(fileMenu, tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
+    m_actionRegistry->registerAction(QStringLiteral("file.quit"), quitAction, tr("File"),
+                                     {QKeySequence(QKeySequence::Quit)});
 
     QMenu* editMenu = menuBar()->addMenu(tr("&Edit"));
     editMenu->addAction(m_undoAction);
     editMenu->addAction(m_redoAction);
     editMenu->addSeparator();
-    addAction(editMenu, tr("Cu&t"), QKeySequence::Cut, this, [this] {
+    QAction* cutAction = addAction(editMenu, tr("Cu&t"), QKeySequence::Cut, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->cut();
         }
     });
-    addAction(editMenu, tr("&Copy"), QKeySequence::Copy, this, [this] {
+    m_actionRegistry->registerAction(QStringLiteral("edit.cut"), cutAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Cut)});
+    QAction* copyAction = addAction(editMenu, tr("&Copy"), QKeySequence::Copy, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->copy();
         }
     });
-    addAction(editMenu, tr("&Paste"), QKeySequence::Paste, this, [this] {
+    m_actionRegistry->registerAction(QStringLiteral("edit.copy"), copyAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Copy)});
+    QAction* pasteAction = addAction(editMenu, tr("&Paste"), QKeySequence::Paste, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->paste();
         }
     });
-    addAction(editMenu, tr("Select &All"), QKeySequence::SelectAll, this, [this] {
+    m_actionRegistry->registerAction(QStringLiteral("edit.paste"), pasteAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Paste)});
+    QAction* selectAllAction = addAction(editMenu, tr("Select &All"), QKeySequence::SelectAll, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->selectAll();
         }
     });
+    m_actionRegistry->registerAction(QStringLiteral("edit.selectAll"), selectAllAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::SelectAll)});
     editMenu->addSeparator();
     editMenu->addAction(m_findAction);
-    addAction(editMenu, tr("&Replace..."), QKeySequence::Replace, this, [this] {
+    QAction* replaceAction = addAction(editMenu, tr("&Replace..."), QKeySequence::Replace, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->showReplaceBar();
         }
     });
+    m_actionRegistry->registerAction(QStringLiteral("edit.replace"), replaceAction, tr("Edit"),
+                                     {QKeySequence(QKeySequence::Replace)});
     editMenu->addSeparator();
     editMenu->addAction(m_completionAction);
     editMenu->addAction(m_definitionAction);
@@ -343,6 +413,7 @@ void MainWindow::createMenus()
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_toggleThemeAction);
+    viewMenu->addAction(m_settingsAction);
 
     QMenu* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_runAction);
@@ -643,6 +714,42 @@ void MainWindow::toggleTheme()
         m_editorArea->refreshSyntaxThemes();
     }
     update();
+
+    Settings settings = SettingsService::instance().settings();
+    settings.theme = m_themeVariant == Theme::Variant::Light ? QStringLiteral("light") : QStringLiteral("dark");
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+}
+
+void MainWindow::openSettings()
+{
+    const QString oldLanguage = SettingsService::instance().settings().language;
+
+    SettingsDialog dialog(m_actionRegistry, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const Settings& settings = SettingsService::instance().settings();
+    m_themeVariant = settings.theme == QStringLiteral("light") ? Theme::Variant::Light : Theme::Variant::Dark;
+    Theme::apply(*qApp, m_themeVariant);
+    if (m_editorArea) {
+        m_editorArea->refreshSyntaxThemes();
+    }
+    applyEditorSettings();
+    updateStatusBar();
+
+    if (settings.language != oldLanguage) {
+        QMessageBox::information(this, tr("Language"), tr("Restart Loom to apply the language change."));
+    }
+}
+
+void MainWindow::applyEditorSettings()
+{
+    const Settings& settings = SettingsService::instance().settings();
+    if (m_editorArea) {
+        m_editorArea->applyEditorSettings(settings.editorFontFamily, settings.editorFontSize, settings.tabSize);
+    }
 }
 
 void MainWindow::showAbout()

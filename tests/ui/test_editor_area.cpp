@@ -3,7 +3,9 @@
 
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
+#include "keymap/ActionRegistry.h"
 
+#include <QAction>
 #include <QFile>
 #include <QLineEdit>
 #include <QTemporaryDir>
@@ -20,6 +22,7 @@ private slots:
     void openingSameFileFocusesExistingTab();
     void savePreservesCrlf();
     void findBarSelectsNextMatch();
+    void keymapPresets();
 };
 
 void TestEditorArea::openFileCreatesOneTab()
@@ -105,6 +108,24 @@ void TestEditorArea::findBarSelectsNextMatch()
     QTest::keyClick(find, Qt::Key_Return);
     QCOMPARE(editor->textCursor().selectedText(), QStringLiteral("alpha"));
     QCOMPARE(editor->textCursor().selectionStart(), 11);
+}
+
+void TestEditorArea::keymapPresets()
+{
+    ActionRegistry registry;
+    QAction action;
+
+    registry.registerAction(QStringLiteral("edit.find"), &action, QStringLiteral("Edit"),
+                            {QKeySequence(QStringLiteral("Ctrl+F"))});
+
+    registry.applyKeymap(QStringLiteral("idea"), {});
+    QCOMPARE(action.shortcut(), QKeySequence(QStringLiteral("Ctrl+F")));
+
+    registry.applyKeymap(QStringLiteral("idea"), {{QStringLiteral("edit.find"), QStringLiteral("Ctrl+Shift+F")}});
+    QCOMPARE(action.shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+F")));
+
+    registry.applyKeymap(QStringLiteral("idea"), {{QStringLiteral("edit.find"), QString()}});
+    QVERIFY(action.shortcuts().isEmpty());
 }
 
 QTEST_MAIN(TestEditorArea)

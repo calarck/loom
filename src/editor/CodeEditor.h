@@ -27,6 +27,8 @@ public:
     void lineNumberAreaPaintEvent(QPaintEvent* event);
     void setLanguageForPath(const QString& path);
     void refreshSyntaxTheme();
+    void setEditorFont(const QString& family, int pointSize);
+    void setTabSize(int spaces);
     void showFindBar();
     void showReplaceBar();
     void setDiagnostics(const QVector<Diagnostic>& diagnostics);
@@ -63,6 +65,7 @@ private:
     QVector<CompletionItem> m_completionItems;
     QVector<Diagnostic> m_diagnostics;
     QSet<int> m_breakpoints;
+    int m_tabSize = 4;
     void positionFindBar();
 };
 

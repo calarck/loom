@@ -7,8 +7,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Test Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent LinguistTools Test Widgets)
 find_package(Catch2 3 REQUIRED)
+find_package(tomlplusplus CONFIG REQUIRED)
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBVTERM QUIET IMPORTED_TARGET vterm)
@@ -104,6 +105,8 @@ add_library(loom_lib STATIC
     src/editor/SyntaxLanguage.h
     src/editor/TreeSitterHighlighter.cpp
     src/editor/TreeSitterHighlighter.h
+    src/keymap/ActionRegistry.cpp
+    src/keymap/ActionRegistry.h
     src/lsp/JsonRpcTransport.cpp
     src/lsp/JsonRpcTransport.h
     src/lsp/LspClient.cpp
@@ -116,6 +119,8 @@ add_library(loom_lib STATIC
     src/run/RunPanel.h
     src/run/RunService.cpp
     src/run/RunService.h
+    src/settings/Settings.cpp
+    src/settings/Settings.h
     src/terminal/PtyProcess.cpp
     src/terminal/PtyProcess.h
     src/terminal/TerminalPanel.cpp
@@ -132,6 +137,8 @@ add_library(loom_lib STATIC
     src/vcs/DiffReviewDialog.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
+    src/workbench/SettingsDialog.cpp
+    src/workbench/SettingsDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
 )
@@ -141,6 +148,7 @@ target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
     ${LOOM_VTERM_TARGET}
+    tomlplusplus::tomlplusplus
     tree-sitter
     ts-grammar-cpp
     ts-grammar-python
@@ -165,6 +173,12 @@ qt_add_executable(loom
 )
 target_link_libraries(loom PRIVATE loom_lib)
 
+qt_add_translations(loom
+    TS_FILES resources/translations/loom_zh_CN.ts
+    SOURCES src
+    RESOURCE_PREFIX "/i18n"
+)
+
 set_target_properties(loom PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
@@ -178,6 +192,7 @@ enable_testing()
 
 add_executable(loom_unit_tests
     tests/unit/test_language_detector.cpp
+    tests/unit/test_settings.cpp
     tests/unit/test_syntax.cpp
     tests/unit/test_uri.cpp
     resources/resources.qrc

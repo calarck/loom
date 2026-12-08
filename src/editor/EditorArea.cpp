@@ -228,6 +228,14 @@ bool EditorArea::applyWorkspaceEdit(const WorkspaceEdit& edit)
     return ok;
 }
 
+void EditorArea::applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize)
+{
+    for (CodeEditor* editor : m_documents.keys()) {
+        editor->setEditorFont(fontFamily, fontSize);
+        editor->setTabSize(tabSize);
+    }
+}
+
 void EditorArea::closeTab(int index)
 {
     auto* editor = qobject_cast<CodeEditor*>(widget(index));

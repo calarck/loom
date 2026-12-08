@@ -22,6 +22,7 @@ class QTreeWidget;
 namespace loom {
 
 class AcpPanel;
+class ActionRegistry;
 class CodeEditor;
 class DebugPanel;
 class EditorArea;
@@ -58,6 +59,8 @@ private:
     void findText();
     void toggleTheme();
     void showAbout();
+    void openSettings();
+    void applyEditorSettings();
     void triggerCompletion();
     void triggerDefinition();
     void triggerCodeActions();
@@ -79,6 +82,7 @@ private:
     QString languageForPath(const QString& path) const;
 
     EditorArea* m_editorArea = nullptr;
+    ActionRegistry* m_actionRegistry = nullptr;
     LspManager* m_lspManager = nullptr;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;
@@ -116,6 +120,7 @@ private:
     QAction* m_runAction = nullptr;
     QAction* m_runFileAction = nullptr;
     QAction* m_stopAction = nullptr;
+    QAction* m_settingsAction = nullptr;
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;
     QAction* m_stopDebugAction = nullptr;

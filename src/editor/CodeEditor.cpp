@@ -80,6 +80,29 @@ void CodeEditor::refreshSyntaxTheme()
     }
 }
 
+void CodeEditor::setEditorFont(const QString& family, int pointSize)
+{
+    QFont codeFont = font();
+    if (!family.isEmpty()) {
+        codeFont.setFamily(family);
+    }
+    if (pointSize > 0) {
+        codeFont.setPointSize(pointSize);
+    }
+    setFont(codeFont);
+    setTabSize(m_tabSize);
+    updateLineNumberAreaWidth(0);
+    if (m_lineNumberArea) {
+        m_lineNumberArea->update();
+    }
+}
+
+void CodeEditor::setTabSize(int spaces)
+{
+    m_tabSize = qBound(1, spaces, 16);
+    setTabStopDistance(QFontMetricsF(font()).horizontalAdvance(QLatin1Char(' ')) * m_tabSize);
+}
+
 void CodeEditor::showFindBar()
 {
     if (!m_findBar) {

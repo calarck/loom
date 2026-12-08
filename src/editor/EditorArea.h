@@ -49,6 +49,7 @@ public:
     void refreshSyntaxThemes();
     void applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics);
     bool applyWorkspaceEdit(const WorkspaceEdit& edit);
+    void applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize);
 
 public slots:
     void closeTab(int index);

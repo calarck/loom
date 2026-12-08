@@ -6,6 +6,7 @@
 
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
+#include "settings/Settings.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -14,6 +15,7 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QTimer>
+#include <QTranslator>
 
 int main(int argc, char* argv[])
 {
@@ -26,7 +28,26 @@ int main(int argc, char* argv[])
         QApplication::setStyle(fusion);
     }
 
-    loom::Theme::apply(app, loom::Theme::Variant::Dark);
+    loom::SettingsService::instance().load();
+
+    loom::Theme::apply(app, loom::SettingsService::instance().settings().theme == QStringLiteral("light")
+                                ? loom::Theme::Variant::Light
+                                : loom::Theme::Variant::Dark);
+
+    QTranslator translator;
+    if (loom::SettingsService::instance().settings().language == QStringLiteral("zh_CN") &&
+        translator.load(QStringLiteral(":/i18n/loom_zh_CN.qm"))) {
+        app.installTranslator(&translator);
+    }
+
+    if (app.arguments().contains(QStringLiteral("--translation-smoke"))) {
+        QTranslator probe;
+        if (!probe.load(QStringLiteral(":/i18n/loom_zh_CN.qm"))) {
+            return 1;
+        }
+        QCoreApplication::installTranslator(&probe);
+        return QCoreApplication::translate("loom::MainWindow", "File") == QStringLiteral("文件") ? 0 : 1;
+    }
 
     if (app.arguments().contains(QStringLiteral("--syntax-smoke"))) {
         bool ok = true;
