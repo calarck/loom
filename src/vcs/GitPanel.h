@@ -8,10 +8,12 @@
 #include <QVector>
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
+class QTabWidget;
 
 namespace loom {
 
@@ -31,14 +33,24 @@ private:
     void refresh();
     void showDiff(const QString& path);
     void updateStatus(const GitStatus& status);
+    void updateBranches(const QStringList& branches, const QString& current);
+    void updateLog(const QVector<GitLogEntry>& entries);
+    void checkoutSelectedBranch();
+    void createBranch();
+    void showSelectedCommit();
 
     GitService* m_service = nullptr;
-    QLabel* m_branchLabel = nullptr;
     QLabel* m_messageLabel = nullptr;
+    QComboBox* m_branches = nullptr;
+    QTabWidget* m_tabs = nullptr;
     QListWidget* m_changes = nullptr;
     QPlainTextEdit* m_diff = nullptr;
+    QListWidget* m_logList = nullptr;
+    QPlainTextEdit* m_logDiff = nullptr;
     QLineEdit* m_commitMessage = nullptr;
     QVector<GitFileStatus> m_files;
+    QVector<GitLogEntry> m_logEntries;
+    QString m_currentBranch;
 };
 
 } // namespace loom

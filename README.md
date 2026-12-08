@@ -22,7 +22,7 @@
 - [x] LSP 代码操作、格式化、查找引用、重命名
 - [x] ACP Agent 任务（客户端、权限请求、对话面板）
 - [x] 内置终端
-- [x] Git 面板（状态、diff、提交）
+- [x] Git 面板（状态、diff、提交、分支、日志）
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
 - [x] ACP diff 审查与 worktree 隔离

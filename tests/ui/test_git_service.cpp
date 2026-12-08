@@ -32,6 +32,7 @@ private slots:
     void init();
     void statusDiffAndCommit();
     void worktreeCommand();
+    void branchesAndLog();
 
 private:
     QTemporaryDir m_dir;
@@ -82,6 +83,44 @@ void TestGitService::statusDiffAndCommit()
     service.commit(QStringLiteral("second"));
     QTRY_VERIFY_WITH_TIMEOUT(committed, 5000);
     QCOMPARE(git(m_dir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain")}).trimmed(), QByteArray());
+}
+
+void TestGitService::branchesAndLog()
+{
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    QStringList branches;
+    QString current;
+    connect(&service, &GitService::branchesReady, this,
+            [&branches, &current](const QStringList& value, const QString& branch) {
+                branches = value;
+                current = branch;
+            });
+
+    service.requestBranches();
+    QTRY_VERIFY_WITH_TIMEOUT(branches.contains(QStringLiteral("main")), 5000);
+    QCOMPARE(current, QStringLiteral("main"));
+
+    service.createBranch(QStringLiteral("feature"));
+    QTRY_COMPARE_WITH_TIMEOUT(current, QStringLiteral("feature"), 5000);
+
+    service.checkoutBranch(QStringLiteral("main"));
+    QTRY_COMPARE_WITH_TIMEOUT(current, QStringLiteral("main"), 5000);
+
+    QVector<GitLogEntry> entries;
+    connect(&service, &GitService::logReady, this, [&entries](const QVector<GitLogEntry>& value) { entries = value; });
+    service.requestLog(10);
+    QTRY_VERIFY_WITH_TIMEOUT(!entries.isEmpty(), 5000);
+
+    QString commitDiff;
+    connect(&service, &GitService::commitDiffReady, this,
+            [&commitDiff](const QString&, const QString& value) { commitDiff = value; });
+    service.requestCommitDiff(entries.first().hash);
+    QTRY_VERIFY_WITH_TIMEOUT(commitDiff.contains(QStringLiteral("print('a')")), 5000);
+
+    service.deleteBranch(QStringLiteral("feature"));
+    QTRY_VERIFY_WITH_TIMEOUT(!branches.contains(QStringLiteral("feature")), 5000);
 }
 
 void TestGitService::worktreeCommand()

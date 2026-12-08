@@ -51,6 +51,11 @@ public:
     void refreshStatus();
     void requestDiff(const QString& path, bool staged = false);
     void requestLog(int maxEntries = 100);
+    void requestBranches();
+    void requestCommitDiff(const QString& hash);
+    void checkoutBranch(const QString& branch);
+    void createBranch(const QString& branch);
+    void deleteBranch(const QString& branch);
     void stageAll();
     void commit(const QString& message);
 
@@ -61,6 +66,8 @@ signals:
     void statusReady(const GitStatus& status);
     void diffReady(const QString& path, const QString& diff);
     void logReady(const QVector<GitLogEntry>& entries);
+    void branchesReady(const QStringList& branches, const QString& current);
+    void commitDiffReady(const QString& hash, const QString& diff);
     void operationFinished(bool success, const QString& message);
 
 private:

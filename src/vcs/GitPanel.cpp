@@ -3,32 +3,19 @@
 
 #include "vcs/GitPanel.h"
 
+#include <QComboBox>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QSignalBlocker>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
-
-namespace {
-
-QColor colorForKind(const QString& kind)
-{
-    if (kind == QStringLiteral("Added") || kind == QStringLiteral("Untracked")) {
-        return QColor(QStringLiteral("#73bd79"));
-    }
-    if (kind == QStringLiteral("Deleted") || kind == QStringLiteral("Conflict")) {
-        return QColor(QStringLiteral("#f14c4c"));
-    }
-    if (kind == QStringLiteral("Renamed")) {
-        return QColor(QStringLiteral("#d59637"));
-    }
-    return QColor(QStringLiteral("#70aeff"));
-}
-
-} // namespace
 
 namespace loom {
 
@@ -42,13 +29,16 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     topRow->setContentsMargins(0, 0, 0, 0);
     topRow->setSpacing(4);
 
-    m_branchLabel = new QLabel(tr("Branch: -"), this);
-    topRow->addWidget(m_branchLabel);
-    topRow->addStretch(1);
+    m_branches = new QComboBox(this);
+    topRow->addWidget(m_branches, 1);
 
-    m_messageLabel = new QLabel(this);
-    m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
-    topRow->addWidget(m_messageLabel);
+    auto* checkoutButton = new QToolButton(this);
+    checkoutButton->setText(tr("Checkout"));
+    topRow->addWidget(checkoutButton);
+
+    auto* newBranchButton = new QToolButton(this);
+    newBranchButton->setText(tr("New Branch"));
+    topRow->addWidget(newBranchButton);
 
     auto* refreshButton = new QToolButton(this);
     refreshButton->setText(tr("Refresh"));
@@ -60,20 +50,53 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     root->addLayout(topRow);
 
-    auto* splitter = new QSplitter(Qt::Horizontal, this);
-    m_changes = new QListWidget(splitter);
-    m_changes->setMinimumWidth(200);
+    m_messageLabel = new QLabel(this);
+    m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
+    root->addWidget(m_messageLabel);
 
-    m_diff = new QPlainTextEdit(splitter);
+    m_tabs = new QTabWidget(this);
+
+    auto* changesPage = new QWidget(m_tabs);
+    auto* changesLayout = new QVBoxLayout(changesPage);
+    changesLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto* changesSplitter = new QSplitter(Qt::Horizontal, changesPage);
+    m_changes = new QListWidget(changesSplitter);
+    m_changes->setMinimumWidth(220);
+
+    m_diff = new QPlainTextEdit(changesSplitter);
     m_diff->setReadOnly(true);
     m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_diff->setPlaceholderText(tr("Select a changed file to see its diff."));
 
-    splitter->addWidget(m_changes);
-    splitter->addWidget(m_diff);
-    splitter->setStretchFactor(0, 1);
-    splitter->setStretchFactor(1, 3);
-    root->addWidget(splitter, 1);
+    changesSplitter->addWidget(m_changes);
+    changesSplitter->addWidget(m_diff);
+    changesSplitter->setStretchFactor(0, 1);
+    changesSplitter->setStretchFactor(1, 3);
+    changesLayout->addWidget(changesSplitter);
+    m_tabs->addTab(changesPage, tr("Changes"));
+
+    auto* logPage = new QWidget(m_tabs);
+    auto* logLayout = new QVBoxLayout(logPage);
+    logLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto* logSplitter = new QSplitter(Qt::Horizontal, logPage);
+    m_logList = new QListWidget(logSplitter);
+    m_logList->setMinimumWidth(280);
+
+    m_logDiff = new QPlainTextEdit(logSplitter);
+    m_logDiff->setReadOnly(true);
+    m_logDiff->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_logDiff->setPlaceholderText(tr("Select a commit to see its diff."));
+
+    logSplitter->addWidget(m_logList);
+    logSplitter->addWidget(m_logDiff);
+    logSplitter->setStretchFactor(0, 1);
+    logSplitter->setStretchFactor(1, 3);
+    logLayout->addWidget(logSplitter);
+    m_tabs->addTab(logPage, tr("Log"));
+
+    root->addWidget(m_tabs, 1);
 
     auto* commitRow = new QHBoxLayout;
     commitRow->setContentsMargins(0, 0, 0, 0);
@@ -89,6 +112,8 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     root->addLayout(commitRow);
 
+    connect(checkoutButton, &QToolButton::clicked, this, &GitPanel::checkoutSelectedBranch);
+    connect(newBranchButton, &QToolButton::clicked, this, &GitPanel::createBranch);
     connect(refreshButton, &QToolButton::clicked, this, &GitPanel::refresh);
     connect(stageButton, &QToolButton::clicked, m_service, &GitService::stageAll);
     connect(commitButton, &QToolButton::clicked, this, [this] {
@@ -109,10 +134,15 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
             emit openFileRequested(item->data(Qt::UserRole).toString());
         }
     });
+    connect(m_logList, &QListWidget::currentRowChanged, this, [this](int) { showSelectedCommit(); });
 
     connect(m_service, &GitService::statusReady, this, &GitPanel::updateStatus);
+    connect(m_service, &GitService::branchesReady, this, &GitPanel::updateBranches);
+    connect(m_service, &GitService::logReady, this, &GitPanel::updateLog);
     connect(m_service, &GitService::diffReady, this,
             [this](const QString&, const QString& diff) { m_diff->setPlainText(diff); });
+    connect(m_service, &GitService::commitDiffReady, this,
+            [this](const QString&, const QString& diff) { m_logDiff->setPlainText(diff); });
     connect(m_service, &GitService::operationFinished, this, [this](bool success, const QString& message) {
         m_messageLabel->setText(message);
         if (success) {
@@ -131,25 +161,85 @@ void GitPanel::refresh()
 {
     m_messageLabel->clear();
     m_service->refreshStatus();
+    m_service->requestBranches();
+    m_service->requestLog(200);
 }
 
 void GitPanel::showDiff(const QString& path) { m_service->requestDiff(path); }
 
 void GitPanel::updateStatus(const GitStatus& status)
 {
-    m_branchLabel->setText(tr("Branch: %1").arg(status.branch.isEmpty() ? QStringLiteral("-") : status.branch));
     m_files = status.files;
     m_changes->clear();
 
     for (const GitFileStatus& file : m_files) {
         auto* item = new QListWidgetItem(QStringLiteral("%1  %2").arg(file.kind, file.path), m_changes);
         item->setData(Qt::UserRole, file.path);
-        item->setForeground(colorForKind(file.kind));
     }
 
     if (m_files.isEmpty()) {
         m_diff->setPlainText(tr("Working tree clean."));
     }
+}
+
+void GitPanel::updateBranches(const QStringList& branches, const QString& current)
+{
+    const QSignalBlocker blocker(m_branches);
+    m_branches->clear();
+    m_branches->addItems(branches);
+    m_currentBranch = current;
+
+    const int index = m_branches->findText(current);
+    if (index >= 0) {
+        m_branches->setCurrentIndex(index);
+    }
+}
+
+void GitPanel::updateLog(const QVector<GitLogEntry>& entries)
+{
+    m_logEntries = entries;
+    m_logList->clear();
+
+    for (const GitLogEntry& entry : entries) {
+        auto* item = new QListWidgetItem(QStringLiteral("%1  %2").arg(entry.hash.left(8), entry.subject), m_logList);
+        item->setToolTip(QStringLiteral("%1\n%2  %3").arg(entry.hash, entry.author, entry.date));
+        item->setData(Qt::UserRole, entry.hash);
+    }
+}
+
+void GitPanel::checkoutSelectedBranch()
+{
+    const QString branch = m_branches->currentText();
+    if (branch.isEmpty() || branch == m_currentBranch) {
+        return;
+    }
+
+    if (QMessageBox::question(this, tr("Checkout Branch"), tr("Check out '%1'?").arg(branch),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    m_service->checkoutBranch(branch);
+}
+
+void GitPanel::createBranch()
+{
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, tr("New Branch"), tr("Branch name:"), QLineEdit::Normal, {}, &ok);
+    if (!ok || name.trimmed().isEmpty()) {
+        return;
+    }
+
+    m_service->createBranch(name.trimmed());
+}
+
+void GitPanel::showSelectedCommit()
+{
+    QListWidgetItem* item = m_logList->currentItem();
+    if (!item) {
+        return;
+    }
+    m_service->requestCommitDiff(item->data(Qt::UserRole).toString());
 }
 
 } // namespace loom

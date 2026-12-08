@@ -180,6 +180,78 @@ void GitService::requestLog(int maxEntries)
             });
 }
 
+void GitService::requestBranches()
+{
+    enqueue({QStringLiteral("branch"), QStringLiteral("--format=%(refname:short)%09%(HEAD)")},
+            [this](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error));
+                    return;
+                }
+
+                QStringList branches;
+                QString current;
+                for (const QByteArray& raw : output.split('\n')) {
+                    const QByteArray line = raw.trimmed();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    const QList<QByteArray> fields = line.split('\t');
+                    const QString name = QString::fromUtf8(fields.value(0)).trimmed();
+                    if (name.isEmpty()) {
+                        continue;
+                    }
+                    branches.append(name);
+                    if (fields.value(1).trimmed() == "*") {
+                        current = name;
+                    }
+                }
+                emit branchesReady(branches, current);
+            });
+}
+
+void GitService::requestCommitDiff(const QString& hash)
+{
+    enqueue({QStringLiteral("show"), QStringLiteral("--no-color"), QStringLiteral("--format="), hash},
+            [this, hash](int code, const QByteArray& output, const QByteArray& error) {
+                emit commitDiffReady(hash, code == 0 ? QString::fromUtf8(output) : QString::fromUtf8(error));
+            });
+}
+
+void GitService::checkoutBranch(const QString& branch)
+{
+    enqueue({QStringLiteral("checkout"), branch}, [this, branch](int code, const QByteArray&, const QByteArray& error) {
+        emit operationFinished(code == 0, code == 0 ? tr("Checked out %1").arg(branch) : QString::fromUtf8(error));
+        if (code == 0) {
+            refreshStatus();
+            requestBranches();
+        }
+    });
+}
+
+void GitService::createBranch(const QString& branch)
+{
+    enqueue({QStringLiteral("checkout"), QStringLiteral("-b"), branch},
+            [this, branch](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0, code == 0 ? tr("Created %1").arg(branch) : QString::fromUtf8(error));
+                if (code == 0) {
+                    refreshStatus();
+                    requestBranches();
+                }
+            });
+}
+
+void GitService::deleteBranch(const QString& branch)
+{
+    enqueue({QStringLiteral("branch"), QStringLiteral("-d"), branch},
+            [this, branch](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0, code == 0 ? tr("Deleted %1").arg(branch) : QString::fromUtf8(error));
+                if (code == 0) {
+                    requestBranches();
+                }
+            });
+}
+
 void GitService::stageAll()
 {
     enqueue({QStringLiteral("add"), QStringLiteral("-A")},
