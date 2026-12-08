@@ -579,6 +579,7 @@ QLabel#PanelHint {
 }
 QLabel#StatusItem {
     color: {textMuted};
+    font-size: 12px;
     padding: 0 8px;
 }
 QMenuBar {
@@ -629,7 +630,11 @@ QToolButton:hover {
 }
 QToolButton:checked {
     background: {accent};
-    color: white;
+    color: {textOnAccent};
+}
+QFrame#leftStripe QToolButton, QFrame#rightStripe QToolButton {
+    font-size: 11px;
+    padding: 4px 2px;
 }
 QPlainTextEdit {
     background: {editor};
@@ -665,20 +670,26 @@ QTabWidget::pane {
     border-radius: 10px;
     top: -1px;
 }
+QTabBar {
+    background: transparent;
+}
 QTabBar::tab {
     background: transparent;
     color: {textMuted};
-    padding: 5px 12px;
+    padding: 0 8px;
     margin: 2px;
     border-radius: 6px;
 }
 QTabBar::tab:hover {
-    background: {selection};
+    background: {tabHover};
     color: {text};
 }
 QTabBar::tab:selected {
-    background: {elevated};
+    background: {tabSelected};
     color: {text};
+}
+QTabBar::tab:!selected {
+    background: transparent;
 }
 QLineEdit {
     background: {island};
@@ -802,6 +813,9 @@ QToolTip {
     substitute("{borderPopup}", t.borderPopup);
     substitute("{borderStrong}", t.borderStrong);
     substitute("{controlOff}", t.controlOff);
+    substitute("{tabHover}", t.tabHover);
+    substitute("{tabSelected}", t.tabSelected);
+    substitute("{textOnAccent}", t.textOnAccent);
     substitute("{selection}", t.selection);
     substitute("{editor}", t.editorBackground);
     substitute("{editorText}", t.editorText);

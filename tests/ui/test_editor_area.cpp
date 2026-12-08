@@ -5,6 +5,7 @@
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
 #include "editor/EditorAreaContainer.h"
+#include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
 #include "settings/Settings.h"
 #include "workbench/MainWindow.h"
@@ -18,6 +19,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStringConverter>
+#include <QTabBar>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeView>
@@ -47,6 +49,7 @@ private slots:
     void lastProjectRestored();
     void acpRestrictedState();
     void fixedMetrics();
+    void tabMetrics();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -420,6 +423,23 @@ void TestEditorArea::fixedMetrics()
     QCOMPARE(rightStripe->width(), metrics.stripeWidth);
     QCOMPARE(toolbar->height(), metrics.titleBarHeight);
     QCOMPARE(window.statusBar()->height(), metrics.statusBarHeight);
+
+    auto* toolTabBar = qobject_cast<EditorTabBar*>(window.findChild<QTabBar*>(QStringLiteral("toolTabBar")));
+    QVERIFY(toolTabBar != nullptr);
+    QCOMPARE(toolTabBar->minimumHeight(), metrics.tabBarHeight);
+    QCOMPARE(toolTabBar->tabSizeHint(0).height(), metrics.tabHeight);
+}
+
+void TestEditorArea::tabMetrics()
+{
+    EditorArea area;
+    area.newDocument();
+
+    QVERIFY(area.tabBar() != nullptr);
+    auto* bar = qobject_cast<EditorTabBar*>(area.tabBar());
+    QVERIFY(bar != nullptr);
+    QCOMPARE(bar->minimumHeight(), 38);
+    QCOMPARE(bar->tabSizeHint(0).height(), 28);
 }
 
 QTEST_MAIN(TestEditorArea)

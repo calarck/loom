@@ -401,6 +401,10 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - bottom / bottom-split：问题/搜索/引用/通知 与 终端/运行/Git/调试
   - right-split / right：MCP / AI Assistant
   - 条纹按钮可切换和隐藏各区域。
+- **Phase 4/5（部分）**：
+  - 编辑器与工具窗口标签栏 28px 标签 / 38px 栏。
+  - 条纹按钮 11px 字体，状态栏 12px。
+  - 标签 hover/selected 使用独立 token。
 
 待继续：
 

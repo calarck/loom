@@ -4,6 +4,7 @@
 #include "editor/EditorArea.h"
 
 #include "editor/CodeEditor.h"
+#include "editor/EditorTabBar.h"
 #include "workbench/WelcomeWidget.h"
 
 #include <QAbstractButton>
@@ -124,6 +125,8 @@ namespace loom {
 EditorArea::EditorArea(QWidget* parent)
     : QTabWidget(parent), m_watcher(new QFileSystemWatcher(this)), m_watchTimer(new QTimer(this))
 {
+    setObjectName(QStringLiteral("editorTabs"));
+    setTabBar(new EditorTabBar());
     setDocumentMode(true);
     setMovable(true);
     setTabsClosable(true);

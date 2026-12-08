@@ -111,6 +111,8 @@ add_library(loom_lib STATIC
     src/editor/EditorArea.h
     src/editor/EditorAreaContainer.cpp
     src/editor/EditorAreaContainer.h
+    src/editor/EditorTabBar.cpp
+    src/editor/EditorTabBar.h
     src/editor/FindReplaceBar.cpp
     src/editor/FindReplaceBar.h
     src/editor/SyntaxLanguage.cpp

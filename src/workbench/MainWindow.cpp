@@ -8,6 +8,7 @@
 #include "dap/DebugPanel.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorAreaContainer.h"
+#include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
 #include "mcp/McpHttpServer.h"
@@ -746,11 +747,8 @@ void MainWindow::createCentralArea()
     m_bottomSplitter = new QSplitter(Qt::Horizontal, centerSplitter);
     m_bottomSplitter->setHandleWidth(6);
 
-    m_bottomLeftTabs = new QTabWidget(m_bottomSplitter);
-    m_bottomLeftTabs->setDocumentMode(true);
-
-    m_toolWindowTabs = new QTabWidget(m_bottomSplitter);
-    m_toolWindowTabs->setDocumentMode(true);
+    m_bottomLeftTabs = new LoomTabWidget(m_bottomSplitter);
+    m_toolWindowTabs = new LoomTabWidget(m_bottomSplitter);
 
     m_problemsTree = new QTreeWidget(m_bottomLeftTabs);
     m_problemsTree->setColumnCount(2);
