@@ -221,6 +221,34 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
 
 MainWindow::~MainWindow() = default;
 
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    if (!m_stripeWidthsApplied) {
+        m_stripeWidthsApplied = true;
+        QTimer::singleShot(0, this, &MainWindow::applySavedStripeWidths);
+    }
+}
+
+void MainWindow::applySavedStripeWidths()
+{
+    const Settings& settings = SettingsService::instance().settings();
+
+    if (m_leftDockSplitter && m_leftDockSplitter->count() == 2) {
+        const QList<int> sizes = m_leftDockSplitter->sizes();
+        const int total = sizes.at(0) + sizes.at(1);
+        const int stripe = qBound(44, settings.leftStripeWidth, 96);
+        m_leftDockSplitter->setSizes({stripe, qMax(0, total - stripe)});
+    }
+
+    if (m_rightDockSplitter && m_rightDockSplitter->count() == 2) {
+        const QList<int> sizes = m_rightDockSplitter->sizes();
+        const int total = sizes.at(0) + sizes.at(1);
+        const int stripe = qBound(44, settings.rightStripeWidth, 96);
+        m_rightDockSplitter->setSizes({qMax(0, total - stripe), stripe});
+    }
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     if (maybeSave()) {
@@ -570,6 +598,9 @@ void MainWindow::createMenus()
     viewMenu->addAction(m_closeSplitAction);
     viewMenu->addAction(m_gitBlameAction);
 
+    m_layoutsMenu = viewMenu->addMenu(tr("Tool Window Layouts"));
+    rebuildLayoutsMenu();
+
     QMenu* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_runAction);
     runMenu->addAction(m_runFileAction);
@@ -625,6 +656,7 @@ void MainWindow::createCentralArea()
     toolbarLayout->addWidget(themeButton);
 
     m_mainSplitter = new QSplitter(Qt::Horizontal, central);
+    m_mainSplitter->setObjectName(QStringLiteral("mainSplitter"));
     m_mainSplitter->setChildrenCollapsible(false);
     m_mainSplitter->setHandleWidth(6);
 
@@ -637,7 +669,8 @@ void MainWindow::createCentralArea()
 
     auto* leftStripe = new QFrame(left);
     leftStripe->setObjectName(QStringLiteral("leftStripe"));
-    leftStripe->setFixedWidth(58);
+    leftStripe->setMinimumWidth(44);
+    leftStripe->setMaximumWidth(96);
     auto* leftStripeLayout = new QVBoxLayout(leftStripe);
     leftStripeLayout->setContentsMargins(4, 4, 4, 4);
     leftStripeLayout->setSpacing(2);
@@ -652,9 +685,23 @@ void MainWindow::createCentralArea()
     leftStripeLayout->addWidget(m_structureStripeButton);
     leftStripeLayout->addWidget(m_gitStripeButton);
     leftStripeLayout->addStretch(1);
+
+    auto* leftMoreButton = new QToolButton(leftStripe);
+    leftMoreButton->setText(QStringLiteral("..."));
+    leftMoreButton->setObjectName(QStringLiteral("leftStripeMoreButton"));
+    leftMoreButton->setToolTip(tr("More Tool Windows"));
+    leftStripeLayout->addWidget(leftMoreButton);
+
+    auto* leftMoreMenu = new QMenu(leftMoreButton);
+    leftMoreMenu->setObjectName(QStringLiteral("leftStripeMoreMenu"));
+    connect(leftMoreMenu, &QMenu::aboutToShow, this,
+            [this, leftMoreMenu] { rebuildStripeMoreMenu(leftMoreMenu, QStringLiteral("left")); });
+    connect(leftMoreButton, &QToolButton::clicked, this, [leftMoreMenu, leftMoreButton] {
+        leftMoreMenu->exec(leftMoreButton->mapToGlobal(QPoint(0, leftMoreButton->height())));
+    });
+
     m_stripeLayouts.insert(QStringLiteral("left"), leftStripeLayout);
     m_stripeLayouts.insert(QStringLiteral("left-split"), leftStripeLayout);
-    leftLayout->addWidget(leftStripe);
 
     auto* leftSplitter = new QSplitter(Qt::Vertical, left);
     leftSplitter->setHandleWidth(6);
@@ -740,7 +787,25 @@ void MainWindow::createCentralArea()
     leftSplitter->addWidget(m_leftBottomArea);
     leftSplitter->setSizes({400, 300});
     m_leftBottomArea->hide();
-    leftLayout->addWidget(leftSplitter, 1);
+    m_leftDockSplitter = new QSplitter(Qt::Horizontal, left);
+    m_leftDockSplitter->setObjectName(QStringLiteral("leftDockSplitter"));
+    m_leftDockSplitter->setHandleWidth(6);
+    m_leftDockSplitter->setChildrenCollapsible(false);
+    m_leftDockSplitter->addWidget(leftStripe);
+    m_leftDockSplitter->addWidget(leftSplitter);
+    m_leftDockSplitter->setStretchFactor(0, 0);
+    m_leftDockSplitter->setStretchFactor(1, 1);
+    m_leftDockSplitter->setSizes({SettingsService::instance().settings().leftStripeWidth, 320});
+    connect(m_leftDockSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        if (m_leftDockSplitter->sizes().isEmpty()) {
+            return;
+        }
+        Settings settings = SettingsService::instance().settings();
+        settings.leftStripeWidth = qBound(44, m_leftDockSplitter->sizes().first(), 96);
+        SettingsService::instance().setSettings(settings);
+        SettingsService::instance().save();
+    });
+    leftLayout->addWidget(m_leftDockSplitter, 1);
     m_sideAreas.insert(QStringLiteral("left"), m_leftTopArea);
     m_sideAreas.insert(QStringLiteral("left-split"), m_leftBottomArea);
     m_mainSplitter->addWidget(left);
@@ -916,7 +981,8 @@ void MainWindow::createCentralArea()
 
     auto* rightStripe = new QFrame(right);
     rightStripe->setObjectName(QStringLiteral("rightStripe"));
-    rightStripe->setFixedWidth(58);
+    rightStripe->setMinimumWidth(44);
+    rightStripe->setMaximumWidth(96);
     auto* rightStripeLayout = new QVBoxLayout(rightStripe);
     rightStripeLayout->setContentsMargins(4, 4, 4, 4);
     rightStripeLayout->setSpacing(2);
@@ -928,9 +994,42 @@ void MainWindow::createCentralArea()
     rightStripeLayout->addWidget(m_aiStripeButton);
     rightStripeLayout->addWidget(m_mcpStripeButton);
     rightStripeLayout->addStretch(1);
+
+    auto* rightMoreButton = new QToolButton(rightStripe);
+    rightMoreButton->setText(QStringLiteral("..."));
+    rightMoreButton->setObjectName(QStringLiteral("rightStripeMoreButton"));
+    rightMoreButton->setToolTip(tr("More Tool Windows"));
+    rightStripeLayout->addWidget(rightMoreButton);
+
+    auto* rightMoreMenu = new QMenu(rightMoreButton);
+    rightMoreMenu->setObjectName(QStringLiteral("rightStripeMoreMenu"));
+    connect(rightMoreMenu, &QMenu::aboutToShow, this,
+            [this, rightMoreMenu] { rebuildStripeMoreMenu(rightMoreMenu, QStringLiteral("right")); });
+    connect(rightMoreButton, &QToolButton::clicked, this, [rightMoreMenu, rightMoreButton] {
+        rightMoreMenu->exec(rightMoreButton->mapToGlobal(QPoint(0, rightMoreButton->height())));
+    });
+
     m_stripeLayouts.insert(QStringLiteral("right"), rightStripeLayout);
     m_stripeLayouts.insert(QStringLiteral("right-split"), rightStripeLayout);
-    rightLayout->addWidget(rightStripe);
+    m_rightDockSplitter = new QSplitter(Qt::Horizontal, right);
+    m_rightDockSplitter->setObjectName(QStringLiteral("rightDockSplitter"));
+    m_rightDockSplitter->setHandleWidth(6);
+    m_rightDockSplitter->setChildrenCollapsible(false);
+    m_rightDockSplitter->addWidget(rightSplitter);
+    m_rightDockSplitter->addWidget(rightStripe);
+    m_rightDockSplitter->setStretchFactor(0, 1);
+    m_rightDockSplitter->setStretchFactor(1, 0);
+    m_rightDockSplitter->setSizes({320, SettingsService::instance().settings().rightStripeWidth});
+    connect(m_rightDockSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        if (m_rightDockSplitter->sizes().isEmpty()) {
+            return;
+        }
+        Settings settings = SettingsService::instance().settings();
+        settings.rightStripeWidth = qBound(44, m_rightDockSplitter->sizes().last(), 96);
+        SettingsService::instance().setSettings(settings);
+        SettingsService::instance().save();
+    });
+    rightLayout->addWidget(m_rightDockSplitter, 1);
     m_sideAreas.insert(QStringLiteral("right"), m_rightTopArea);
     m_sideAreas.insert(QStringLiteral("right-split"), m_rightBottomArea);
     m_mainSplitter->addWidget(right);
@@ -2175,7 +2274,7 @@ void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
         previousLayout->removeWidget(entry->button);
     }
     if (targetLayout) {
-        targetLayout->insertWidget(targetLayout->count() - 1, entry->button);
+        targetLayout->insertWidget(0, entry->button);
     }
 
     entry->anchor = anchor;
@@ -2194,11 +2293,198 @@ void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
 void MainWindow::saveToolWindowLayout()
 {
     Settings settings = SettingsService::instance().settings();
+
     for (const SideToolWindowEntry& entry : m_sideToolWindows) {
         settings.toolWindowAnchors.insert(entry.id, entry.anchor);
     }
+
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();
+}
+
+void MainWindow::saveToolWindowLayoutAs(const QString& name)
+{
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        return;
+    }
+
+    Settings settings = SettingsService::instance().settings();
+    QHash<QString, QString> anchors;
+    for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+        anchors.insert(entry.id, entry.anchor);
+    }
+    settings.toolWindowLayouts.insert(trimmed, anchors);
+    settings.activeToolWindowLayout = trimmed;
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    rebuildLayoutsMenu();
+}
+
+void MainWindow::restoreToolWindowLayout(const QString& name)
+{
+    Settings settings = SettingsService::instance().settings();
+    if (!settings.toolWindowLayouts.contains(name)) {
+        return;
+    }
+
+    const QHash<QString, QString> anchors = settings.toolWindowLayouts.value(name);
+    m_restoringToolWindowLayout = true;
+    const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
+    for (const SideToolWindowEntry& entry : entries) {
+        const QString target = anchors.value(entry.id);
+        if (!target.isEmpty() && target != entry.anchor) {
+            moveToolWindow(entry.id, target);
+        }
+    }
+    m_restoringToolWindowLayout = false;
+
+    settings.activeToolWindowLayout = name;
+    SettingsService::instance().setSettings(settings);
+    saveToolWindowLayout();
+    rebuildLayoutsMenu();
+}
+
+void MainWindow::renameToolWindowLayout(const QString& from, const QString& to)
+{
+    const QString trimmed = to.trimmed();
+    if (from.isEmpty() || trimmed.isEmpty() ||
+        (from != trimmed && SettingsService::instance().settings().toolWindowLayouts.contains(trimmed))) {
+        return;
+    }
+
+    Settings settings = SettingsService::instance().settings();
+    if (!settings.toolWindowLayouts.contains(from)) {
+        return;
+    }
+
+    const QHash<QString, QString> layout = settings.toolWindowLayouts.take(from);
+    settings.toolWindowLayouts.insert(trimmed, layout);
+    if (settings.activeToolWindowLayout == from) {
+        settings.activeToolWindowLayout = trimmed;
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    rebuildLayoutsMenu();
+}
+
+void MainWindow::deleteToolWindowLayout(const QString& name)
+{
+    Settings settings = SettingsService::instance().settings();
+    settings.toolWindowLayouts.remove(name);
+    if (settings.activeToolWindowLayout == name) {
+        settings.activeToolWindowLayout.clear();
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    rebuildLayoutsMenu();
+}
+
+void MainWindow::rebuildLayoutsMenu()
+{
+    if (!m_layoutsMenu) {
+        return;
+    }
+
+    m_layoutsMenu->clear();
+    const Settings settings = SettingsService::instance().settings();
+
+    QAction* saveAction = m_layoutsMenu->addAction(tr("Save Current Layout As..."));
+    connect(saveAction, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Save Layout"), tr("Layout name:"), QLineEdit::Normal,
+                                                   SettingsService::instance().settings().activeToolWindowLayout, &ok);
+        if (ok) {
+            saveToolWindowLayoutAs(name);
+        }
+    });
+
+    m_layoutsMenu->addSeparator();
+
+    QStringList names = settings.toolWindowLayouts.keys();
+    names.sort();
+    for (const QString& name : names) {
+        QAction* action = m_layoutsMenu->addAction(name);
+        action->setCheckable(true);
+        action->setChecked(name == settings.activeToolWindowLayout);
+        action->setObjectName(QStringLiteral("layout_") + name);
+        connect(action, &QAction::triggered, this, [this, name] { restoreToolWindowLayout(name); });
+    }
+
+    if (names.isEmpty()) {
+        QAction* empty = m_layoutsMenu->addAction(tr("No saved layouts"));
+        empty->setEnabled(false);
+    }
+
+    m_layoutsMenu->addSeparator();
+
+    QAction* renameAction = m_layoutsMenu->addAction(tr("Rename Active Layout..."));
+    renameAction->setEnabled(!settings.activeToolWindowLayout.isEmpty());
+    connect(renameAction, &QAction::triggered, this, [this] {
+        const QString current = SettingsService::instance().settings().activeToolWindowLayout;
+        bool ok = false;
+        const QString name =
+            QInputDialog::getText(this, tr("Rename Layout"), tr("New name:"), QLineEdit::Normal, current, &ok);
+        if (ok) {
+            renameToolWindowLayout(current, name);
+        }
+    });
+
+    QAction* deleteAction = m_layoutsMenu->addAction(tr("Delete Active Layout"));
+    deleteAction->setEnabled(!settings.activeToolWindowLayout.isEmpty());
+    connect(deleteAction, &QAction::triggered, this,
+            [this] { deleteToolWindowLayout(SettingsService::instance().settings().activeToolWindowLayout); });
+
+    QAction* defaultAction = m_layoutsMenu->addAction(tr("Restore Default Layout"));
+    connect(defaultAction, &QAction::triggered, this, [this] {
+        m_restoringToolWindowLayout = true;
+        const QHash<QString, QString> defaults{
+            {QStringLiteral("project"), QStringLiteral("left")},
+            {QStringLiteral("structure"), QStringLiteral("left-split")},
+            {QStringLiteral("assistant"), QStringLiteral("right")},
+            {QStringLiteral("mcp"), QStringLiteral("right-split")},
+        };
+        const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
+        for (const SideToolWindowEntry& entry : entries) {
+            const QString target = defaults.value(entry.id);
+            if (!target.isEmpty() && target != entry.anchor) {
+                moveToolWindow(entry.id, target);
+            }
+        }
+        m_restoringToolWindowLayout = false;
+
+        Settings updated = SettingsService::instance().settings();
+        updated.activeToolWindowLayout.clear();
+        SettingsService::instance().setSettings(updated);
+        saveToolWindowLayout();
+        rebuildLayoutsMenu();
+    });
+}
+
+void MainWindow::rebuildStripeMoreMenu(QMenu* menu, const QString& side)
+{
+    if (!menu) {
+        return;
+    }
+
+    menu->clear();
+    const QString primaryAnchor = side == QStringLiteral("left") ? QStringLiteral("left") : QStringLiteral("right");
+
+    for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+        QAction* action = menu->addAction(entry.title);
+        action->setCheckable(true);
+        action->setChecked(!entry.area->isHidden() && entry.area->currentWidget() == entry.panel);
+        connect(action, &QAction::triggered, this, [this, id = entry.id, primaryAnchor] {
+            SideToolWindowEntry* item = sideEntry(id);
+            if (!item) {
+                return;
+            }
+            if (!item->anchor.startsWith(primaryAnchor)) {
+                moveToolWindow(id, primaryAnchor);
+            }
+            toggleToolWindow(id);
+        });
+    }
 }
 
 void MainWindow::applySavedToolWindowLayout()

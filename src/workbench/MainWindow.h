@@ -20,6 +20,7 @@ class QLabel;
 class QListWidget;
 class QMenu;
 class QModelIndex;
+class QShowEvent;
 class QSplitter;
 class QStackedWidget;
 class QTabWidget;
@@ -57,10 +58,15 @@ public:
     void openPath(const QString& path);
     void openFolderPath(const QString& path);
     void applyTheme(Theme::Variant variant);
+    void saveToolWindowLayoutAs(const QString& name);
+    void restoreToolWindowLayout(const QString& name);
+    void renameToolWindowLayout(const QString& from, const QString& to);
+    void deleteToolWindowLayout(const QString& name);
     void openProjectIndex(const QModelIndex& index);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     struct SideToolWindowEntry;
@@ -98,6 +104,9 @@ private:
     void applySavedToolWindowLayout();
     QString anchorLabel(const QString& anchor) const;
     SideToolWindowEntry* sideEntry(const QString& id);
+    void rebuildLayoutsMenu();
+    void rebuildStripeMoreMenu(QMenu* menu, const QString& side);
+    void applySavedStripeWidths();
     void showToolWindow(QWidget* page);
     void updateStripeState();
     void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
@@ -148,6 +157,7 @@ private:
     NotificationsPanel* m_notificationsPanel = nullptr;
     QMenu* m_pluginsMenu = nullptr;
     QMenu* m_recentProjectsMenu = nullptr;
+    QMenu* m_layoutsMenu = nullptr;
     QVector<QWidget*> m_pluginToolWidgets;
     QStackedWidget* m_leftTopArea = nullptr;
     QStackedWidget* m_leftBottomArea = nullptr;
@@ -179,6 +189,9 @@ private:
     QHash<QString, QStackedWidget*> m_sideAreas;
     QHash<QString, QVBoxLayout*> m_stripeLayouts;
     bool m_restoringToolWindowLayout = false;
+    QSplitter* m_leftDockSplitter = nullptr;
+    QSplitter* m_rightDockSplitter = nullptr;
+    bool m_stripeWidthsApplied = false;
     QSplitter* m_bottomSplitter = nullptr;
     QTabWidget* m_bottomLeftTabs = nullptr;
     QWidget* m_projectPanel = nullptr;

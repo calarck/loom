@@ -38,6 +38,10 @@ struct Settings
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;
     QHash<QString, QString> toolWindowAnchors;
+    QHash<QString, QHash<QString, QString>> toolWindowLayouts;
+    QString activeToolWindowLayout;
+    int leftStripeWidth = 58;
+    int rightStripeWidth = 58;
     QHash<QString, ProjectSession> projectSessions;
 };
 

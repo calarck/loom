@@ -53,6 +53,8 @@ private slots:
     void tabMetrics();
     void toolWindowHeaderActions();
     void toolWindowMove();
+    void namedLayouts();
+    void stripeWidths();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -430,8 +432,10 @@ void TestEditorArea::fixedMetrics()
     QVERIFY(toolbar != nullptr);
 
     const ThemeMetrics metrics = Theme::metrics();
-    QCOMPARE(leftStripe->width(), metrics.stripeWidth);
-    QCOMPARE(rightStripe->width(), metrics.stripeWidth);
+    QCOMPARE(leftStripe->minimumWidth(), 44);
+    QCOMPARE(leftStripe->maximumWidth(), 96);
+    QCOMPARE(rightStripe->minimumWidth(), 44);
+    QCOMPARE(rightStripe->maximumWidth(), 96);
     QCOMPARE(toolbar->height(), metrics.titleBarHeight);
     QCOMPARE(window.statusBar()->height(), metrics.statusBarHeight);
 
@@ -520,6 +524,80 @@ void TestEditorArea::toolWindowMove()
         QTest::qWait(100);
     }
 
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::namedLayouts()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.saveToolWindowLayoutAs(QStringLiteral("Layout A"));
+
+    auto* move = window.findChild<QAction*>(QStringLiteral("move_structure_right"));
+    QVERIFY(move != nullptr);
+    move->trigger();
+
+    auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+    QVERIFY(structureButton != nullptr);
+    QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("rightStripe"));
+
+    window.restoreToolWindowLayout(QStringLiteral("Layout A"));
+    QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("leftStripe"));
+
+    window.renameToolWindowLayout(QStringLiteral("Layout A"), QStringLiteral("Layout B"));
+    QVERIFY(SettingsService::instance().settings().toolWindowLayouts.contains(QStringLiteral("Layout B")));
+    QVERIFY(!SettingsService::instance().settings().toolWindowLayouts.contains(QStringLiteral("Layout A")));
+
+    window.deleteToolWindowLayout(QStringLiteral("Layout B"));
+    QVERIFY(!SettingsService::instance().settings().toolWindowLayouts.contains(QStringLiteral("Layout B")));
+
+    QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::stripeWidths()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+
+    Settings settings;
+    settings.leftStripeWidth = 80;
+    settings.rightStripeWidth = 72;
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    MainWindow window(false);
+
+    auto* leftStripe = window.findChild<QWidget*>(QStringLiteral("leftStripe"));
+    auto* rightStripe = window.findChild<QWidget*>(QStringLiteral("rightStripe"));
+    auto* leftSplitter = window.findChild<QSplitter*>(QStringLiteral("leftDockSplitter"));
+    auto* rightSplitter = window.findChild<QSplitter*>(QStringLiteral("rightDockSplitter"));
+    QVERIFY(leftStripe != nullptr);
+    QVERIFY(rightStripe != nullptr);
+    QVERIFY(leftSplitter != nullptr);
+    QVERIFY(rightSplitter != nullptr);
+
+    QCOMPARE(leftStripe->minimumWidth(), 44);
+    QCOMPARE(leftStripe->maximumWidth(), 96);
+    QCOMPARE(rightStripe->minimumWidth(), 44);
+    QCOMPARE(rightStripe->maximumWidth(), 96);
+
+    window.show();
+    QTest::qWait(100);
+
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("leftStripeMoreButton")) != nullptr);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("rightStripeMoreButton")) != nullptr);
+
+    QTest::qWait(100);
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
 }

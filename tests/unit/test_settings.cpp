@@ -43,10 +43,15 @@ TEST_CASE("settings survive a TOML round trip")
     settings.lastProject = QStringLiteral("/tmp/project");
     settings.lastFile = QStringLiteral("/tmp/project/a.py");
     settings.customAgentCommand = QStringLiteral("opencode acp");
+    settings.leftStripeWidth = 80;
+    settings.rightStripeWidth = 72;
     settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
     settings.toolWindowAnchors.insert(QStringLiteral("structure"), QStringLiteral("right"));
+    settings.toolWindowLayouts.insert(QStringLiteral("Default"),
+                                      QHash<QString, QString>{{QStringLiteral("structure"), QStringLiteral("right")}});
+    settings.activeToolWindowLayout = QStringLiteral("Default");
 
     service.setSettings(settings);
     service.save();
@@ -68,9 +73,14 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.lastProject == QStringLiteral("/tmp/project"));
     REQUIRE(loaded.lastFile == QStringLiteral("/tmp/project/a.py"));
     REQUIRE(loaded.customAgentCommand == QStringLiteral("opencode acp"));
+    REQUIRE(loaded.leftStripeWidth == 80);
+    REQUIRE(loaded.rightStripeWidth == 72);
     REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
     REQUIRE(loaded.toolWindowAnchors.value(QStringLiteral("structure")) == QStringLiteral("right"));
+    REQUIRE(loaded.toolWindowLayouts.value(QStringLiteral("Default")).value(QStringLiteral("structure")) ==
+            QStringLiteral("right"));
+    REQUIRE(loaded.activeToolWindowLayout == QStringLiteral("Default"));
 
     service.setConfigPathForTests({});
 }

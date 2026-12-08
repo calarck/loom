@@ -128,6 +128,30 @@ void SettingsService::load()
                 }
             }
         }
+        if (auto value = table["tool_windows"]["active_layout"].value<std::string>()) {
+            m_settings.activeToolWindowLayout = QString::fromStdString(*value);
+        }
+        if (auto value = table["tool_windows"]["left_stripe_width"].value<int64_t>()) {
+            m_settings.leftStripeWidth = int(*value);
+        }
+        if (auto value = table["tool_windows"]["right_stripe_width"].value<int64_t>()) {
+            m_settings.rightStripeWidth = int(*value);
+        }
+        if (const toml::table* layouts = table["tool_windows"]["layouts"].as_table()) {
+            for (const auto& [name, value] : *layouts) {
+                const toml::table* anchors = value.as_table();
+                if (!anchors) {
+                    continue;
+                }
+                QHash<QString, QString> layout;
+                for (const auto& [id, anchor] : *anchors) {
+                    if (auto text = anchor.value<std::string>()) {
+                        layout.insert(QString::fromStdString(std::string(id.str())), QString::fromStdString(*text));
+                    }
+                }
+                m_settings.toolWindowLayouts.insert(QString::fromStdString(std::string(name.str())), layout);
+            }
+        }
         if (const toml::table* sessions = table["project_sessions"].as_table()) {
             for (const auto& [key, value] : *sessions) {
                 const toml::table* session = value.as_table();
@@ -180,6 +204,15 @@ void SettingsService::save()
     toml::table toolWindowAnchors;
     for (auto it = m_settings.toolWindowAnchors.cbegin(); it != m_settings.toolWindowAnchors.cend(); ++it) {
         toolWindowAnchors.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table toolWindowLayouts;
+    for (auto it = m_settings.toolWindowLayouts.cbegin(); it != m_settings.toolWindowLayouts.cend(); ++it) {
+        toml::table anchors;
+        for (auto anchor = it.value().cbegin(); anchor != it.value().cend(); ++anchor) {
+            anchors.insert(anchor.key().toStdString(), anchor.value().toStdString());
+        }
+        toolWindowLayouts.insert(it.key().toStdString(), std::move(anchors));
     }
 
     toml::table projectSessions;
@@ -253,6 +286,10 @@ void SettingsService::save()
         {QStringLiteral("tool_windows").toStdString(),
          toml::table{
              {QStringLiteral("anchors").toStdString(), std::move(toolWindowAnchors)},
+             {QStringLiteral("active_layout").toStdString(), m_settings.activeToolWindowLayout.toStdString()},
+             {QStringLiteral("left_stripe_width").toStdString(), m_settings.leftStripeWidth},
+             {QStringLiteral("right_stripe_width").toStdString(), m_settings.rightStripeWidth},
+             {QStringLiteral("layouts").toStdString(), std::move(toolWindowLayouts)},
          }},
         {QStringLiteral("project_sessions").toStdString(), std::move(projectSessions)},
     };
