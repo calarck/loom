@@ -475,6 +475,9 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     }
 
     auto* editor = new CodeEditor(this);
+    if (largeFile) {
+        editor->setLargeFileMode(true);
+    }
     editor->setPlainText(text);
     editor->document()->setModified(false);
 
@@ -502,9 +505,7 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     updateTabTitle(editor);
     setTabToolTip(index, path.isEmpty() ? title : QDir::toNativeSeparators(path));
 
-    if (largeFile) {
-        editor->setLargeFileMode(true);
-    } else {
+    if (!largeFile) {
         editor->setLanguageForPath(path);
     }
 

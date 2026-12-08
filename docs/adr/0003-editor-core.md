@@ -29,11 +29,18 @@ QT_QPA_PLATFORM=offscreen ./build/dev/loom_editor_bench
 Result on 2026-12-08 (Qt 6.12.1, GCC 13.4, Ubuntu 22.04, 16-core machine):
 
 ```json
-{"open10kLinesMs": 32.29, "keyMedianMs": 0.27, "keyP95Ms": 0.56, "keyMaxMs": 1.42}
+{"open10kLinesMs": 25.13, "keyMedianMs": 0.29, "keyP95Ms": 0.54, "keyMaxMs": 1.15, "largeOpenMs": 1906.40, "largeSizeMb": 20.0}
 ```
 
 The benchmark opens a 10,000-line C++-like document and measures 200 single-character
-insertions including event processing.
+insertions including event processing. The large-file number opens a 20 MB document in
+read-only mode.
+
+The 20 MB result is about 1.9 s, so the plan's 100 MB < 2 s target is **not** met by
+`QPlainTextEdit`: loading still creates one text block per line. Large-file mode currently
+only disables LSP, syntax highlighting and undo. Meeting the 100 MB target requires a
+virtualised read-only viewer (mmap + visible-line rendering), which is tracked as future
+work.
 
 ## Decision
 

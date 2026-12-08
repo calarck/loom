@@ -12,6 +12,7 @@
 #include <QFrame>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
@@ -32,6 +33,15 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override { m_editor->lineNumberAreaPaintEvent(event); }
+
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        const int line = m_editor->blockNumberAt(int(event->position().y()));
+        if (line >= 0) {
+            m_editor->toggleFoldAt(line);
+        }
+        QWidget::mousePressEvent(event);
+    }
 
 private:
     loom::CodeEditor* m_editor;
@@ -67,6 +77,13 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
 
     connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::hideCompletion);
     connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::hideHover);
+
+    m_foldTimer = new QTimer(this);
+    m_foldTimer->setSingleShot(true);
+    m_foldTimer->setInterval(250);
+    connect(m_foldTimer, &QTimer::timeout, this, &CodeEditor::updateFoldRanges);
+    connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::scheduleFoldUpdate);
+    updateFoldRanges();
 }
 
 void CodeEditor::setLanguageForPath(const QString& path)
@@ -168,7 +185,21 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
             if (m_breakpoints.contains(blockNumber + 1)) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor(QStringLiteral("#e51400")));
-                painter.drawEllipse(QPointF(6, top + fontMetrics().height() / 2.0), 4, 4);
+                painter.drawEllipse(QPointF(10, top + fontMetrics().height() / 2.0), 4, 4);
+            }
+
+            bool foldable = false;
+            for (const auto& range : m_foldRanges) {
+                if (range.first == blockNumber) {
+                    foldable = true;
+                    break;
+                }
+            }
+            if (foldable) {
+                painter.setPen(palette().color(QPalette::Text));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawText(1, top, 8, fontMetrics().height(), Qt::AlignLeft,
+                                 m_collapsedFolds.contains(blockNumber) ? QStringLiteral("+") : QStringLiteral("-"));
             }
         }
 
@@ -220,6 +251,7 @@ void CodeEditor::setLargeFileMode(bool enabled)
 {
     m_largeFileMode = enabled;
     setReadOnly(enabled);
+    document()->setUndoRedoEnabled(!enabled);
     if (enabled && m_highlighter) {
         m_highlighter->setLanguage(nullptr);
     }
@@ -281,6 +313,18 @@ void CodeEditor::updateExtraSelections()
         selection.cursor = cursor;
         selection.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
         selection.format.setUnderlineColor(severityColor(diagnostic.severity));
+        selections.append(selection);
+    }
+
+    for (int position : m_extraCursors) {
+        QTextCursor cursor(document());
+        cursor.setPosition(qBound(0, position, document()->characterCount() - 1));
+        cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = cursor;
+        selection.format.setBackground(palette().color(QPalette::Highlight));
+        selection.format.setForeground(palette().color(QPalette::HighlightedText));
         selections.append(selection);
     }
 
@@ -363,6 +407,162 @@ void CodeEditor::clearBreakpoints()
 {
     m_breakpoints.clear();
     m_lineNumberArea->update();
+}
+
+void CodeEditor::toggleFoldAt(int line)
+{
+    bool foldable = false;
+    for (const auto& range : m_foldRanges) {
+        if (range.first == line) {
+            foldable = true;
+            break;
+        }
+    }
+    if (!foldable) {
+        return;
+    }
+
+    if (m_collapsedFolds.contains(line)) {
+        m_collapsedFolds.remove(line);
+    } else {
+        m_collapsedFolds.insert(line);
+    }
+    applyFoldVisibility();
+}
+
+bool CodeEditor::isLineVisible(int line) const
+{
+    const QTextBlock block = document()->findBlockByNumber(line);
+    return block.isValid() && block.isVisible();
+}
+
+QVector<QPair<int, int>> CodeEditor::foldRanges() const { return m_foldRanges; }
+
+int CodeEditor::blockNumberAt(int y) const
+{
+    QTextBlock block = firstVisibleBlock();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    while (block.isValid()) {
+        const int bottom = top + qRound(blockBoundingRect(block).height());
+        if (y >= top && y < bottom) {
+            return block.blockNumber();
+        }
+        top = bottom;
+        block = block.next();
+    }
+    return -1;
+}
+
+void CodeEditor::scheduleFoldUpdate()
+{
+    if (m_foldTimer) {
+        m_foldTimer->start();
+    }
+}
+
+void CodeEditor::updateFoldRanges()
+{
+    const QStringList lines = toPlainText().split(QLatin1Char('\n'));
+    QHash<int, int> starts;
+
+    QVector<int> braces;
+    for (int line = 0; line < lines.size(); ++line) {
+        const QString& text = lines.at(line);
+        for (const QChar character : text) {
+            if (character == QLatin1Char('{')) {
+                braces.append(line);
+            } else if (character == QLatin1Char('}') && !braces.isEmpty()) {
+                const int start = braces.takeLast();
+                if (line > start) {
+                    starts[start] = qMax(starts.value(start, line), line);
+                }
+            }
+        }
+
+        const QString trimmed = text.trimmed();
+        if (trimmed.endsWith(QLatin1Char(':')) && !trimmed.startsWith(QLatin1Char('#'))) {
+            const int indent = text.size() - trimmed.size();
+            int end = line;
+            for (int next = line + 1; next < lines.size(); ++next) {
+                const QString& candidate = lines.at(next);
+                if (candidate.trimmed().isEmpty()) {
+                    continue;
+                }
+                const int nextIndent = candidate.size() - candidate.trimmed().size();
+                if (nextIndent <= indent) {
+                    break;
+                }
+                end = next;
+            }
+            if (end > line) {
+                starts[line] = qMax(starts.value(line, end), end);
+            }
+        }
+    }
+
+    m_foldRanges.clear();
+    QList<int> keys = starts.keys();
+    std::sort(keys.begin(), keys.end());
+    for (int key : keys) {
+        m_foldRanges.append({key, starts.value(key)});
+    }
+
+    for (auto it = m_collapsedFolds.begin(); it != m_collapsedFolds.end();) {
+        if (!starts.contains(*it)) {
+            it = m_collapsedFolds.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    applyFoldVisibility();
+}
+
+void CodeEditor::applyFoldVisibility()
+{
+    bool changed = false;
+
+    QTextBlock block = document()->firstBlock();
+    while (block.isValid()) {
+        if (!block.isVisible()) {
+            block.setVisible(true);
+            block.setLineCount(1);
+            changed = true;
+        }
+        block = block.next();
+    }
+
+    for (int start : m_collapsedFolds) {
+        int end = -1;
+        for (const auto& range : m_foldRanges) {
+            if (range.first == start) {
+                end = range.second;
+                break;
+            }
+        }
+        if (end < 0) {
+            continue;
+        }
+
+        QTextBlock current = document()->findBlockByNumber(start + 1);
+        while (current.isValid() && current.blockNumber() <= end) {
+            if (current.isVisible()) {
+                current.setVisible(false);
+                current.setLineCount(0);
+                changed = true;
+            }
+            current = current.next();
+        }
+    }
+
+    if (changed) {
+        document()->markContentsDirty(0, document()->characterCount());
+        updateLineNumberAreaWidth(0);
+        viewport()->update();
+        if (m_lineNumberArea) {
+            m_lineNumberArea->update();
+        }
+    }
 }
 
 void CodeEditor::showCompletion(const QVector<CompletionItem>& items)
@@ -552,7 +752,109 @@ void CodeEditor::keyPressEvent(QKeyEvent* event)
         }
     }
 
+    if (!m_extraCursors.isEmpty()) {
+        if (event->key() == Qt::Key_Escape) {
+            clearExtraCursors();
+            return;
+        }
+
+        const bool isEdit = event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Delete ||
+                            event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter ||
+                            (!event->text().isEmpty() && event->text().at(0).isPrint());
+        if (isEdit) {
+            applyMultiCursorEdit(event);
+            return;
+        }
+
+        clearExtraCursors();
+    }
+
     QPlainTextEdit::keyPressEvent(event);
+}
+
+void CodeEditor::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::AltModifier)) {
+        addCursor(cursorForPosition(event->position().toPoint()).position());
+        event->accept();
+        return;
+    }
+
+    if (!m_extraCursors.isEmpty()) {
+        clearExtraCursors();
+    }
+
+    QPlainTextEdit::mousePressEvent(event);
+}
+
+void CodeEditor::addCursor(int position)
+{
+    const int clamped = qBound(0, position, document()->characterCount() - 1);
+    if (clamped == textCursor().position() || m_extraCursors.contains(clamped)) {
+        return;
+    }
+
+    m_extraCursors.append(clamped);
+    updateExtraSelections();
+}
+
+void CodeEditor::clearExtraCursors()
+{
+    if (m_extraCursors.isEmpty()) {
+        return;
+    }
+    m_extraCursors.clear();
+    updateExtraSelections();
+}
+
+void CodeEditor::applyMultiCursorEdit(QKeyEvent* event)
+{
+    struct Entry
+    {
+        bool main = false;
+        QTextCursor cursor;
+    };
+
+    QVector<Entry> entries;
+    entries.append(Entry{true, textCursor()});
+    for (int position : m_extraCursors) {
+        QTextCursor cursor(document());
+        cursor.setPosition(qBound(0, position, document()->characterCount() - 1));
+        entries.append(Entry{false, cursor});
+    }
+
+    std::sort(entries.begin(), entries.end(),
+              [](const Entry& left, const Entry& right) { return left.cursor.position() > right.cursor.position(); });
+
+    const QString text =
+        (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) ? QStringLiteral("\n") : event->text();
+
+    for (Entry& entry : entries) {
+        if (event->key() == Qt::Key_Backspace) {
+            entry.cursor.deletePreviousChar();
+        } else if (event->key() == Qt::Key_Delete) {
+            entry.cursor.deleteChar();
+        } else {
+            entry.cursor.insertText(text);
+        }
+    }
+
+    int mainPosition = -1;
+    m_extraCursors.clear();
+    for (const Entry& entry : entries) {
+        if (entry.main) {
+            mainPosition = entry.cursor.position();
+        } else {
+            m_extraCursors.append(entry.cursor.position());
+        }
+    }
+
+    if (mainPosition >= 0) {
+        QTextCursor cursor(document());
+        cursor.setPosition(mainPosition);
+        setTextCursor(cursor);
+    }
+    updateExtraSelections();
 }
 
 } // namespace loom

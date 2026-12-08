@@ -27,6 +27,8 @@ private slots:
     void keymapPresets();
     void splitPanes();
     void encodingRoundTrip();
+    void folding();
+    void multiCursor();
 };
 
 void TestEditorArea::openFileCreatesOneTab()
@@ -179,6 +181,39 @@ void TestEditorArea::encodingRoundTrip()
 
     QStringDecoder decoder(QStringDecoder::Utf16LE);
     QCOMPARE(decoder.decode(savedData.mid(2)), QStringLiteral("hello!"));
+}
+
+void TestEditorArea::folding()
+{
+    EditorArea area;
+    CodeEditor* editor = area.newDocument();
+    QVERIFY(editor != nullptr);
+
+    editor->setPlainText(QStringLiteral("void f() {\n    int x;\n}\n"));
+    QTRY_VERIFY_WITH_TIMEOUT(!editor->foldRanges().isEmpty(), 3000);
+
+    QVERIFY(editor->isLineVisible(1));
+    editor->toggleFoldAt(0);
+    QVERIFY(!editor->isLineVisible(1));
+    editor->toggleFoldAt(0);
+    QVERIFY(editor->isLineVisible(1));
+}
+
+void TestEditorArea::multiCursor()
+{
+    EditorArea area;
+    CodeEditor* editor = area.newDocument();
+    QVERIFY(editor != nullptr);
+
+    editor->setPlainText(QStringLiteral("abc\ndef"));
+    QTextCursor cursor(editor->document());
+    cursor.setPosition(0);
+    editor->setTextCursor(cursor);
+
+    editor->addCursor(4);
+    QTest::keyClicks(editor, QStringLiteral("X"));
+    QCOMPARE(editor->toPlainText(), QStringLiteral("Xabc\nXdef"));
+    editor->clearExtraCursors();
 }
 
 QTEST_MAIN(TestEditorArea)

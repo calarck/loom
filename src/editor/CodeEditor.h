@@ -11,6 +11,7 @@
 class QFrame;
 class QListWidget;
 class QTextBrowser;
+class QTimer;
 
 namespace loom {
 
@@ -43,6 +44,12 @@ public:
     void toggleBreakpoint();
     bool hasBreakpoint(int line) const;
     void clearBreakpoints();
+    void toggleFoldAt(int line);
+    bool isLineVisible(int line) const;
+    QVector<QPair<int, int>> foldRanges() const;
+    int blockNumberAt(int y) const;
+    void addCursor(int position);
+    void clearExtraCursors();
 
 signals:
     void breakpointToggled(int line, bool enabled);
@@ -50,6 +57,7 @@ signals:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
 
 private slots:
     void updateLineNumberAreaWidth(int newBlockCount);
@@ -62,6 +70,10 @@ private:
     void acceptCompletion();
     void positionCompletionPopup();
     void positionHoverPopup();
+    void scheduleFoldUpdate();
+    void updateFoldRanges();
+    void applyFoldVisibility();
+    void applyMultiCursorEdit(QKeyEvent* event);
 
     QWidget* m_lineNumberArea = nullptr;
     TreeSitterHighlighter* m_highlighter = nullptr;
@@ -73,6 +85,10 @@ private:
     QVector<CompletionItem> m_completionItems;
     QVector<Diagnostic> m_diagnostics;
     QSet<int> m_breakpoints;
+    QVector<QPair<int, int>> m_foldRanges;
+    QSet<int> m_collapsedFolds;
+    QVector<int> m_extraCursors;
+    QTimer* m_foldTimer = nullptr;
     int m_tabSize = 4;
     bool m_largeFileMode = false;
     void positionFindBar();

@@ -20,6 +20,9 @@
 - [x] Catch2 单元测试 + Qt Test UI 测试
 - [x] LSP 客户端（Node.js / Python：诊断、补全、转到定义）
 - [x] LSP 代码操作、格式化、查找引用、重命名
+- [x] LSP Hover、文档符号、工作区符号
+- [x] 多光标、代码折叠、编码检测/转换
+- [x] Tree-sitter 增量解析、LSP 变更去抖
 - [x] ACP Agent 任务（客户端、权限请求、对话面板）
 - [x] ACP 任务持久化、消息队列、模型/模式选择
 - [x] ACP 会话恢复（session/load）与子 Agent 事件
