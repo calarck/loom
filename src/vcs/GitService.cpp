@@ -373,6 +373,12 @@ void GitService::runNext()
     Job job = m_jobs.dequeue();
     m_current = std::move(job.callback);
     m_currentInput = job.input;
+
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    // Read-only commands such as `git status` must not refresh the index and
+    // leave an index.lock behind when the IDE shuts down mid-command.
+    environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+    m_process->setProcessEnvironment(environment);
     m_process->setWorkingDirectory(m_root);
     m_process->start(QStringLiteral("git"), job.arguments);
 }

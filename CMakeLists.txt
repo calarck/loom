@@ -185,6 +185,8 @@ add_library(loom_lib STATIC
     src/workbench/SettingsDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
+    src/workbench/ToolWindowHeader.cpp
+    src/workbench/ToolWindowHeader.h
     src/workbench/WelcomeWidget.cpp
     src/workbench/WelcomeWidget.h
 )

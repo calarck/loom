@@ -26,6 +26,7 @@
 #include "vcs/GitPanel.h"
 #include "workbench/SettingsDialog.h"
 #include "workbench/Theme.h"
+#include "workbench/ToolWindowHeader.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -78,13 +79,6 @@ QFrame* makeIsland()
     auto* island = new QFrame;
     island->setObjectName(QStringLiteral("Island"));
     return island;
-}
-
-QLabel* makeHeader(const QString& text)
-{
-    auto* label = new QLabel(text);
-    label->setObjectName(QStringLiteral("PanelHeader"));
-    return label;
 }
 
 } // namespace
@@ -630,12 +624,13 @@ void MainWindow::createCentralArea()
     themeButton->setDefaultAction(m_toggleThemeAction);
     toolbarLayout->addWidget(themeButton);
 
-    auto* mainSplitter = new QSplitter(Qt::Horizontal, central);
-    mainSplitter->setChildrenCollapsible(false);
-    mainSplitter->setHandleWidth(6);
+    m_mainSplitter = new QSplitter(Qt::Horizontal, central);
+    m_mainSplitter->setChildrenCollapsible(false);
+    m_mainSplitter->setHandleWidth(6);
 
     // Left dock: stripe + project/structure islands.
-    auto* left = new QWidget(mainSplitter);
+    auto* left = new QWidget(m_mainSplitter);
+    m_leftDock = left;
     auto* leftLayout = new QHBoxLayout(left);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(6);
@@ -670,7 +665,16 @@ void MainWindow::createCentralArea()
     auto* projectLayout = new QVBoxLayout(projectIsland);
     projectLayout->setContentsMargins(0, 0, 0, 0);
     projectLayout->setSpacing(0);
-    projectLayout->addWidget(makeHeader(tr("Project")));
+    auto* projectHeader = new ToolWindowHeader(QStringLiteral("project"), tr("Project"), projectIsland);
+    projectLayout->addWidget(projectHeader);
+    connect(projectHeader, &ToolWindowHeader::hideRequested, this, [this] {
+        if (m_leftTopArea) {
+            m_leftTopArea->hide();
+        }
+        updateStripeState();
+    });
+    connect(projectHeader, &ToolWindowHeader::maximizeRequested, this,
+            [this, projectHeader] { toggleMaximizeToolWindow(m_leftTopArea, m_projectPanel, projectHeader); });
 
     m_projectModel = new QFileSystemModel(this);
     m_projectModel->setRootPath(m_projectRoot);
@@ -703,7 +707,16 @@ void MainWindow::createCentralArea()
     auto* structureLayout = new QVBoxLayout(structureIsland);
     structureLayout->setContentsMargins(0, 0, 0, 0);
     structureLayout->setSpacing(0);
-    structureLayout->addWidget(makeHeader(tr("Structure")));
+    auto* structureHeader = new ToolWindowHeader(QStringLiteral("structure"), tr("Structure"), structureIsland);
+    structureLayout->addWidget(structureHeader);
+    connect(structureHeader, &ToolWindowHeader::hideRequested, this, [this] {
+        if (m_leftBottomArea) {
+            m_leftBottomArea->hide();
+        }
+        updateStripeState();
+    });
+    connect(structureHeader, &ToolWindowHeader::maximizeRequested, this,
+            [this, structureHeader] { toggleMaximizeToolWindow(m_leftBottomArea, m_structurePanel, structureHeader); });
 
     m_structureTree = new QTreeWidget(structureIsland);
     m_structureTree->setColumnCount(2);
@@ -726,14 +739,15 @@ void MainWindow::createCentralArea()
     leftSplitter->setSizes({400, 300});
     m_leftBottomArea->hide();
     leftLayout->addWidget(leftSplitter, 1);
-    mainSplitter->addWidget(left);
+    m_mainSplitter->addWidget(left);
 
     // Center: editor tabs over a bottom tool window.
-    auto* centerSplitter = new QSplitter(Qt::Vertical, mainSplitter);
-    centerSplitter->setChildrenCollapsible(false);
-    centerSplitter->setHandleWidth(6);
+    m_centerSplitter = new QSplitter(Qt::Vertical, m_mainSplitter);
+    m_centerSplitter->setObjectName(QStringLiteral("centerSplitter"));
+    m_centerSplitter->setChildrenCollapsible(false);
+    m_centerSplitter->setHandleWidth(6);
 
-    m_editorArea = new EditorAreaContainer(centerSplitter);
+    m_editorArea = new EditorAreaContainer(m_centerSplitter);
 
     connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
         updateWindowTitle();
@@ -744,7 +758,7 @@ void MainWindow::createCentralArea()
     connect(m_editorArea, &EditorAreaContainer::statusMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 3000); });
 
-    m_bottomSplitter = new QSplitter(Qt::Horizontal, centerSplitter);
+    m_bottomSplitter = new QSplitter(Qt::Horizontal, m_centerSplitter);
     m_bottomSplitter->setHandleWidth(6);
 
     m_bottomLeftTabs = new LoomTabWidget(m_bottomSplitter);
@@ -804,17 +818,18 @@ void MainWindow::createCentralArea()
     m_bottomLeftTabs->addTab(m_notificationsPanel, tr("Notifications"));
     rebuildProblems();
 
-    centerSplitter->addWidget(m_editorArea);
+    m_centerSplitter->addWidget(m_editorArea);
     m_bottomSplitter->addWidget(m_bottomLeftTabs);
     m_bottomSplitter->addWidget(m_toolWindowTabs);
     m_bottomSplitter->setSizes({500, 700});
-    centerSplitter->addWidget(m_bottomSplitter);
-    centerSplitter->setStretchFactor(0, 4);
-    centerSplitter->setStretchFactor(1, 1);
-    mainSplitter->addWidget(centerSplitter);
+    m_centerSplitter->addWidget(m_bottomSplitter);
+    m_centerSplitter->setStretchFactor(0, 4);
+    m_centerSplitter->setStretchFactor(1, 1);
+    m_mainSplitter->addWidget(m_centerSplitter);
 
     // Right dock: AI assistant and MCP information.
-    auto* right = new QWidget(mainSplitter);
+    auto* right = new QWidget(m_mainSplitter);
+    m_rightDock = right;
     auto* rightLayout = new QHBoxLayout(right);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(6);
@@ -830,7 +845,16 @@ void MainWindow::createCentralArea()
     auto* assistantLayout = new QVBoxLayout(assistantIsland);
     assistantLayout->setContentsMargins(8, 8, 8, 8);
     assistantLayout->setSpacing(6);
-    assistantLayout->addWidget(makeHeader(tr("AI Assistant")));
+    auto* assistantHeader = new ToolWindowHeader(QStringLiteral("assistant"), tr("AI Assistant"), assistantIsland);
+    assistantLayout->addWidget(assistantHeader);
+    connect(assistantHeader, &ToolWindowHeader::hideRequested, this, [this] {
+        if (m_rightTopArea) {
+            m_rightTopArea->hide();
+        }
+        updateStripeState();
+    });
+    connect(assistantHeader, &ToolWindowHeader::maximizeRequested, this,
+            [this, assistantHeader] { toggleMaximizeToolWindow(m_rightTopArea, m_assistantPanel, assistantHeader); });
 
     m_acpPanel = new AcpPanel(assistantIsland);
     assistantLayout->addWidget(m_acpPanel, 1);
@@ -845,7 +869,16 @@ void MainWindow::createCentralArea()
     auto* mcpLayout = new QVBoxLayout(mcpIsland);
     mcpLayout->setContentsMargins(8, 8, 8, 8);
     mcpLayout->setSpacing(6);
-    mcpLayout->addWidget(makeHeader(tr("MCP")));
+    auto* mcpHeader = new ToolWindowHeader(QStringLiteral("mcp"), tr("MCP"), mcpIsland);
+    mcpLayout->addWidget(mcpHeader);
+    connect(mcpHeader, &ToolWindowHeader::hideRequested, this, [this] {
+        if (m_rightBottomArea) {
+            m_rightBottomArea->hide();
+        }
+        updateStripeState();
+    });
+    connect(mcpHeader, &ToolWindowHeader::maximizeRequested, this,
+            [this, mcpHeader] { toggleMaximizeToolWindow(m_rightBottomArea, m_mcpPanel, mcpHeader); });
 
     m_mcpEndpointLabel = new QLabel(tr("MCP server is not running."), mcpIsland);
     m_mcpEndpointLabel->setWordWrap(true);
@@ -892,10 +925,10 @@ void MainWindow::createCentralArea()
     rightStripeLayout->addWidget(m_mcpStripeButton);
     rightStripeLayout->addStretch(1);
     rightLayout->addWidget(rightStripe);
-    mainSplitter->addWidget(right);
+    m_mainSplitter->addWidget(right);
 
-    mainSplitter->setSizes({280, 900, 360});
-    centerSplitter->setSizes({600, 220});
+    m_mainSplitter->setSizes({280, 900, 360});
+    m_centerSplitter->setSizes({600, 220});
 
     m_restrictedBanner = new QFrame(central);
     m_restrictedBanner->setObjectName(QStringLiteral("RestrictedBanner"));
@@ -917,7 +950,7 @@ void MainWindow::createCentralArea()
     root->addWidget(m_restrictedBanner);
 
     root->addWidget(toolbarIsland);
-    root->addWidget(mainSplitter, 1);
+    root->addWidget(m_mainSplitter, 1);
 
     connect(m_projectStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_leftTopArea, m_projectPanel); });
     connect(m_structureStripeButton, &QToolButton::clicked, this,
@@ -2125,6 +2158,106 @@ void MainWindow::updateStripeState()
         m_mcpStripeButton->setChecked(!m_rightBottomArea->isHidden() &&
                                       m_rightBottomArea->currentWidget() == m_mcpPanel);
     }
+}
+
+void MainWindow::toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header)
+{
+    if (!area || !panel || !header || !m_mainSplitter || !m_centerSplitter) {
+        return;
+    }
+
+    if (m_maximizedArea == area && m_maximizedPanel == panel) {
+        restoreMaximizedToolWindow();
+        return;
+    }
+    if (m_maximizedArea) {
+        restoreMaximizedToolWindow();
+    }
+
+    m_savedMainSizes = m_mainSplitter->sizes();
+    m_savedCenterSizes = m_centerSplitter->sizes();
+    m_savedCenterHidden = m_centerSplitter->isHidden();
+    m_savedBottomHidden = m_bottomSplitter && m_bottomSplitter->isHidden();
+    m_savedAreaVisibility.clear();
+    for (QStackedWidget* candidate : {m_leftTopArea, m_leftBottomArea, m_rightTopArea, m_rightBottomArea}) {
+        if (candidate) {
+            m_savedAreaVisibility.append({candidate, !candidate->isHidden()});
+        }
+    }
+
+    m_maximizedArea = area;
+    m_maximizedPanel = panel;
+    m_maximizedHeader = header;
+    header->setMaximized(true);
+
+    for (const auto& saved : m_savedAreaVisibility) {
+        saved.first->setVisible(saved.first == area);
+    }
+    area->setCurrentWidget(panel);
+    area->show();
+
+    m_centerSplitter->hide();
+
+    const bool onLeft = area == m_leftTopArea || area == m_leftBottomArea;
+    if (onLeft) {
+        if (m_rightDock) {
+            m_rightDock->hide();
+        }
+        if (m_leftDock) {
+            m_leftDock->show();
+        }
+        m_mainSplitter->setSizes({1000, 0, 0});
+    } else {
+        if (m_leftDock) {
+            m_leftDock->hide();
+        }
+        if (m_rightDock) {
+            m_rightDock->show();
+        }
+        m_mainSplitter->setSizes({0, 0, 1000});
+    }
+}
+
+void MainWindow::restoreMaximizedToolWindow()
+{
+    if (!m_maximizedArea) {
+        return;
+    }
+
+    if (m_maximizedHeader) {
+        m_maximizedHeader->setMaximized(false);
+    }
+
+    for (const auto& saved : m_savedAreaVisibility) {
+        saved.first->setVisible(saved.second);
+    }
+    m_savedAreaVisibility.clear();
+
+    if (m_centerSplitter) {
+        m_centerSplitter->setVisible(!m_savedCenterHidden);
+    }
+    if (m_bottomSplitter) {
+        m_bottomSplitter->setVisible(!m_savedBottomHidden);
+    }
+    if (m_leftDock) {
+        m_leftDock->show();
+    }
+    if (m_rightDock) {
+        m_rightDock->show();
+    }
+
+    if (m_mainSplitter && !m_savedMainSizes.isEmpty()) {
+        m_mainSplitter->setSizes(m_savedMainSizes);
+    }
+    if (m_centerSplitter && !m_savedCenterSizes.isEmpty()) {
+        m_centerSplitter->setSizes(m_savedCenterSizes);
+    }
+
+    m_maximizedArea = nullptr;
+    m_maximizedPanel = nullptr;
+    m_maximizedHeader = nullptr;
+    m_savedMainSizes.clear();
+    m_savedCenterSizes.clear();
 }
 
 void MainWindow::refreshPluginContributions()

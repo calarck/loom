@@ -16,6 +16,7 @@
 #include <QFileSystemModel>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStringConverter>
@@ -50,6 +51,7 @@ private slots:
     void acpRestrictedState();
     void fixedMetrics();
     void tabMetrics();
+    void toolWindowHeaderActions();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -440,6 +442,34 @@ void TestEditorArea::tabMetrics()
     QVERIFY(bar != nullptr);
     QCOMPARE(bar->minimumHeight(), 38);
     QCOMPARE(bar->tabSizeHint(0).height(), 28);
+}
+
+void TestEditorArea::toolWindowHeaderActions()
+{
+    MainWindow window(false);
+
+    auto* leftArea = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
+    auto* hideButton = window.findChild<QToolButton*>(QStringLiteral("hide_project"));
+    auto* maximizeButton = window.findChild<QToolButton*>(QStringLiteral("maximize_project"));
+    auto* projectStripe = window.findChild<QToolButton*>(QStringLiteral("projectStripeButton"));
+    auto* centerSplitter = window.findChild<QSplitter*>(QStringLiteral("centerSplitter"));
+    QVERIFY(leftArea != nullptr);
+    QVERIFY(hideButton != nullptr);
+    QVERIFY(maximizeButton != nullptr);
+    QVERIFY(projectStripe != nullptr);
+    QVERIFY(centerSplitter != nullptr);
+
+    QVERIFY(!leftArea->isHidden());
+    hideButton->click();
+    QVERIFY(leftArea->isHidden());
+
+    projectStripe->click();
+    QVERIFY(!leftArea->isHidden());
+
+    maximizeButton->click();
+    QVERIFY(centerSplitter->isHidden());
+    maximizeButton->click();
+    QVERIFY(!centerSplitter->isHidden());
 }
 
 QTEST_MAIN(TestEditorArea)

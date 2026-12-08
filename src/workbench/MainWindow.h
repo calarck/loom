@@ -7,7 +7,9 @@
 #include "workbench/Theme.h"
 
 #include <QHash>
+#include <QList>
 #include <QMainWindow>
+#include <QPair>
 #include <QString>
 
 class QAction;
@@ -41,6 +43,7 @@ class PluginManager;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
+class ToolWindowHeader;
 class UpdateChecker;
 
 class MainWindow : public QMainWindow
@@ -88,6 +91,8 @@ private:
     void toggleArea(QStackedWidget* area, QWidget* panel);
     void showToolWindow(QWidget* page);
     void updateStripeState();
+    void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
+    void restoreMaximizedToolWindow();
     bool restoreSession();
     void saveSession();
     void addRecentProject(const QString& path);
@@ -139,6 +144,18 @@ private:
     QStackedWidget* m_leftBottomArea = nullptr;
     QStackedWidget* m_rightTopArea = nullptr;
     QStackedWidget* m_rightBottomArea = nullptr;
+    QSplitter* m_mainSplitter = nullptr;
+    QSplitter* m_centerSplitter = nullptr;
+    QWidget* m_leftDock = nullptr;
+    QWidget* m_rightDock = nullptr;
+    QStackedWidget* m_maximizedArea = nullptr;
+    QWidget* m_maximizedPanel = nullptr;
+    ToolWindowHeader* m_maximizedHeader = nullptr;
+    QList<int> m_savedMainSizes;
+    QList<int> m_savedCenterSizes;
+    QVector<QPair<QStackedWidget*, bool>> m_savedAreaVisibility;
+    bool m_savedCenterHidden = false;
+    bool m_savedBottomHidden = false;
     QSplitter* m_bottomSplitter = nullptr;
     QTabWidget* m_bottomLeftTabs = nullptr;
     QWidget* m_projectPanel = nullptr;

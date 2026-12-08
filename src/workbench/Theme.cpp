@@ -776,6 +776,20 @@ QScrollBar::handle:horizontal {
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
 }
+QWidget#ToolWindowHeader {
+    background: transparent;
+}
+QLabel#ToolWindowTitle {
+    color: {text};
+    font-weight: 600;
+}
+QWidget#ToolWindowHeader QToolButton {
+    padding: 2px;
+    border-radius: 4px;
+}
+QWidget#ToolWindowHeader QToolButton:hover {
+    background: {hover};
+}
 QFrame#RestrictedBanner {
     background: {elevated};
     border: 1px solid {accent};
@@ -813,6 +827,7 @@ QToolTip {
     substitute("{borderPopup}", t.borderPopup);
     substitute("{borderStrong}", t.borderStrong);
     substitute("{controlOff}", t.controlOff);
+    substitute("{hover}", t.hover);
     substitute("{tabHover}", t.tabHover);
     substitute("{tabSelected}", t.tabSelected);
     substitute("{textOnAccent}", t.textOnAccent);
