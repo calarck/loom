@@ -5,14 +5,17 @@
 #include "editor/EditorArea.h"
 #include "editor/EditorAreaContainer.h"
 #include "keymap/ActionRegistry.h"
+#include "workbench/MainWindow.h"
 
 #include <QAction>
 #include <QDropEvent>
 #include <QFile>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QStackedWidget>
 #include <QStringConverter>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QUrl>
 #include <QtTest/QtTest>
 
@@ -35,6 +38,7 @@ private slots:
     void closeLastTab();
     void dropFileOpensTab();
     void largeFilePolicy();
+    void toolWindowStripes();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -298,6 +302,36 @@ void TestEditorArea::largeFilePolicy()
     QString error;
     QVERIFY(area.openFile(dir.filePath(QStringLiteral("huge.json")), &error) == nullptr);
     QVERIFY(!error.isEmpty());
+}
+
+void TestEditorArea::toolWindowStripes()
+{
+    MainWindow window(false);
+
+    auto* leftStack = window.findChild<QStackedWidget*>(QStringLiteral("leftToolStack"));
+    auto* projectButton = window.findChild<QToolButton*>(QStringLiteral("projectStripeButton"));
+    auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+    QVERIFY(leftStack != nullptr);
+    QVERIFY(projectButton != nullptr);
+    QVERIFY(structureButton != nullptr);
+
+    QVERIFY(!leftStack->isHidden());
+    projectButton->click();
+    QVERIFY(leftStack->isHidden());
+    projectButton->click();
+    QVERIFY(!leftStack->isHidden());
+
+    structureButton->click();
+    QCOMPARE(leftStack->currentWidget()->objectName(), QStringLiteral("structurePanel"));
+
+    auto* rightStack = window.findChild<QStackedWidget*>(QStringLiteral("rightToolStack"));
+    auto* mcpButton = window.findChild<QToolButton*>(QStringLiteral("mcpStripeButton"));
+    QVERIFY(rightStack != nullptr);
+    QVERIFY(mcpButton != nullptr);
+    mcpButton->click();
+    QCOMPARE(rightStack->currentWidget()->objectName(), QStringLiteral("mcpPanel"));
+
+    QTest::qWait(100);
 }
 
 QTEST_MAIN(TestEditorArea)

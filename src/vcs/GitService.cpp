@@ -130,6 +130,14 @@ GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProces
     });
 }
 
+GitService::~GitService()
+{
+    if (m_process->state() != QProcess::NotRunning) {
+        m_process->kill();
+        m_process->waitForFinished(500);
+    }
+}
+
 void GitService::setRepositoryRoot(const QString& root) { m_root = root; }
 
 QString GitService::repositoryRoot() const { return m_root; }

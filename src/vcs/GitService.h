@@ -55,6 +55,7 @@ class GitService : public QObject
 
 public:
     explicit GitService(QObject* parent = nullptr);
+    ~GitService() override;
 
     void setRepositoryRoot(const QString& root);
     QString repositoryRoot() const;

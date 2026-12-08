@@ -29,7 +29,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
-#include <QButtonGroup>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -54,6 +54,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
@@ -83,35 +84,6 @@ QLabel* makeHeader(const QString& text)
     auto* label = new QLabel(text);
     label->setObjectName(QStringLiteral("PanelHeader"));
     return label;
-}
-
-QWidget* makeStripe(const QStringList& labels, int activeIndex)
-{
-    auto* stripe = new QFrame;
-    stripe->setObjectName(QStringLiteral("Stripe"));
-    stripe->setFixedWidth(58);
-
-    auto* layout = new QVBoxLayout(stripe);
-    layout->setContentsMargins(4, 4, 4, 4);
-    layout->setSpacing(2);
-
-    auto* group = new QButtonGroup(stripe);
-    group->setExclusive(true);
-
-    for (int i = 0; i < labels.size(); ++i) {
-        auto* button = new QToolButton(stripe);
-        button->setText(labels.at(i));
-        button->setToolTip(labels.at(i));
-        button->setCheckable(true);
-        button->setChecked(i == activeIndex);
-        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        button->setFixedHeight(44);
-        group->addButton(button, i);
-        layout->addWidget(button);
-    }
-
-    layout->addStretch(1);
-    return stripe;
 }
 
 } // namespace
@@ -632,12 +604,33 @@ void MainWindow::createCentralArea()
     mainSplitter->setChildrenCollapsible(false);
     mainSplitter->setHandleWidth(6);
 
-    // Left: tool window stripe + project tree.
+    // Left dock: stripe + project/structure islands.
     auto* left = new QWidget(mainSplitter);
     auto* leftLayout = new QHBoxLayout(left);
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(6);
-    leftLayout->addWidget(makeStripe({tr("Project"), tr("Git"), tr("Structure")}, 0));
+
+    auto* leftStripe = new QFrame(left);
+    leftStripe->setObjectName(QStringLiteral("Stripe"));
+    leftStripe->setFixedWidth(58);
+    auto* leftStripeLayout = new QVBoxLayout(leftStripe);
+    leftStripeLayout->setContentsMargins(4, 4, 4, 4);
+    leftStripeLayout->setSpacing(2);
+
+    m_projectStripeButton = createStripeButton(tr("Project"), leftStripe);
+    m_projectStripeButton->setObjectName(QStringLiteral("projectStripeButton"));
+    m_structureStripeButton = createStripeButton(tr("Structure"), leftStripe);
+    m_structureStripeButton->setObjectName(QStringLiteral("structureStripeButton"));
+    m_gitStripeButton = createStripeButton(tr("Git"), leftStripe);
+    m_gitStripeButton->setObjectName(QStringLiteral("gitStripeButton"));
+    leftStripeLayout->addWidget(m_projectStripeButton);
+    leftStripeLayout->addWidget(m_structureStripeButton);
+    leftStripeLayout->addWidget(m_gitStripeButton);
+    leftStripeLayout->addStretch(1);
+    leftLayout->addWidget(leftStripe);
+
+    m_leftStack = new QStackedWidget(left);
+    m_leftStack->setObjectName(QStringLiteral("leftToolStack"));
 
     auto* projectIsland = makeIsland();
     auto* projectLayout = new QVBoxLayout(projectIsland);
@@ -664,7 +657,33 @@ void MainWindow::createCentralArea()
         m_projectTree->hideColumn(column);
     }
     projectLayout->addWidget(m_projectTree, 1);
-    leftLayout->addWidget(projectIsland, 1);
+    m_leftStack->addWidget(projectIsland);
+    m_projectPanel = projectIsland;
+    m_projectPanel->setObjectName(QStringLiteral("projectPanel"));
+
+    auto* structureIsland = makeIsland();
+    auto* structureLayout = new QVBoxLayout(structureIsland);
+    structureLayout->setContentsMargins(0, 0, 0, 0);
+    structureLayout->setSpacing(0);
+    structureLayout->addWidget(makeHeader(tr("Structure")));
+
+    m_structureTree = new QTreeWidget(structureIsland);
+    m_structureTree->setColumnCount(2);
+    m_structureTree->setHeaderLabels({tr("Symbol"), tr("Kind")});
+    m_structureTree->setUniformRowHeights(true);
+    connect(m_structureTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
+        if (!item) {
+            return;
+        }
+        openLocation(item->data(0, Qt::UserRole).toString(), item->data(0, Qt::UserRole + 1).toInt(),
+                     item->data(0, Qt::UserRole + 2).toInt());
+    });
+    structureLayout->addWidget(m_structureTree, 1);
+    m_leftStack->addWidget(structureIsland);
+    m_structurePanel = structureIsland;
+    m_structurePanel->setObjectName(QStringLiteral("structurePanel"));
+
+    leftLayout->addWidget(m_leftStack, 1);
     mainSplitter->addWidget(left);
 
     // Center: editor tabs over a bottom tool window.
@@ -717,19 +736,6 @@ void MainWindow::createCentralArea()
     });
     m_toolWindowTabs->addTab(m_referencesList, tr("References"));
 
-    m_structureTree = new QTreeWidget(m_toolWindowTabs);
-    m_structureTree->setColumnCount(2);
-    m_structureTree->setHeaderLabels({tr("Symbol"), tr("Kind")});
-    m_structureTree->setUniformRowHeights(true);
-    connect(m_structureTree, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item, int) {
-        if (!item) {
-            return;
-        }
-        openLocation(item->data(0, Qt::UserRole).toString(), item->data(0, Qt::UserRole + 1).toInt(),
-                     item->data(0, Qt::UserRole + 2).toInt());
-    });
-    m_toolWindowTabs->addTab(m_structureTree, tr("Structure"));
-
     m_searchPanel = new SearchPanel(m_toolWindowTabs);
     connect(m_searchPanel, &SearchPanel::openRequested, this, &MainWindow::openLocation);
     connect(m_searchPanel, &SearchPanel::applyEditsRequested, this, [this](const WorkspaceEdit& edit) {
@@ -759,11 +765,14 @@ void MainWindow::createCentralArea()
     centerSplitter->setStretchFactor(1, 1);
     mainSplitter->addWidget(centerSplitter);
 
-    // Right: AI assistant panel.
+    // Right dock: AI assistant and MCP information.
     auto* right = new QWidget(mainSplitter);
     auto* rightLayout = new QHBoxLayout(right);
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(6);
+
+    m_rightStack = new QStackedWidget(right);
+    m_rightStack->setObjectName(QStringLiteral("rightToolStack"));
 
     auto* assistantIsland = makeIsland();
     auto* assistantLayout = new QVBoxLayout(assistantIsland);
@@ -773,9 +782,57 @@ void MainWindow::createCentralArea()
 
     m_acpPanel = new AcpPanel(assistantIsland);
     assistantLayout->addWidget(m_acpPanel, 1);
+    m_rightStack->addWidget(assistantIsland);
+    m_assistantPanel = assistantIsland;
+    m_assistantPanel->setObjectName(QStringLiteral("assistantPanel"));
 
-    rightLayout->addWidget(assistantIsland, 1);
-    rightLayout->addWidget(makeStripe({tr("AI"), tr("MCP")}, 0));
+    auto* mcpIsland = makeIsland();
+    auto* mcpLayout = new QVBoxLayout(mcpIsland);
+    mcpLayout->setContentsMargins(8, 8, 8, 8);
+    mcpLayout->setSpacing(6);
+    mcpLayout->addWidget(makeHeader(tr("MCP")));
+
+    m_mcpEndpointLabel = new QLabel(tr("MCP server is not running."), mcpIsland);
+    m_mcpEndpointLabel->setWordWrap(true);
+    mcpLayout->addWidget(m_mcpEndpointLabel);
+
+    auto* mcpHint = new QLabel(tr("Connect agents through the stdio bridge:\nloom --mcp-stdio"), mcpIsland);
+    mcpHint->setWordWrap(true);
+    mcpLayout->addWidget(mcpHint);
+
+    auto* copyConfigButton = new QToolButton(mcpIsland);
+    copyConfigButton->setText(tr("Copy stdio config"));
+    connect(copyConfigButton, &QToolButton::clicked, this, [this] {
+        const QString config =
+            QStringLiteral("{\n  \"mcpServers\": {\n    \"loom\": {\n      \"type\": \"stdio\",\n      "
+                           "\"command\": \"%1\",\n      \"args\": [\"--mcp-stdio\"]\n    }\n  }\n}")
+                .arg(QCoreApplication::applicationFilePath());
+        QGuiApplication::clipboard()->setText(config);
+        statusBar()->showMessage(tr("Copied MCP stdio configuration"), 3000);
+    });
+    mcpLayout->addWidget(copyConfigButton);
+    mcpLayout->addStretch(1);
+    m_rightStack->addWidget(mcpIsland);
+    m_mcpPanel = mcpIsland;
+    m_mcpPanel->setObjectName(QStringLiteral("mcpPanel"));
+
+    rightLayout->addWidget(m_rightStack, 1);
+
+    auto* rightStripe = new QFrame(right);
+    rightStripe->setObjectName(QStringLiteral("Stripe"));
+    rightStripe->setFixedWidth(58);
+    auto* rightStripeLayout = new QVBoxLayout(rightStripe);
+    rightStripeLayout->setContentsMargins(4, 4, 4, 4);
+    rightStripeLayout->setSpacing(2);
+
+    m_aiStripeButton = createStripeButton(tr("AI"), rightStripe);
+    m_aiStripeButton->setObjectName(QStringLiteral("aiStripeButton"));
+    m_mcpStripeButton = createStripeButton(tr("MCP"), rightStripe);
+    m_mcpStripeButton->setObjectName(QStringLiteral("mcpStripeButton"));
+    rightStripeLayout->addWidget(m_aiStripeButton);
+    rightStripeLayout->addWidget(m_mcpStripeButton);
+    rightStripeLayout->addStretch(1);
+    rightLayout->addWidget(rightStripe);
     mainSplitter->addWidget(right);
 
     mainSplitter->setSizes({280, 900, 360});
@@ -802,6 +859,17 @@ void MainWindow::createCentralArea()
 
     root->addWidget(toolbarIsland);
     root->addWidget(mainSplitter, 1);
+
+    connect(m_projectStripeButton, &QToolButton::clicked, this, [this] { toggleLeftPanel(m_projectPanel); });
+    connect(m_structureStripeButton, &QToolButton::clicked, this, [this] { toggleLeftPanel(m_structurePanel); });
+    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] {
+        m_toolWindowTabs->setCurrentWidget(m_gitPanel);
+        updateStripeState();
+    });
+    connect(m_aiStripeButton, &QToolButton::clicked, this, [this] { toggleRightPanel(m_assistantPanel); });
+    connect(m_mcpStripeButton, &QToolButton::clicked, this, [this] { toggleRightPanel(m_mcpPanel); });
+    connect(m_toolWindowTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
+    updateStripeState();
 
     setCentralWidget(central);
 }
@@ -1134,6 +1202,10 @@ void MainWindow::setupMcpServer()
 
     if (!m_mcpHttpServer->publishDiscovery(&error)) {
         qWarning() << "MCP discovery failed:" << error;
+    }
+
+    if (m_mcpEndpointLabel) {
+        m_mcpEndpointLabel->setText(tr("MCP endpoint: http://127.0.0.1:%1/mcp").arg(m_mcpHttpServer->port()));
     }
 
     connect(&NotificationService::instance(), &NotificationService::changed, this, [this] {
@@ -1471,7 +1543,11 @@ void MainWindow::onDocumentSymbolsReady(const QString& path, const QVector<Docum
         };
     add(nullptr, symbols);
     m_structureTree->expandAll();
-    m_toolWindowTabs->setCurrentWidget(m_structureTree);
+    if (m_leftStack && m_structurePanel) {
+        m_leftStack->setCurrentWidget(m_structurePanel);
+        m_leftStack->show();
+        updateStripeState();
+    }
 }
 
 void MainWindow::onWorkspaceSymbolsReady(const QVector<WorkspaceSymbol>& symbols)
@@ -1880,6 +1956,71 @@ void MainWindow::rebuildRecentProjectsMenu()
     for (const QString& path : recent) {
         QAction* action = m_recentProjectsMenu->addAction(QDir::toNativeSeparators(path));
         connect(action, &QAction::triggered, this, [this, path] { openFolderPath(path); });
+    }
+}
+
+QToolButton* MainWindow::createStripeButton(const QString& text, QWidget* parent)
+{
+    auto* button = new QToolButton(parent);
+    button->setText(text);
+    button->setToolTip(text);
+    button->setCheckable(true);
+    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    button->setFixedHeight(44);
+    return button;
+}
+
+void MainWindow::toggleLeftPanel(QWidget* panel)
+{
+    if (!m_leftStack) {
+        return;
+    }
+
+    if (!m_leftStack->isHidden() && m_leftStack->currentWidget() == panel) {
+        m_leftStack->hide();
+    } else {
+        m_leftStack->setCurrentWidget(panel);
+        m_leftStack->show();
+    }
+    updateStripeState();
+}
+
+void MainWindow::toggleRightPanel(QWidget* panel)
+{
+    if (!m_rightStack) {
+        return;
+    }
+
+    if (!m_rightStack->isHidden() && m_rightStack->currentWidget() == panel) {
+        m_rightStack->hide();
+    } else {
+        m_rightStack->setCurrentWidget(panel);
+        m_rightStack->show();
+    }
+    updateStripeState();
+}
+
+void MainWindow::updateStripeState()
+{
+    if (!m_leftStack || !m_rightStack) {
+        return;
+    }
+
+    if (m_projectStripeButton) {
+        m_projectStripeButton->setChecked(!m_leftStack->isHidden() && m_leftStack->currentWidget() == m_projectPanel);
+    }
+    if (m_structureStripeButton) {
+        m_structureStripeButton->setChecked(!m_leftStack->isHidden() &&
+                                            m_leftStack->currentWidget() == m_structurePanel);
+    }
+    if (m_gitStripeButton) {
+        m_gitStripeButton->setChecked(m_toolWindowTabs && m_toolWindowTabs->currentWidget() == m_gitPanel);
+    }
+    if (m_aiStripeButton) {
+        m_aiStripeButton->setChecked(!m_rightStack->isHidden() && m_rightStack->currentWidget() == m_assistantPanel);
+    }
+    if (m_mcpStripeButton) {
+        m_mcpStripeButton->setChecked(!m_rightStack->isHidden() && m_rightStack->currentWidget() == m_mcpPanel);
     }
 }
 
