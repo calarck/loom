@@ -54,6 +54,9 @@ public:
     void stageAll();
     void commit(const QString& message);
 
+    using CommandCallback = std::function<void(int exitCode, const QByteArray& output, const QByteArray& error)>;
+    void runCommand(const QStringList& arguments, CommandCallback callback);
+
 signals:
     void statusReady(const GitStatus& status);
     void diffReady(const QString& path, const QString& diff);

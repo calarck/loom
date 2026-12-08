@@ -101,6 +101,8 @@ add_library(loom_lib STATIC
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp
     src/vcs/GitService.h
+    src/vcs/DiffReviewDialog.cpp
+    src/vcs/DiffReviewDialog.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
     src/workbench/Theme.cpp
@@ -173,6 +175,12 @@ target_compile_definitions(loom_dap_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
 )
 add_test(NAME loom_dap_tests COMMAND loom_dap_tests)
+
+add_executable(loom_git_tests
+    tests/ui/test_git_service.cpp
+)
+target_link_libraries(loom_git_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_git_tests COMMAND loom_git_tests)
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

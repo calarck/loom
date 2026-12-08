@@ -4,9 +4,15 @@
 #include "acp/AcpPanel.h"
 
 #include "acp/AcpClient.h"
+#include "vcs/DiffReviewDialog.h"
+#include "vcs/GitService.h"
 
 #include <QAbstractButton>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,7 +25,7 @@
 
 namespace loom {
 
-AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent)
+AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this))
 {
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -32,15 +38,32 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent)
     m_agents = new QComboBox(this);
     topRow->addWidget(m_agents, 1);
 
-    auto* newTaskButton = new QToolButton(this);
-    newTaskButton->setText(tr("New Task"));
-    topRow->addWidget(newTaskButton);
+    m_newTaskButton = new QToolButton(this);
+    m_newTaskButton->setText(tr("New Task"));
+    topRow->addWidget(m_newTaskButton);
 
     m_stopButton = new QToolButton(this);
     m_stopButton->setText(tr("Stop"));
     topRow->addWidget(m_stopButton);
 
     root->addLayout(topRow);
+
+    auto* secondRow = new QHBoxLayout;
+    secondRow->setContentsMargins(0, 0, 0, 0);
+    secondRow->setSpacing(4);
+
+    m_useWorktree = new QCheckBox(tr("Worktree"), this);
+    m_useWorktree->setChecked(true);
+    m_useWorktree->setToolTip(tr("Run the agent in an isolated git worktree"));
+    secondRow->addWidget(m_useWorktree);
+
+    m_reviewButton = new QToolButton(this);
+    m_reviewButton->setText(tr("Review Changes"));
+    m_reviewButton->setEnabled(false);
+    secondRow->addWidget(m_reviewButton);
+    secondRow->addStretch(1);
+
+    root->addLayout(secondRow);
 
     m_status = new QLabel(tr("ACP: idle"), this);
     m_status->setObjectName(QStringLiteral("PanelHint"));
@@ -69,7 +92,8 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent)
 
     populateAgents();
 
-    connect(newTaskButton, &QToolButton::clicked, this, &AcpPanel::startTask);
+    connect(m_newTaskButton, &QToolButton::clicked, this, &AcpPanel::startTask);
+    connect(m_reviewButton, &QToolButton::clicked, this, &AcpPanel::reviewChanges);
     connect(m_stopButton, &QToolButton::clicked, this, &AcpPanel::stop);
     connect(m_sendButton, &QToolButton::clicked, this, &AcpPanel::sendMessage);
     connect(m_input, &QLineEdit::returnPressed, this, &AcpPanel::sendMessage);
@@ -127,6 +151,45 @@ void AcpPanel::startTask()
         m_client = nullptr;
     }
 
+    m_reviewButton->setEnabled(false);
+    m_worktreePath.clear();
+
+    const bool useWorktree =
+        m_useWorktree && m_useWorktree->isChecked() && QFileInfo::exists(m_projectRoot + QStringLiteral("/.git"));
+    if (!useWorktree) {
+        launchAgent(m_projectRoot, false);
+        return;
+    }
+
+    const QString slug = QStringLiteral("task-") + QDateTime::currentDateTime().toString(QStringLiteral("MMdd-HHmmss"));
+    const QString parent = m_projectRoot + QStringLiteral(".worktrees");
+    QDir().mkpath(parent);
+    const QString path = parent + QLatin1Char('/') + slug;
+    const QString branch = QStringLiteral("agent/") + slug;
+
+    m_newTaskButton->setEnabled(false);
+    m_status->setText(tr("ACP: creating worktree..."));
+    m_git->setRepositoryRoot(m_projectRoot);
+    m_git->runCommand({QStringLiteral("worktree"), QStringLiteral("add"), QStringLiteral("-b"), branch, path},
+                      [this, path, branch](int code, const QByteArray& output, const QByteArray& error) {
+                          m_newTaskButton->setEnabled(true);
+                          if (code != 0) {
+                              appendLine(
+                                  tr("Worktree failed: %1").arg(QString::fromUtf8(error.isEmpty() ? output : error)));
+                              launchAgent(m_projectRoot, false);
+                              return;
+                          }
+                          m_worktreePath = path;
+                          appendLine(tr("Worktree: %1 (%2)").arg(path, branch));
+                          launchAgent(path, true);
+                      });
+}
+
+void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
+{
+    m_activeTaskDirectory = workingDirectory;
+    m_allowRevert = allowRevert;
+
     const int index = m_agents->currentIndex();
     if (index < 0 || index >= m_entries.size()) {
         return;
@@ -158,6 +221,7 @@ void AcpPanel::startTask()
         appendLine(tr("\n[turn finished: %1]").arg(reason));
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
+        m_reviewButton->setEnabled(true);
     });
     connect(m_client, &AcpClient::stateChanged, this,
             [this](const QString& state) { m_status->setText(tr("ACP: %1").arg(state)); });
@@ -173,12 +237,22 @@ void AcpPanel::startTask()
     config.name = entry.name;
     config.program = entry.program;
     config.arguments = entry.arguments;
-    config.workingDirectory = m_projectRoot;
+    config.workingDirectory = workingDirectory;
 
     QString error;
     if (!m_client->start(config, &error)) {
         appendLine(tr("Failed to start: %1").arg(error));
     }
+}
+
+void AcpPanel::reviewChanges()
+{
+    if (m_activeTaskDirectory.isEmpty()) {
+        return;
+    }
+
+    DiffReviewDialog dialog(m_activeTaskDirectory, m_allowRevert, this);
+    dialog.exec();
 }
 
 void AcpPanel::sendMessage()

@@ -11,6 +11,7 @@
 #include <QWidget>
 
 class QComboBox;
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -19,6 +20,7 @@ class QToolButton;
 namespace loom {
 
 class AcpClient;
+class GitService;
 
 class AcpPanel : public QWidget
 {
@@ -41,20 +43,29 @@ private:
 
     void populateAgents();
     void startTask();
+    void launchAgent(const QString& workingDirectory, bool allowRevert);
+    void reviewChanges();
     void sendMessage();
     void appendLine(const QString& text);
     void appendChunk(const QString& text);
     void handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
 
     AcpClient* m_client = nullptr;
+    GitService* m_git = nullptr;
     QComboBox* m_agents = nullptr;
+    QCheckBox* m_useWorktree = nullptr;
     QPlainTextEdit* m_transcript = nullptr;
     QLineEdit* m_input = nullptr;
     QLabel* m_status = nullptr;
+    QToolButton* m_newTaskButton = nullptr;
+    QToolButton* m_reviewButton = nullptr;
     QToolButton* m_sendButton = nullptr;
     QToolButton* m_stopButton = nullptr;
     QVector<AgentEntry> m_entries;
     QString m_projectRoot;
+    QString m_worktreePath;
+    QString m_activeTaskDirectory;
+    bool m_allowRevert = false;
 };
 
 } // namespace loom

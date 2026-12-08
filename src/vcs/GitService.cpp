@@ -210,6 +210,11 @@ void GitService::commit(const QString& message)
     });
 }
 
+void GitService::runCommand(const QStringList& arguments, CommandCallback callback)
+{
+    enqueue(arguments, std::move(callback));
+}
+
 void GitService::enqueue(const QStringList& arguments, Callback callback)
 {
     m_jobs.enqueue(Job{arguments, std::move(callback)});
