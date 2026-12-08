@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QColor>
+#include <QHash>
 #include <QString>
 
 class QApplication;
@@ -57,11 +58,14 @@ public:
     static ThemeTokens tokens(Variant variant);
     static SyntaxColors syntaxColors(Variant variant);
     static Variant currentVariant();
+    static void setTokenOverrides(const QHash<QString, QColor>& overrides);
+    static QHash<QString, QColor> tokenOverrides();
     static void apply(QApplication& app, Variant variant);
     static QString styleSheet(Variant variant);
 
 private:
     static Variant s_variant;
+    static QHash<QString, QColor> s_tokenOverrides;
 };
 
 } // namespace loom

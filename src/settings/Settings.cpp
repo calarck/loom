@@ -76,6 +76,13 @@ void SettingsService::load()
                 }
             }
         }
+        if (const toml::array* enabled = table["plugins"]["enabled"].as_array()) {
+            for (const auto& item : *enabled) {
+                if (auto text = item.value<std::string>()) {
+                    m_settings.enabledPlugins.append(QString::fromStdString(*text));
+                }
+            }
+        }
     } catch (const toml::parse_error& error) {
         qWarning() << "Failed to parse settings:" << QString::fromStdString(std::string(error.description()));
     }
@@ -94,6 +101,11 @@ void SettingsService::save()
     toml::array recent;
     for (const QString& project : m_settings.recentProjects) {
         recent.push_back(project.toStdString());
+    }
+
+    toml::array enabledPlugins;
+    for (const QString& plugin : m_settings.enabledPlugins) {
+        enabledPlugins.push_back(plugin.toStdString());
     }
 
     const toml::table table{
@@ -118,6 +130,10 @@ void SettingsService::save()
              {QStringLiteral("overrides").toStdString(), std::move(overrides)},
          }},
         {QStringLiteral("recent_projects").toStdString(), std::move(recent)},
+        {QStringLiteral("plugins").toStdString(),
+         toml::table{
+             {QStringLiteral("enabled").toStdString(), std::move(enabledPlugins)},
+         }},
     };
 
     std::ofstream stream(path.toStdString());

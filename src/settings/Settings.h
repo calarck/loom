@@ -21,6 +21,7 @@ struct Settings
     int tabSize = 4;
     int terminalFontSize = 11;
     QStringList recentProjects;
+    QStringList enabledPlugins;
 };
 
 class SettingsService : public QObject

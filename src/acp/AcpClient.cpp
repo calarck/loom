@@ -31,6 +31,10 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
 {
     m_config = config;
     m_sessionId.clear();
+    m_availableModels = {};
+    m_availableModes = {};
+    m_currentModelId.clear();
+    m_currentModeId.clear();
     m_ready = false;
     emit stateChanged(QStringLiteral("starting"));
     return m_transport->start(config.program, config.arguments, config.workingDirectory, errorMessage);
@@ -48,6 +52,50 @@ void AcpClient::stop()
 bool AcpClient::isReady() const { return m_ready; }
 
 QString AcpClient::sessionId() const { return m_sessionId; }
+
+QJsonArray AcpClient::availableModels() const { return m_availableModels; }
+
+QJsonArray AcpClient::availableModes() const { return m_availableModes; }
+
+QString AcpClient::currentModelId() const { return m_currentModelId; }
+
+QString AcpClient::currentModeId() const { return m_currentModeId; }
+
+void AcpClient::setModel(const QString& modelId)
+{
+    if (!m_ready || modelId.isEmpty() || modelId == m_currentModelId) {
+        return;
+    }
+
+    sendRequest(QStringLiteral("session/set_model"),
+                QJsonObject{{QStringLiteral("sessionId"), m_sessionId}, {QStringLiteral("modelId"), modelId}},
+                [this, modelId](const QJsonValue&, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    m_currentModelId = modelId;
+                    emit modelsChanged();
+                });
+}
+
+void AcpClient::setMode(const QString& modeId)
+{
+    if (!m_ready || modeId.isEmpty() || modeId == m_currentModeId) {
+        return;
+    }
+
+    sendRequest(QStringLiteral("session/set_mode"),
+                QJsonObject{{QStringLiteral("sessionId"), m_sessionId}, {QStringLiteral("modeId"), modeId}},
+                [this, modeId](const QJsonValue&, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    m_currentModeId = modeId;
+                    emit modesChanged();
+                });
+}
 
 void AcpClient::sendPrompt(const QString& text)
 {
@@ -125,8 +173,23 @@ void AcpClient::onStarted()
                         }
 
                         m_sessionId = sessionResult.toObject().value(QStringLiteral("sessionId")).toString();
+
+                        const QJsonObject sessionObject = sessionResult.toObject();
+                        const QJsonObject models = sessionObject.value(QStringLiteral("models")).toObject();
+                        if (!models.isEmpty()) {
+                            m_availableModels = models.value(QStringLiteral("availableModels")).toArray();
+                            m_currentModelId = models.value(QStringLiteral("currentModelId")).toString();
+                        }
+                        const QJsonObject modes = sessionObject.value(QStringLiteral("modes")).toObject();
+                        if (!modes.isEmpty()) {
+                            m_availableModes = modes.value(QStringLiteral("availableModes")).toArray();
+                            m_currentModeId = modes.value(QStringLiteral("currentModeId")).toString();
+                        }
+
                         m_ready = true;
                         emit ready(m_sessionId);
+                        emit modelsChanged();
+                        emit modesChanged();
                         emit stateChanged(QStringLiteral("ready"));
                     });
     });

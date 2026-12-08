@@ -15,19 +15,25 @@
 - [x] Tree-sitter 语法高亮（C++ / Python / JavaScript）
 - [x] 文件监听与外部修改冲突处理
 - [x] 嵌入式查找/替换栏
-- [x] 项目树、底部工具窗口、AI 面板占位
+- [x] 项目树、底部工具窗口、AI 助手面板（ACP）
 - [x] 状态栏（行列、编码、语言、LSP、ACP）
 - [x] Catch2 单元测试 + Qt Test UI 测试
 - [x] LSP 客户端（Node.js / Python：诊断、补全、转到定义）
 - [x] LSP 代码操作、格式化、查找引用、重命名
 - [x] ACP Agent 任务（客户端、权限请求、对话面板）
+- [x] ACP 任务持久化、消息队列、模型/模式选择
+- [x] ACP diff 审查与 worktree 隔离
 - [x] 内置终端（VT 仿真、PTY、滚动缓冲、选择复制）
 - [x] Git 面板（状态、diff、提交、分支、日志）
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
-- [x] ACP diff 审查与 worktree 隔离
 - [x] Node.js 调试适配器（需 Node.js 22+）
-- [ ] 插件系统、远程开发
+- [x] MCP Server（stdio，文件/搜索/Git 工具）
+- [x] 全项目搜索 + Search Everywhere
+- [x] 设置、键位预设、中文翻译
+- [x] CPack 打包与三平台 CI 配置
+- [x] 插件骨架（声明式主题包）
+- [ ] 远程开发
 
 规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。
 
@@ -60,7 +66,36 @@ ctest --preset dev --output-on-failure
 ```bash
 QT_QPA_PLATFORM=offscreen ./build/dev/loom --smoke-test
 QT_QPA_PLATFORM=offscreen ./build/dev/loom --syntax-smoke
+QT_QPA_PLATFORM=offscreen ./build/dev/loom --translation-smoke
 ```
+
+## 打包
+
+```bash
+cmake --preset dev
+cmake --build --preset dev
+cpack --config build/dev/CPackConfig.cmake -G TGZ
+```
+
+产物在 `build/dev/packages/loom-<version>-<platform>-<arch>.tar.gz`。
+
+需要原生安装包时：
+
+```bash
+cmake --preset dev -DLOOM_NATIVE_PACKAGING=ON
+cpack --config build/dev/CPackConfig.cmake
+```
+
+生成 NSIS（Windows）、DragNDrop（macOS）或 DEB（Linux）。
+
+## CI
+
+`.github/workflows/ci.yml` 在 Ubuntu、macOS、Windows 三个平台运行：
+
+1. 用 `environment.yml` 创建 conda 环境；
+2. 配置、构建；
+3. 运行全部测试（`QT_QPA_PLATFORM=offscreen`）；
+4. 打包 TGZ 并上传构建产物。
 
 无显示器环境可用：
 

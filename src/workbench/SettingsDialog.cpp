@@ -4,6 +4,7 @@
 #include "workbench/SettingsDialog.h"
 
 #include "keymap/ActionRegistry.h"
+#include "plugin/PluginManager.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -22,9 +23,9 @@
 
 namespace loom {
 
-SettingsDialog::SettingsDialog(ActionRegistry* registry, QWidget* parent)
-    : QDialog(parent), m_registry(registry), m_originalSettings(SettingsService::instance().settings()),
-      m_overrides(m_originalSettings.keyOverrides)
+SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginManager, QWidget* parent)
+    : QDialog(parent), m_registry(registry), m_pluginManager(pluginManager),
+      m_originalSettings(SettingsService::instance().settings()), m_overrides(m_originalSettings.keyOverrides)
 {
     setWindowTitle(tr("Settings"));
     resize(900, 600);
@@ -37,12 +38,14 @@ SettingsDialog::SettingsDialog(ActionRegistry* registry, QWidget* parent)
     m_categories->addItem(tr("Appearance"));
     m_categories->addItem(tr("Editor"));
     m_categories->addItem(tr("Keymap"));
+    m_categories->addItem(tr("Plugins"));
     body->addWidget(m_categories);
 
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(buildAppearancePage());
     m_pages->addWidget(buildEditorPage());
     m_pages->addWidget(buildKeymapPage());
+    m_pages->addWidget(buildPluginsPage());
     body->addWidget(m_pages, 1);
 
     root->addLayout(body, 1);
@@ -159,6 +162,31 @@ QWidget* SettingsDialog::buildKeymapPage()
     return page;
 }
 
+QWidget* SettingsDialog::buildPluginsPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+
+    auto* hint = new QLabel(
+        tr("Plugins are loaded from the user config directory and the project's .loom/plugins folder."), page);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
+    m_pluginList = new QListWidget(page);
+    if (m_pluginManager) {
+        for (const PluginInfo& plugin : m_pluginManager->plugins()) {
+            auto* item = new QListWidgetItem(
+                QStringLiteral("%1 %2\n%3").arg(plugin.name, plugin.version, plugin.description), m_pluginList);
+            item->setData(Qt::UserRole, plugin.id);
+            item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+            item->setCheckState(plugin.enabled ? Qt::Checked : Qt::Unchecked);
+        }
+    }
+    layout->addWidget(m_pluginList, 1);
+
+    return page;
+}
+
 void SettingsDialog::refreshShortcutTree()
 {
     if (!m_shortcutTree) {
@@ -242,6 +270,14 @@ void SettingsDialog::accept()
 
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();
+
+    if (m_pluginManager && m_pluginList) {
+        for (int i = 0; i < m_pluginList->count(); ++i) {
+            QListWidgetItem* item = m_pluginList->item(i);
+            m_pluginManager->setEnabled(item->data(Qt::UserRole).toString(), item->checkState() == Qt::Checked);
+        }
+    }
+
     QDialog::accept();
 }
 

@@ -10,6 +10,7 @@
 #include "editor/EditorArea.h"
 #include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
+#include "plugin/PluginManager.h"
 #include "run/RunPanel.h"
 #include "search/SearchEverywhereDialog.h"
 #include "search/SearchPanel.h"
@@ -109,6 +110,23 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
     m_projectRoot = QDir::currentPath();
     m_actionRegistry = new ActionRegistry(this);
+
+    m_themeVariant = SettingsService::instance().settings().theme == QStringLiteral("light") ? Theme::Variant::Light
+                                                                                             : Theme::Variant::Dark;
+    m_pluginManager = new PluginManager(this);
+    m_pluginManager->setProjectRoot(m_projectRoot);
+    Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
+    Theme::apply(*qApp, m_themeVariant);
+
+    connect(m_pluginManager, &PluginManager::themeOverridesChanged, this,
+            [this](const QHash<QString, QColor>& overrides) {
+                Theme::setTokenOverrides(overrides);
+                Theme::apply(*qApp, m_themeVariant);
+                if (m_editorArea) {
+                    m_editorArea->refreshSyntaxThemes();
+                }
+                update();
+            });
 
     createActions();
     createMenus();
@@ -714,6 +732,14 @@ void MainWindow::openFolder()
     if (m_searchPanel) {
         m_searchPanel->setProjectRoot(dir);
     }
+    if (m_pluginManager) {
+        m_pluginManager->setProjectRoot(dir);
+        Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
+        Theme::apply(*qApp, m_themeVariant);
+        if (m_editorArea) {
+            m_editorArea->refreshSyntaxThemes();
+        }
+    }
     updateWindowTitle();
 }
 
@@ -749,7 +775,7 @@ void MainWindow::openSettings()
 {
     const QString oldLanguage = SettingsService::instance().settings().language;
 
-    SettingsDialog dialog(m_actionRegistry, this);
+    SettingsDialog dialog(m_actionRegistry, m_pluginManager, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }

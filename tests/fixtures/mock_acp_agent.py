@@ -36,7 +36,31 @@ def main():
         if method == "initialize":
             send({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
         elif method == "session/new":
-            send({"jsonrpc": "2.0", "id": request_id, "result": {"sessionId": "mock-session"}})
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "sessionId": "mock-session",
+                        "models": {
+                            "availableModels": [
+                                {"modelId": "mock-model", "name": "Mock Model"},
+                                {"modelId": "mock-model-2", "name": "Mock Model 2"},
+                            ],
+                            "currentModelId": "mock-model",
+                        },
+                        "modes": {
+                            "availableModes": [
+                                {"modeId": "mock-mode", "name": "Mock Mode"},
+                                {"modeId": "mock-mode-2", "name": "Mock Mode 2"},
+                            ],
+                            "currentModeId": "mock-mode",
+                        },
+                    },
+                }
+            )
+        elif method in ("session/set_model", "session/set_mode"):
+            send({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/prompt":
             pending_prompt = request_id
             update("agent_message_chunk", content={"type": "text", "text": "hello from mock"})

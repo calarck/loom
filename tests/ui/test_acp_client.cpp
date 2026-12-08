@@ -44,6 +44,16 @@ void TestAcpClient::promptPermissionAndFileRead()
     QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 10000);
     QVERIFY(client.isReady());
 
+    QCOMPARE(client.availableModels().size(), 2);
+    QCOMPARE(client.availableModes().size(), 2);
+    QCOMPARE(client.currentModelId(), QStringLiteral("mock-model"));
+    QCOMPARE(client.currentModeId(), QStringLiteral("mock-mode"));
+
+    client.setModel(QStringLiteral("mock-model-2"));
+    QTRY_COMPARE_WITH_TIMEOUT(client.currentModelId(), QStringLiteral("mock-model-2"), 5000);
+    client.setMode(QStringLiteral("mock-mode-2"));
+    QTRY_COMPARE_WITH_TIMEOUT(client.currentModeId(), QStringLiteral("mock-mode-2"), 5000);
+
     QSignalSpy messageChunks(&client, &AcpClient::messageChunk);
     QSignalSpy fileReads(&client, &AcpClient::fileRead);
     QSignalSpy promptFinished(&client, &AcpClient::promptFinished);

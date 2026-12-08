@@ -28,6 +28,7 @@ class DebugPanel;
 class EditorArea;
 class GitPanel;
 class LspManager;
+class PluginManager;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -85,6 +86,7 @@ private:
 
     EditorArea* m_editorArea = nullptr;
     ActionRegistry* m_actionRegistry = nullptr;
+    PluginManager* m_pluginManager = nullptr;
     LspManager* m_lspManager = nullptr;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;

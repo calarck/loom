@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The Loom IDE contributors
 
+#include "acp/AgentTaskStore.h"
 #include "keymap/ActionRegistry.h"
+#include "plugin/PluginManager.h"
 #include "settings/Settings.h"
 
 #include <QAction>
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 
 #include <catch2/catch_test_macros.hpp>
@@ -49,4 +53,76 @@ TEST_CASE("shortcut lists serialize")
     const QList<QKeySequence> shortcuts{QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)};
     const QString text = ActionRegistry::shortcutsToString(shortcuts);
     REQUIRE(ActionRegistry::shortcutsFromString(text) == shortcuts);
+}
+
+TEST_CASE("agent tasks persist to disk")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    AgentTaskStore store(dir.filePath(QStringLiteral("tasks")));
+
+    AgentTask task;
+    task.id = QStringLiteral("task-1");
+    task.name = QStringLiteral("Test task");
+    task.agentName = QStringLiteral("Mock Agent");
+    task.workingDirectory = dir.path();
+    task.sessionId = QStringLiteral("session-1");
+    task.status = QStringLiteral("ready");
+    task.createdAt = QDateTime::currentDateTimeUtc();
+    task.updatedAt = task.createdAt;
+    task.messages.append(AgentTaskMessage{QStringLiteral("user"), QStringLiteral("hello"), task.createdAt});
+
+    REQUIRE(store.save(task));
+
+    const QVector<AgentTask> loaded = store.loadAll();
+    REQUIRE(loaded.size() == 1);
+    REQUIRE(loaded.first().id == QStringLiteral("task-1"));
+    REQUIRE(loaded.first().messages.size() == 1);
+    REQUIRE(loaded.first().messages.first().text == QStringLiteral("hello"));
+
+    REQUIRE(store.remove(QStringLiteral("task-1")));
+    REQUIRE(store.loadAll().isEmpty());
+}
+
+TEST_CASE("plugins load and contribute theme overrides")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    const QString pluginDir = dir.filePath(QStringLiteral("plugins/sample"));
+    REQUIRE(QDir().mkpath(pluginDir));
+
+    QFile manifest(pluginDir + QStringLiteral("/plugin.toml"));
+    REQUIRE(manifest.open(QIODevice::WriteOnly));
+    manifest.write("id = \"sample.theme\"\n"
+                   "name = \"Sample Theme\"\n"
+                   "version = \"1.0.0\"\n"
+                   "description = \"test theme\"\n"
+                   "type = \"theme\"\n"
+                   "\n"
+                   "[theme]\n"
+                   "frame = \"#112233\"\n"
+                   "accent = \"#445566\"\n");
+    manifest.close();
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(dir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    PluginManager manager;
+    manager.setSearchPaths({dir.filePath(QStringLiteral("plugins"))});
+    REQUIRE(manager.plugins().size() == 1);
+    REQUIRE(!manager.plugins().first().enabled);
+
+    manager.setEnabled(QStringLiteral("sample.theme"), true);
+    const QHash<QString, QColor> overrides = manager.activeThemeOverrides();
+    REQUIRE(overrides.value(QStringLiteral("frame")) == QColor(QStringLiteral("#112233")));
+    REQUIRE(overrides.value(QStringLiteral("accent")) == QColor(QStringLiteral("#445566")));
+
+    PluginManager reloaded;
+    reloaded.setSearchPaths({dir.filePath(QStringLiteral("plugins"))});
+    REQUIRE(reloaded.plugins().first().enabled);
+
+    service.setConfigPathForTests({});
 }

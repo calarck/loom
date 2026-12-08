@@ -88,6 +88,10 @@ add_library(loom_lib STATIC
     src/acp/AcpClient.h
     src/acp/AcpPanel.cpp
     src/acp/AcpPanel.h
+    src/acp/AgentTask.cpp
+    src/acp/AgentTask.h
+    src/acp/AgentTaskStore.cpp
+    src/acp/AgentTaskStore.h
     src/core/EditorTypes.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
@@ -121,6 +125,8 @@ add_library(loom_lib STATIC
     src/mcp/McpServer.h
     src/mcp/McpWorkspace.cpp
     src/mcp/McpWorkspace.h
+    src/plugin/PluginManager.cpp
+    src/plugin/PluginManager.h
     src/run/RunPanel.cpp
     src/run/RunPanel.h
     src/run/RunService.cpp
@@ -195,6 +201,41 @@ set_target_properties(loom PROPERTIES
     WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE TRUE
 )
+
+include(GNUInstallDirs)
+install(TARGETS loom
+    BUNDLE DESTINATION .
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+# ---------------------------------------------------------------------------
+# Packaging
+# ---------------------------------------------------------------------------
+
+set(CPACK_PACKAGE_NAME "Loom")
+set(CPACK_PACKAGE_VENDOR "Loom IDE contributors")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Native Qt/C++ IDE with an IDEA-style workbench")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_PACKAGE_FILE_NAME "loom-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+set(CPACK_PACKAGE_DIRECTORY "${CMAKE_BINARY_DIR}/packages")
+
+option(LOOM_NATIVE_PACKAGING "Enable platform-native installers (NSIS, DragNDrop, DEB)" OFF)
+if(LOOM_NATIVE_PACKAGING)
+    if(WIN32)
+        set(CPACK_GENERATOR "NSIS;ZIP")
+    elseif(APPLE)
+        set(CPACK_GENERATOR "DragNDrop;TGZ")
+    else()
+        set(CPACK_GENERATOR "DEB;TGZ")
+        set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Loom IDE contributors")
+        set(CPACK_DEBIAN_PACKAGE_SECTION "devel")
+    endif()
+else()
+    set(CPACK_GENERATOR "TGZ")
+endif()
+
+include(CPack)
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -272,6 +313,11 @@ add_executable(loom_search_tests
 )
 target_link_libraries(loom_search_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_search_tests COMMAND loom_search_tests)
+
+add_executable(loom_editor_bench
+    tests/bench/editor_bench.cpp
+)
+target_link_libraries(loom_editor_bench PRIVATE loom_lib)
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

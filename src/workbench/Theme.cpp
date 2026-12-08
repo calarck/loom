@@ -9,6 +9,7 @@
 namespace loom {
 
 Theme::Variant Theme::s_variant = Theme::Variant::Dark;
+QHash<QString, QColor> Theme::s_tokenOverrides;
 
 Theme::Variant Theme::currentVariant() { return s_variant; }
 
@@ -55,8 +56,10 @@ SyntaxColors Theme::syntaxColors(Variant variant)
 
 ThemeTokens Theme::tokens(Variant variant)
 {
+    ThemeTokens result;
+
     if (variant == Variant::Light) {
-        return ThemeTokens{
+        result = ThemeTokens{
             .frame = QColor(QStringLiteral("#e9eaee")),
             .island = QColor(QStringLiteral("#ffffff")),
             .elevated = QColor(QStringLiteral("#f7f8f9")),
@@ -70,23 +73,48 @@ ThemeTokens Theme::tokens(Variant variant)
             .editorCurrentLine = QColor(QStringLiteral("#f2f4f8")),
             .editorGutter = QColor(QStringLiteral("#f7f8f9")),
         };
+    } else {
+        result = ThemeTokens{
+            .frame = QColor(QStringLiteral("#26282c")),
+            .island = QColor(QStringLiteral("#191a1c")),
+            .elevated = QColor(QStringLiteral("#212326")),
+            .text = QColor(QStringLiteral("#d1d3d9")),
+            .textMuted = QColor(QStringLiteral("#8c8f95")),
+            .accent = QColor(QStringLiteral("#3871e1")),
+            .border = QColor(QStringLiteral("#40434a")),
+            .selection = QColor(QStringLiteral("#2a4371")),
+            .editorBackground = QColor(QStringLiteral("#191a1c")),
+            .editorText = QColor(QStringLiteral("#d1d3d9")),
+            .editorCurrentLine = QColor(QStringLiteral("#1f2024")),
+            .editorGutter = QColor(QStringLiteral("#1b1c1f")),
+        };
     }
 
-    return ThemeTokens{
-        .frame = QColor(QStringLiteral("#26282c")),
-        .island = QColor(QStringLiteral("#191a1c")),
-        .elevated = QColor(QStringLiteral("#212326")),
-        .text = QColor(QStringLiteral("#d1d3d9")),
-        .textMuted = QColor(QStringLiteral("#8c8f95")),
-        .accent = QColor(QStringLiteral("#3871e1")),
-        .border = QColor(QStringLiteral("#40434a")),
-        .selection = QColor(QStringLiteral("#2a4371")),
-        .editorBackground = QColor(QStringLiteral("#191a1c")),
-        .editorText = QColor(QStringLiteral("#d1d3d9")),
-        .editorCurrentLine = QColor(QStringLiteral("#1f2024")),
-        .editorGutter = QColor(QStringLiteral("#1b1c1f")),
+    const auto apply = [](QColor& color, const QString& key) {
+        if (s_tokenOverrides.contains(key)) {
+            color = s_tokenOverrides.value(key);
+        }
     };
+
+    apply(result.frame, QStringLiteral("frame"));
+    apply(result.island, QStringLiteral("island"));
+    apply(result.elevated, QStringLiteral("elevated"));
+    apply(result.text, QStringLiteral("text"));
+    apply(result.textMuted, QStringLiteral("textMuted"));
+    apply(result.accent, QStringLiteral("accent"));
+    apply(result.border, QStringLiteral("border"));
+    apply(result.selection, QStringLiteral("selection"));
+    apply(result.editorBackground, QStringLiteral("editorBackground"));
+    apply(result.editorText, QStringLiteral("editorText"));
+    apply(result.editorCurrentLine, QStringLiteral("editorCurrentLine"));
+    apply(result.editorGutter, QStringLiteral("editorGutter"));
+
+    return result;
 }
+
+void Theme::setTokenOverrides(const QHash<QString, QColor>& overrides) { s_tokenOverrides = overrides; }
+
+QHash<QString, QColor> Theme::tokenOverrides() { return s_tokenOverrides; }
 
 void Theme::apply(QApplication& app, Variant variant)
 {

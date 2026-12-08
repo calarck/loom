@@ -38,6 +38,13 @@ public:
 
     bool isReady() const;
     QString sessionId() const;
+    QJsonArray availableModels() const;
+    QJsonArray availableModes() const;
+    QString currentModelId() const;
+    QString currentModeId() const;
+
+    void setModel(const QString& modelId);
+    void setMode(const QString& modeId);
 
     void sendPrompt(const QString& text);
     void cancelTurn();
@@ -51,6 +58,8 @@ signals:
     void toolCallUpdated(const QString& title, const QString& status);
     void permissionRequested(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
     void promptFinished(const QString& stopReason);
+    void modelsChanged();
+    void modesChanged();
     void stateChanged(const QString& state);
     void logMessage(const QString& message);
     void fileRead(const QString& path);
@@ -74,6 +83,10 @@ private:
     QHash<int, ResponseHandler> m_pending;
     int m_nextId = 1;
     QString m_sessionId;
+    QJsonArray m_availableModels;
+    QJsonArray m_availableModes;
+    QString m_currentModelId;
+    QString m_currentModeId;
     bool m_ready = false;
 };
 

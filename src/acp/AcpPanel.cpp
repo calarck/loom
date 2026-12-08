@@ -4,6 +4,7 @@
 #include "acp/AcpPanel.h"
 
 #include "acp/AcpClient.h"
+#include "acp/AgentTaskStore.h"
 #include "vcs/DiffReviewDialog.h"
 #include "vcs/GitService.h"
 
@@ -20,7 +21,9 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QToolButton>
+#include <QUuid>
 #include <QVBoxLayout>
 
 namespace loom {
@@ -61,9 +64,30 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     m_reviewButton->setText(tr("Review Changes"));
     m_reviewButton->setEnabled(false);
     secondRow->addWidget(m_reviewButton);
+
+    m_deleteTaskButton = new QToolButton(this);
+    m_deleteTaskButton->setText(tr("Delete"));
+    secondRow->addWidget(m_deleteTaskButton);
     secondRow->addStretch(1);
 
     root->addLayout(secondRow);
+
+    m_tasks = new QComboBox(this);
+    root->addWidget(m_tasks);
+
+    auto* modelRow = new QHBoxLayout;
+    modelRow->setContentsMargins(0, 0, 0, 0);
+    modelRow->setSpacing(4);
+
+    m_models = new QComboBox(this);
+    m_models->setEnabled(false);
+    modelRow->addWidget(m_models, 1);
+
+    m_modes = new QComboBox(this);
+    m_modes->setEnabled(false);
+    modelRow->addWidget(m_modes, 1);
+
+    root->addLayout(modelRow);
 
     m_status = new QLabel(tr("ACP: idle"), this);
     m_status->setObjectName(QStringLiteral("PanelHint"));
@@ -94,9 +118,55 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
     connect(m_newTaskButton, &QToolButton::clicked, this, &AcpPanel::startTask);
     connect(m_reviewButton, &QToolButton::clicked, this, &AcpPanel::reviewChanges);
+    connect(m_deleteTaskButton, &QToolButton::clicked, this, &AcpPanel::deleteSelectedTask);
     connect(m_stopButton, &QToolButton::clicked, this, &AcpPanel::stop);
     connect(m_sendButton, &QToolButton::clicked, this, &AcpPanel::sendMessage);
     connect(m_input, &QLineEdit::returnPressed, this, &AcpPanel::sendMessage);
+
+    connect(m_tasks, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (index <= 0) {
+            return;
+        }
+
+        const QString id = m_tasks->itemData(index).toString();
+        for (const AgentTask& task : m_savedTasks) {
+            if (task.id != id) {
+                continue;
+            }
+            if (m_currentTask.id == id) {
+                return;
+            }
+            if (m_turnRunning || (m_client && m_client->isReady())) {
+                if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
+                                          QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+                    reloadTasks(m_currentTask.id);
+                    return;
+                }
+                stop();
+            }
+            showTask(task);
+            return;
+        }
+    });
+
+    connect(m_models, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (!m_client || m_showingHistory) {
+            return;
+        }
+        const QString id = m_models->currentData().toString();
+        m_client->setModel(id);
+        m_currentTask.modelId = id;
+        saveTask();
+    });
+    connect(m_modes, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (!m_client || m_showingHistory) {
+            return;
+        }
+        const QString id = m_modes->currentData().toString();
+        m_client->setMode(id);
+        m_currentTask.modeId = id;
+        saveTask();
+    });
 }
 
 AcpPanel::~AcpPanel()
@@ -106,15 +176,29 @@ AcpPanel::~AcpPanel()
     }
 }
 
-void AcpPanel::setProjectRoot(const QString& root) { m_projectRoot = root; }
+void AcpPanel::setProjectRoot(const QString& root)
+{
+    m_projectRoot = root;
+    m_taskStore = std::make_unique<AgentTaskStore>(root + QStringLiteral("/.loom/agent/tasks"));
+    reloadTasks();
+}
 
 void AcpPanel::stop()
 {
     if (m_client) {
         m_client->stop();
     }
+
+    m_turnRunning = false;
+    m_queue.clear();
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
+    m_status->setText(tr("ACP: stopped"));
+
+    if (!m_currentTask.id.isEmpty()) {
+        m_currentTask.status = QStringLiteral("stopped");
+        saveTask();
+    }
 }
 
 void AcpPanel::populateAgents()
@@ -150,6 +234,29 @@ void AcpPanel::startTask()
         m_client->deleteLater();
         m_client = nullptr;
     }
+
+    m_turnRunning = false;
+    m_queue.clear();
+    m_agentTextBuffer.clear();
+    m_showingHistory = false;
+    m_transcript->clear();
+    m_input->setEnabled(false);
+    m_sendButton->setEnabled(false);
+    m_models->clear();
+    m_modes->clear();
+    m_models->setEnabled(false);
+    m_modes->setEnabled(false);
+
+    m_currentTask = AgentTask{};
+    m_currentTask.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_currentTask.name = tr("Task %1").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")));
+    m_currentTask.agentName = m_agents->currentText();
+    m_currentTask.workingDirectory = m_projectRoot;
+    m_currentTask.status = QStringLiteral("running");
+    m_currentTask.createdAt = QDateTime::currentDateTimeUtc();
+    m_currentTask.updatedAt = m_currentTask.createdAt;
+    saveTask();
+    reloadTasks(m_currentTask.id);
 
     m_reviewButton->setEnabled(false);
     m_worktreePath.clear();
@@ -189,6 +296,8 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
 {
     m_activeTaskDirectory = workingDirectory;
     m_allowRevert = allowRevert;
+    m_currentTask.workingDirectory = workingDirectory;
+    saveTask();
 
     const int index = m_agents->currentIndex();
     if (index < 0 || index >= m_entries.size()) {
@@ -196,7 +305,6 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     }
 
     const AgentEntry entry = m_entries.at(index);
-    m_transcript->clear();
     appendLine(tr("Starting %1...").arg(entry.name));
 
     m_client = new AcpClient(this);
@@ -205,8 +313,17 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
         appendLine(tr("[session %1]").arg(sessionId));
+
+        m_currentTask.sessionId = sessionId;
+        m_currentTask.status = QStringLiteral("ready");
+        saveTask();
+        updateModelCombos();
+        reloadTasks(m_currentTask.id);
     });
-    connect(m_client, &AcpClient::messageChunk, this, &AcpPanel::appendChunk);
+    connect(m_client, &AcpClient::messageChunk, this, [this](const QString& text) {
+        m_agentTextBuffer.append(text);
+        appendChunk(text);
+    });
     connect(m_client, &AcpClient::thoughtChunk, this,
             [this](const QString& text) { appendChunk(QStringLiteral("\n[thinking] ") + text); });
     connect(m_client, &AcpClient::toolCallStarted, this,
@@ -219,12 +336,34 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     connect(m_client, &AcpClient::permissionRequested, this, &AcpPanel::handlePermission);
     connect(m_client, &AcpClient::promptFinished, this, [this](const QString& reason) {
         appendLine(tr("\n[turn finished: %1]").arg(reason));
-        m_input->setEnabled(true);
-        m_sendButton->setEnabled(true);
+        if (!m_agentTextBuffer.isEmpty()) {
+            recordMessage(QStringLiteral("agent"), m_agentTextBuffer);
+            m_agentTextBuffer.clear();
+        }
+
+        m_turnRunning = false;
+        m_currentTask.status = QStringLiteral("ready");
+        saveTask();
         m_reviewButton->setEnabled(true);
+
+        if (!m_queue.isEmpty() && m_client) {
+            const QString next = m_queue.takeFirst();
+            appendLine(tr("[sending queued message]"));
+            m_turnRunning = true;
+            m_client->sendPrompt(next);
+        } else {
+            reloadTasks(m_currentTask.id);
+        }
     });
-    connect(m_client, &AcpClient::stateChanged, this,
-            [this](const QString& state) { m_status->setText(tr("ACP: %1").arg(state)); });
+    connect(m_client, &AcpClient::stateChanged, this, [this](const QString& state) {
+        m_status->setText(tr("ACP: %1").arg(state));
+        if (state == QStringLiteral("error") || state == QStringLiteral("stopped")) {
+            m_currentTask.status = state;
+            saveTask();
+        }
+    });
+    connect(m_client, &AcpClient::modelsChanged, this, &AcpPanel::updateModelCombos);
+    connect(m_client, &AcpClient::modesChanged, this, &AcpPanel::updateModelCombos);
     connect(m_client, &AcpClient::logMessage, this,
             [this](const QString& message) { appendLine(QStringLiteral("[log] ") + message); });
     connect(m_client, &AcpClient::fileRead, this,
@@ -258,15 +397,22 @@ void AcpPanel::reviewChanges()
 void AcpPanel::sendMessage()
 {
     const QString text = m_input->text().trimmed();
-    if (text.isEmpty() || !m_client) {
+    if (text.isEmpty() || !m_client || m_showingHistory) {
         return;
     }
 
-    appendLine(QStringLiteral("\nYou: ") + text);
-    appendChunk(QStringLiteral("\nAgent: "));
     m_input->clear();
-    m_input->setEnabled(false);
-    m_sendButton->setEnabled(false);
+
+    if (m_turnRunning) {
+        m_queue.append(text);
+        appendLine(tr("[queued] %1").arg(text));
+        return;
+    }
+
+    m_turnRunning = true;
+    appendLine(QStringLiteral("You: ") + text);
+    recordMessage(QStringLiteral("user"), text);
+    appendChunk(QStringLiteral("\nAgent: "));
     m_client->sendPrompt(text);
 }
 
@@ -305,6 +451,115 @@ void AcpPanel::handlePermission(const QJsonValue& requestId, const QJsonObject& 
     if (index >= 0 && m_client) {
         m_client->respondPermission(requestId, optionIds.at(index));
     }
+}
+
+void AcpPanel::reloadTasks(const QString& selectId)
+{
+    m_savedTasks = m_taskStore ? m_taskStore->loadAll() : QVector<AgentTask>{};
+
+    const QSignalBlocker blocker(m_tasks);
+    m_tasks->clear();
+    m_tasks->addItem(tr("New task"), QString());
+    for (const AgentTask& task : m_savedTasks) {
+        m_tasks->addItem(QStringLiteral("%1 [%2]").arg(task.name, task.status), task.id);
+    }
+
+    const QString target = selectId.isEmpty() ? m_currentTask.id : selectId;
+    const int index = target.isEmpty() ? 0 : m_tasks->findData(target);
+    m_tasks->setCurrentIndex(qMax(0, index));
+}
+
+void AcpPanel::showTask(const AgentTask& task)
+{
+    m_currentTask = task;
+    m_showingHistory = true;
+
+    m_transcript->clear();
+    for (const AgentTaskMessage& message : task.messages) {
+        m_transcript->appendPlainText((message.role == QStringLiteral("user") ? tr("You: ") : tr("Agent: ")) +
+                                      message.text);
+    }
+
+    m_input->setEnabled(false);
+    m_sendButton->setEnabled(false);
+    m_models->setEnabled(false);
+    m_modes->setEnabled(false);
+    m_status->setText(tr("ACP: history (%1)").arg(task.status));
+}
+
+void AcpPanel::saveTask()
+{
+    if (!m_taskStore || m_currentTask.id.isEmpty()) {
+        return;
+    }
+
+    m_currentTask.updatedAt = QDateTime::currentDateTimeUtc();
+    m_taskStore->save(m_currentTask);
+}
+
+void AcpPanel::recordMessage(const QString& role, const QString& text)
+{
+    if (text.isEmpty()) {
+        return;
+    }
+
+    m_currentTask.messages.append(AgentTaskMessage{role, text, QDateTime::currentDateTimeUtc()});
+    saveTask();
+}
+
+void AcpPanel::updateModelCombos()
+{
+    if (!m_client) {
+        return;
+    }
+
+    const QSignalBlocker modelBlocker(m_models);
+    const QSignalBlocker modeBlocker(m_modes);
+
+    m_models->clear();
+    for (const QJsonValue& value : m_client->availableModels()) {
+        const QJsonObject object = value.toObject();
+        const QString id = object.value(QStringLiteral("modelId")).toString();
+        m_models->addItem(object.value(QStringLiteral("name")).toString(id), id);
+    }
+    m_models->setCurrentIndex(m_models->findData(m_client->currentModelId()));
+    m_models->setEnabled(m_models->count() > 0);
+
+    m_modes->clear();
+    for (const QJsonValue& value : m_client->availableModes()) {
+        const QJsonObject object = value.toObject();
+        const QString id = object.value(QStringLiteral("modeId")).toString();
+        m_modes->addItem(object.value(QStringLiteral("name")).toString(id), id);
+    }
+    m_modes->setCurrentIndex(m_modes->findData(m_client->currentModeId()));
+    m_modes->setEnabled(m_modes->count() > 0);
+}
+
+void AcpPanel::deleteSelectedTask()
+{
+    const QString id = m_tasks->currentData().toString();
+    if (id.isEmpty()) {
+        return;
+    }
+
+    if (m_turnRunning && m_currentTask.id == id) {
+        appendLine(tr("Stop the agent before deleting its task"));
+        return;
+    }
+
+    if (QMessageBox::question(this, tr("Delete Task"), tr("Delete this task and its history?"),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    if (m_taskStore) {
+        m_taskStore->remove(id);
+    }
+    if (m_currentTask.id == id) {
+        m_currentTask = AgentTask{};
+        m_transcript->clear();
+    }
+    reloadTasks();
 }
 
 } // namespace loom

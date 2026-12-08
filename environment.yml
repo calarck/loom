@@ -1,0 +1,11 @@
+name: loom
+channels:
+  - conda-forge
+dependencies:
+  - cmake>=3.24
+  - ninja
+  - pkg-config
+  - qt6-main
+  - libvterm
+  - tomlplusplus
+  - catch2
