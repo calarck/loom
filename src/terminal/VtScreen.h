@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QObject>
 #include <QPoint>
+#include <QRect>
 #include <QString>
 #include <QVector>
 
@@ -71,7 +72,7 @@ public:
     void sendMouseButton(int button, bool pressed, int modifiers);
 
 signals:
-    void damaged();
+    void damaged(const QRect& rect);
     void titleChanged(const QString& title);
     void bell();
     void outputReady(const QByteArray& data);
@@ -105,13 +106,13 @@ private:
     QString m_titleFragment;
     QString m_clipboardFragment;
     QPoint m_cursorPosition;
+    QRect m_damageRect;
     int m_rows = 24;
     int m_cols = 80;
     int m_cursorShape = VTERM_PROP_CURSORSHAPE_BLOCK;
     int m_mouseMode = VTERM_PROP_MOUSE_NONE;
     bool m_cursorVisible = true;
     bool m_altScreen = false;
-    bool m_damaged = false;
 
     static constexpr int kMaxScrollback = 5000;
 };

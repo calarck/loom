@@ -93,6 +93,10 @@ add_library(loom_lib STATIC
     src/acp/AgentTaskStore.cpp
     src/acp/AgentTaskStore.h
     src/core/EditorTypes.h
+    src/core/ConflictParser.cpp
+    src/core/ConflictParser.h
+    src/core/DiffParser.cpp
+    src/core/DiffParser.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
     src/core/PathFilter.cpp
@@ -171,6 +175,8 @@ add_library(loom_lib STATIC
     src/vcs/GitService.h
     src/vcs/DiffReviewDialog.cpp
     src/vcs/DiffReviewDialog.h
+    src/vcs/ConflictResolutionDialog.cpp
+    src/vcs/ConflictResolutionDialog.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
     src/workbench/SettingsDialog.cpp

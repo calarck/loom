@@ -3,9 +3,16 @@
 
 #include "vcs/GitPanel.h"
 
+#include "core/ConflictParser.h"
+#include "core/DiffParser.h"
 #include "notifications/NotificationService.h"
+#include "vcs/ConflictResolutionDialog.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -56,6 +63,28 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
     root->addWidget(m_messageLabel);
 
+    auto* hunkRow = new QHBoxLayout;
+    hunkRow->setContentsMargins(0, 0, 0, 0);
+    hunkRow->setSpacing(4);
+
+    m_stagedCheck = new QCheckBox(tr("View staged"), this);
+    hunkRow->addWidget(m_stagedCheck);
+
+    auto* stageHunkButton = new QToolButton(this);
+    stageHunkButton->setText(tr("Stage Hunk"));
+    hunkRow->addWidget(stageHunkButton);
+
+    auto* stageFileButton = new QToolButton(this);
+    stageFileButton->setText(tr("Stage File"));
+    hunkRow->addWidget(stageFileButton);
+
+    auto* markResolvedButton = new QToolButton(this);
+    markResolvedButton->setText(tr("Mark Resolved"));
+    hunkRow->addWidget(markResolvedButton);
+    hunkRow->addStretch(1);
+
+    root->addLayout(hunkRow);
+
     m_tabs = new QTabWidget(this);
 
     auto* changesPage = new QWidget(m_tabs);
@@ -98,6 +127,12 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     logLayout->addWidget(logSplitter);
     m_tabs->addTab(logPage, tr("Log"));
 
+    m_blameView = new QPlainTextEdit(m_tabs);
+    m_blameView->setReadOnly(true);
+    m_blameView->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_blameView->setPlaceholderText(tr("Run Git Blame on a file."));
+    m_tabs->addTab(m_blameView, tr("Blame"));
+
     root->addWidget(m_tabs, 1);
 
     auto* commitRow = new QHBoxLayout;
@@ -137,6 +172,10 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
         }
     });
     connect(m_logList, &QListWidget::currentRowChanged, this, [this](int) { showSelectedCommit(); });
+    connect(m_stagedCheck, &QCheckBox::toggled, this, [this](bool) { requestCurrentDiff(); });
+    connect(stageHunkButton, &QToolButton::clicked, this, &GitPanel::stageSelectedHunk);
+    connect(stageFileButton, &QToolButton::clicked, this, &GitPanel::stageSelectedFile);
+    connect(markResolvedButton, &QToolButton::clicked, this, &GitPanel::markResolved);
 
     connect(m_service, &GitService::statusReady, this, &GitPanel::updateStatus);
     connect(m_service, &GitService::branchesReady, this, &GitPanel::updateBranches);
@@ -145,6 +184,17 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
             [this](const QString&, const QString& diff) { m_diff->setPlainText(diff); });
     connect(m_service, &GitService::commitDiffReady, this,
             [this](const QString&, const QString& diff) { m_logDiff->setPlainText(diff); });
+    connect(m_service, &GitService::blameReady, this, [this](const QString&, const QVector<GitBlameLine>& lines) {
+        QStringList output;
+        for (const GitBlameLine& line : lines) {
+            output.append(QStringLiteral("%1 %2 %3  %4")
+                              .arg(line.line, 5)
+                              .arg(line.hash)
+                              .arg(line.author.left(16), -16)
+                              .arg(line.text));
+        }
+        m_blameView->setPlainText(output.join(QLatin1Char('\n')));
+    });
     connect(m_service, &GitService::operationFinished, this, [this](bool success, const QString& message) {
         m_messageLabel->setText(message);
         if (success) {
@@ -169,7 +219,154 @@ void GitPanel::refresh()
     m_service->requestLog(200);
 }
 
-void GitPanel::showDiff(const QString& path) { m_service->requestDiff(path); }
+void GitPanel::showBlame(const QString& path)
+{
+    m_tabs->setCurrentWidget(m_blameView);
+    m_blameView->setPlainText(tr("Loading blame for %1...").arg(path));
+    m_service->requestBlame(path);
+}
+
+void GitPanel::showDiff(const QString& path)
+{
+    m_currentDiffPath = path;
+    requestCurrentDiff();
+}
+
+void GitPanel::requestCurrentDiff()
+{
+    if (m_currentDiffPath.isEmpty()) {
+        return;
+    }
+
+    m_currentDiffStaged = m_stagedCheck && m_stagedCheck->isChecked();
+    m_service->requestDiff(m_currentDiffPath, m_currentDiffStaged);
+}
+
+void GitPanel::stageSelectedHunk()
+{
+    if (m_currentDiffPath.isEmpty()) {
+        return;
+    }
+
+    const QString text = m_diff->toPlainText();
+    const QVector<FileDiff> files = parseUnifiedDiff(text);
+    if (files.isEmpty()) {
+        m_messageLabel->setText(tr("No hunk to stage"));
+        return;
+    }
+
+    const int cursorLine = m_diff->textCursor().blockNumber();
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    int hunkIndex = -1;
+    for (int i = 0; i <= cursorLine && i < lines.size(); ++i) {
+        if (lines.at(i).startsWith(QStringLiteral("@@"))) {
+            ++hunkIndex;
+        }
+    }
+
+    if (hunkIndex < 0 || hunkIndex >= files.first().hunks.size()) {
+        m_messageLabel->setText(tr("Place the cursor inside a hunk"));
+        return;
+    }
+
+    const QString patch = buildHunkPatch(files.first(), {hunkIndex});
+    if (patch.isEmpty()) {
+        return;
+    }
+
+    QStringList arguments{QStringLiteral("apply"), QStringLiteral("--cached")};
+    if (m_currentDiffStaged) {
+        arguments.append(QStringLiteral("--reverse"));
+    }
+
+    m_service->runCommand(arguments, patch.toUtf8(), [this](int code, const QByteArray&, const QByteArray& error) {
+        m_messageLabel->setText(code == 0 ? tr("Hunk applied") : QString::fromUtf8(error));
+        if (code == 0) {
+            m_service->refreshStatus();
+            requestCurrentDiff();
+        }
+    });
+}
+
+void GitPanel::stageSelectedFile()
+{
+    if (m_currentDiffPath.isEmpty()) {
+        return;
+    }
+
+    const QStringList arguments = m_currentDiffStaged
+                                      ? QStringList{QStringLiteral("restore"), QStringLiteral("--staged"),
+                                                    QStringLiteral("--"), m_currentDiffPath}
+                                      : QStringList{QStringLiteral("add"), QStringLiteral("--"), m_currentDiffPath};
+
+    m_service->runCommand(arguments, [this](int code, const QByteArray&, const QByteArray& error) {
+        m_messageLabel->setText(code == 0 ? tr("File updated") : QString::fromUtf8(error));
+        if (code == 0) {
+            m_service->refreshStatus();
+            requestCurrentDiff();
+        }
+    });
+}
+
+void GitPanel::markResolved()
+{
+    if (m_currentDiffPath.isEmpty()) {
+        return;
+    }
+
+    bool conflict = false;
+    for (const GitFileStatus& file : m_files) {
+        if (file.path == m_currentDiffPath && file.kind == QStringLiteral("Conflict")) {
+            conflict = true;
+        }
+    }
+
+    const auto stage = [this] {
+        m_service->runCommand({QStringLiteral("add"), QStringLiteral("--"), m_currentDiffPath},
+                              [this](int code, const QByteArray&, const QByteArray& error) {
+                                  m_messageLabel->setText(code == 0 ? tr("Marked resolved") : QString::fromUtf8(error));
+                                  if (code == 0) {
+                                      m_service->refreshStatus();
+                                  }
+                              });
+    };
+
+    if (!conflict) {
+        stage();
+        return;
+    }
+
+    const QString root = m_service->repositoryRoot();
+    const QString absolute =
+        QFileInfo(m_currentDiffPath).isAbsolute() ? m_currentDiffPath : root + QLatin1Char('/') + m_currentDiffPath;
+
+    QFile file(absolute);
+    if (!file.open(QIODevice::ReadOnly)) {
+        m_messageLabel->setText(tr("Cannot open %1").arg(absolute));
+        return;
+    }
+    const QString text = QString::fromUtf8(file.readAll());
+    file.close();
+
+    const ConflictDocument document = parseConflicts(text);
+    if (!document.conflicts.isEmpty()) {
+        ConflictResolutionDialog dialog(m_currentDiffPath, document, this);
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+
+        const QString resolved = resolveConflicts(document, dialog.choices());
+        QFile output(absolute);
+        if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            m_messageLabel->setText(tr("Cannot write %1").arg(absolute));
+            return;
+        }
+        output.write(resolved.toUtf8());
+        output.close();
+    }
+
+    stage();
+}
 
 void GitPanel::updateStatus(const GitStatus& status)
 {

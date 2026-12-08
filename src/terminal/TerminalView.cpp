@@ -59,14 +59,21 @@ TerminalView::TerminalView(QWidget* parent)
     m_baseFont.setPointSize(11);
     setFont(m_baseFont);
 
-    connect(m_screen, &VtScreen::damaged, this, [this] {
+    connect(m_screen, &VtScreen::damaged, this, [this](const QRect& damage) {
         const int count = m_screen->scrollbackCount();
         if (m_scrollOffset > 0) {
             m_scrollOffset += count - m_lastScrollbackCount;
         }
         m_scrollOffset = qBound(0, m_scrollOffset, count);
         m_lastScrollbackCount = count;
-        update();
+
+        if (m_scrollOffset == 0) {
+            const int cellW = cellWidth();
+            const int cellH = cellHeight();
+            update(QRect(damage.x() * cellW, damage.y() * cellH, damage.width() * cellW, damage.height() * cellH));
+        } else {
+            update();
+        }
     });
     connect(m_screen, &VtScreen::outputReady, this, [this](const QByteArray& data) {
         if (m_pty) {
@@ -83,7 +90,7 @@ TerminalView::TerminalView(QWidget* parent)
     connect(m_cursorTimer, &QTimer::timeout, this, [this] {
         m_cursorOn = !m_cursorOn;
         if (hasFocus()) {
-            update();
+            update(cursorRect());
         }
     });
     m_cursorTimer->start();
@@ -310,18 +317,22 @@ void TerminalView::scrollBy(int lines)
 
 void TerminalView::paintEvent(QPaintEvent* event)
 {
-    Q_UNUSED(event);
-
     QPainter painter(this);
     const TerminalPalette& palette = m_screen->palette();
-    painter.fillRect(rect(), palette.defaultBackground);
+    painter.fillRect(event->rect(), palette.defaultBackground);
 
     const int cellW = cellWidth();
     const int cellH = cellHeight();
     const int ascent = QFontMetrics(m_baseFont).ascent();
 
-    for (int row = 0; row < m_rows; ++row) {
-        drawRow(painter, row, m_cols, cellW, cellH, ascent);
+    const QRect clip = event->rect();
+    const int firstRow = qMax(0, clip.top() / cellH);
+    const int lastRow = qMin(m_rows - 1, clip.bottom() / cellH);
+    const int firstColumn = qMax(0, clip.left() / cellW);
+    const int lastColumn = qMin(m_cols - 1, clip.right() / cellW);
+
+    for (int row = firstRow; row <= lastRow; ++row) {
+        drawRow(painter, row, firstColumn, lastColumn, cellW, cellH, ascent);
     }
 
     if (m_selectionStart.x() >= 0 && m_selectionEnd.x() >= 0) {
@@ -344,28 +355,35 @@ void TerminalView::paintEvent(QPaintEvent* event)
     }
 
     if (m_scrollOffset == 0 && m_screen->cursorVisible() && hasFocus() && m_cursorOn) {
-        const QPoint position = m_screen->cursorPosition();
-        QRect cursorRect(position.x() * cellW, position.y() * cellH, cellW, cellH);
+        QRect area = cursorRect();
         if (m_screen->cursorShape() == VTERM_PROP_CURSORSHAPE_UNDERLINE) {
-            cursorRect.setTop(cursorRect.bottom() - 2);
+            area.setTop(area.bottom() - 2);
         } else if (m_screen->cursorShape() == VTERM_PROP_CURSORSHAPE_BAR_LEFT) {
-            cursorRect.setWidth(2);
+            area.setWidth(2);
         }
 
         QColor accent = this->palette().color(QPalette::Highlight);
         QColor fill = accent;
         fill.setAlpha(110);
-        painter.fillRect(cursorRect, fill);
+        painter.fillRect(area, fill);
         painter.setPen(accent);
-        painter.drawRect(cursorRect.adjusted(0, 0, -1, -1));
+        painter.drawRect(area.adjusted(0, 0, -1, -1));
     }
 }
 
-void TerminalView::drawRow(QPainter& painter, int row, int columns, int cellW, int cellH, int ascent)
+QRect TerminalView::cursorRect() const
+{
+    const QPoint position = m_screen->cursorPosition();
+    return QRect(position.x() * cellWidth(), position.y() * cellHeight(), cellWidth(), cellHeight());
+}
+
+void TerminalView::drawRow(QPainter& painter, int row, int firstColumn, int lastColumn, int cellW, int cellH,
+                           int ascent)
 {
     const QColor defaultBackground = m_screen->palette().defaultBackground;
+    const int columns = lastColumn + 1;
 
-    int column = 0;
+    int column = firstColumn;
     while (column < columns) {
         const TerminalCell cell = displayCell(row, column);
         const QColor background = cell.background;
@@ -385,7 +403,7 @@ void TerminalView::drawRow(QPainter& painter, int row, int columns, int cellW, i
         }
     }
 
-    column = 0;
+    column = firstColumn;
     while (column < columns) {
         const TerminalCell cell = displayCell(row, column);
         if (cell.width == 0) {

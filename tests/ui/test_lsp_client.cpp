@@ -64,11 +64,21 @@ void TestLspClient::fullSession()
     QCOMPARE(diagnosticsList.first().message, QStringLiteral("mock error"));
 
     QSignalSpy completion(&client, &LspClient::completionReady);
+    QSignalSpy logMessages(&client, &LspClient::logMessage);
     client.requestCompletion(filePath, 0, 1);
+    client.requestCompletion(filePath, 0, 2);
     QTRY_VERIFY_WITH_TIMEOUT(completion.count() > 0, 10000);
     const auto completionItems = completion.at(0).at(1).value<QVector<CompletionItem>>();
     QCOMPARE(completionItems.size(), 1);
     QCOMPARE(completionItems.first().label, QStringLiteral("mockItem"));
+
+    bool cancelled = false;
+    for (const QList<QVariant>& arguments : logMessages) {
+        if (arguments.at(0).toString().contains(QStringLiteral("cancelled"))) {
+            cancelled = true;
+        }
+    }
+    QVERIFY(cancelled);
 
     QSignalSpy definition(&client, &LspClient::definitionReady);
     client.requestDefinition(filePath, 0, 1);

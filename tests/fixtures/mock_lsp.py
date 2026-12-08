@@ -30,6 +30,7 @@ def send(message):
 
 def main():
     last_uri = ""
+    completion_count = 0
     while True:
         message = read_message()
         if message is None:
@@ -54,6 +55,14 @@ def main():
             )
         elif method == "shutdown":
             send({"jsonrpc": "2.0", "id": request_id, "result": None})
+        elif method == "$/cancelRequest":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "window/logMessage",
+                    "params": {"type": 3, "message": "cancelled"},
+                }
+            )
         elif method == "exit":
             break
         elif method == "textDocument/didOpen":
@@ -80,6 +89,9 @@ def main():
                 }
             )
         elif method == "textDocument/completion":
+            completion_count += 1
+            if completion_count == 1:
+                continue
             send(
                 {
                     "jsonrpc": "2.0",

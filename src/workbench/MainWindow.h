@@ -170,6 +170,7 @@ private:
     QAction* m_settingsAction = nullptr;
     QAction* m_searchEverywhereAction = nullptr;
     QAction* m_checkUpdatesAction = nullptr;
+    QAction* m_gitBlameAction = nullptr;
     UpdateChecker* m_updateChecker = nullptr;
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;

@@ -64,7 +64,8 @@ private:
     void scrollBy(int lines);
     void sendKeyEvent(QKeyEvent* event);
     void sendMouseEvent(QMouseEvent* event, bool pressed);
-    void drawRow(QPainter& painter, int row, int columns, int cellW, int cellH, int ascent);
+    void drawRow(QPainter& painter, int row, int firstColumn, int lastColumn, int cellW, int cellH, int ascent);
+    QRect cursorRect() const;
     QString selectedText() const;
 
     VtScreen* m_screen = nullptr;

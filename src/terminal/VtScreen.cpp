@@ -68,8 +68,9 @@ void VtScreen::setPalette(const TerminalPalette& palette)
                     uint8_t(m_palette.defaultBackground.green()), uint8_t(m_palette.defaultBackground.blue()));
     vterm_screen_set_default_colors(m_screen, &foreground, &background);
 
-    m_damaged = true;
-    emit damaged();
+    m_damageRect = QRect(0, 0, m_cols, m_rows);
+    emit damaged(m_damageRect);
+    m_damageRect = QRect();
 }
 
 const TerminalPalette& VtScreen::palette() const { return m_palette; }
@@ -87,8 +88,9 @@ void VtScreen::setSize(int rows, int cols)
     vterm_set_size(m_vt, rows, cols);
     vterm_screen_flush_damage(m_screen);
 
-    m_damaged = true;
-    emit damaged();
+    m_damageRect = QRect(0, 0, m_cols, m_rows);
+    emit damaged(m_damageRect);
+    m_damageRect = QRect();
 }
 
 int VtScreen::rows() const { return m_rows; }
@@ -104,9 +106,10 @@ void VtScreen::feed(const QByteArray& data)
     vterm_input_write(m_vt, data.constData(), size_t(data.size()));
     vterm_screen_flush_damage(m_screen);
 
-    if (m_damaged) {
-        m_damaged = false;
-        emit damaged();
+    if (!m_damageRect.isEmpty()) {
+        const QRect rect = m_damageRect;
+        m_damageRect = QRect();
+        emit damaged(rect);
     }
 }
 
@@ -114,8 +117,9 @@ void VtScreen::reset()
 {
     vterm_screen_reset(m_screen, 1);
     m_scrollback.clear();
-    m_damaged = true;
-    emit damaged();
+    m_damageRect = QRect(0, 0, m_cols, m_rows);
+    emit damaged(m_damageRect);
+    m_damageRect = QRect();
 }
 
 TerminalCell VtScreen::cellAt(int row, int column) const
@@ -191,18 +195,19 @@ void VtScreen::sendMouseButton(int button, bool pressed, int modifiers)
 
 int VtScreen::onDamage(VTermRect rect, void* user)
 {
-    Q_UNUSED(rect);
-    static_cast<VtScreen*>(user)->m_damaged = true;
+    auto* self = static_cast<VtScreen*>(user);
+    self->m_damageRect = self->m_damageRect.united(
+        QRect(rect.start_col, rect.start_row, rect.end_col - rect.start_col, rect.end_row - rect.start_row));
     return 1;
 }
 
 int VtScreen::onMoveCursor(VTermPos position, VTermPos oldPosition, int visible, void* user)
 {
-    Q_UNUSED(oldPosition);
     auto* self = static_cast<VtScreen*>(user);
     self->m_cursorPosition = QPoint(position.col, position.row);
     self->m_cursorVisible = visible != 0;
-    self->m_damaged = true;
+    self->m_damageRect = self->m_damageRect.united(QRect(oldPosition.col, oldPosition.row, 1, 1))
+                             .united(QRect(position.col, position.row, 1, 1));
     return 1;
 }
 
@@ -240,7 +245,13 @@ int VtScreen::onSetTermProp(VTermProp property, VTermValue* value, void* user)
         break;
     }
 
-    self->m_damaged = true;
+    if (property == VTERM_PROP_CURSORVISIBLE || property == VTERM_PROP_CURSORSHAPE ||
+        property == VTERM_PROP_CURSORBLINK) {
+        self->m_damageRect =
+            self->m_damageRect.united(QRect(self->m_cursorPosition.x(), self->m_cursorPosition.y(), 1, 1));
+    } else {
+        self->m_damageRect = self->m_damageRect.united(QRect(0, 0, self->m_cols, self->m_rows));
+    }
     return 1;
 }
 

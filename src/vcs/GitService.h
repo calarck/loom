@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QObject>
 #include <QQueue>
 #include <QString>
@@ -38,6 +39,16 @@ struct GitLogEntry
     QString subject;
 };
 
+struct GitBlameLine
+{
+    int line = 0;
+    QString hash;
+    QString author;
+    QString summary;
+    QDateTime time;
+    QString text;
+};
+
 class GitService : public QObject
 {
     Q_OBJECT
@@ -53,6 +64,7 @@ public:
     void requestLog(int maxEntries = 100);
     void requestBranches();
     void requestCommitDiff(const QString& hash);
+    void requestBlame(const QString& path);
     void checkoutBranch(const QString& branch);
     void createBranch(const QString& branch);
     void deleteBranch(const QString& branch);
@@ -61,6 +73,7 @@ public:
 
     using CommandCallback = std::function<void(int exitCode, const QByteArray& output, const QByteArray& error)>;
     void runCommand(const QStringList& arguments, CommandCallback callback);
+    void runCommand(const QStringList& arguments, const QByteArray& input, CommandCallback callback);
 
 signals:
     void statusReady(const GitStatus& status);
@@ -68,6 +81,7 @@ signals:
     void logReady(const QVector<GitLogEntry>& entries);
     void branchesReady(const QStringList& branches, const QString& current);
     void commitDiffReady(const QString& hash, const QString& diff);
+    void blameReady(const QString& path, const QVector<GitBlameLine>& lines);
     void operationFinished(bool success, const QString& message);
 
 private:
@@ -75,16 +89,18 @@ private:
     struct Job
     {
         QStringList arguments;
+        QByteArray input;
         Callback callback;
     };
 
-    void enqueue(const QStringList& arguments, Callback callback);
+    void enqueue(const QStringList& arguments, Callback callback, const QByteArray& input = {});
     void runNext();
     void finishCurrent();
 
     QProcess* m_process = nullptr;
     QQueue<Job> m_jobs;
     Callback m_current;
+    QByteArray m_currentInput;
     QString m_root;
     bool m_busy = false;
 };

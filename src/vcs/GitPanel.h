@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -25,6 +26,7 @@ public:
     explicit GitPanel(QWidget* parent = nullptr);
 
     void setRepositoryRoot(const QString& root);
+    void showBlame(const QString& path);
 
 signals:
     void openFileRequested(const QString& path);
@@ -32,6 +34,10 @@ signals:
 private:
     void refresh();
     void showDiff(const QString& path);
+    void requestCurrentDiff();
+    void stageSelectedHunk();
+    void stageSelectedFile();
+    void markResolved();
     void updateStatus(const GitStatus& status);
     void updateBranches(const QStringList& branches, const QString& current);
     void updateLog(const QVector<GitLogEntry>& entries);
@@ -47,10 +53,14 @@ private:
     QPlainTextEdit* m_diff = nullptr;
     QListWidget* m_logList = nullptr;
     QPlainTextEdit* m_logDiff = nullptr;
+    QPlainTextEdit* m_blameView = nullptr;
+    QCheckBox* m_stagedCheck = nullptr;
     QLineEdit* m_commitMessage = nullptr;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QString m_currentBranch;
+    QString m_currentDiffPath;
+    bool m_currentDiffStaged = false;
 };
 
 } // namespace loom

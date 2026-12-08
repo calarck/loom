@@ -29,6 +29,7 @@ struct OpenDocument
     bool largeFile = false;
     QString encoding = QStringLiteral("UTF-8");
     bool bom = false;
+    qint64 diskModified = 0;
     QTimer* changeTimer = nullptr;
 };
 

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 The Loom IDE contributors
 
 #include "acp/AgentTaskStore.h"
+#include "core/ConflictParser.h"
+#include "core/DiffParser.h"
 #include "core/LanguageDetector.h"
 #include "keymap/ActionRegistry.h"
 #include "notifications/NotificationService.h"
@@ -70,6 +72,52 @@ TEST_CASE("shortcut lists serialize")
     const QList<QKeySequence> shortcuts{QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)};
     const QString text = ActionRegistry::shortcutsToString(shortcuts);
     REQUIRE(ActionRegistry::shortcutsFromString(text) == shortcuts);
+}
+
+TEST_CASE("unified diff parsing")
+{
+    const QString diff = QStringLiteral("diff --git a/a.py b/a.py\n"
+                                        "--- a/a.py\n"
+                                        "+++ b/a.py\n"
+                                        "@@ -1,2 +1,3 @@\n"
+                                        " line1\n"
+                                        "-old\n"
+                                        "+new\n"
+                                        "+extra\n"
+                                        "@@ -10,1 +11,1 @@\n"
+                                        "-x\n"
+                                        "+y\n");
+
+    const QVector<FileDiff> files = parseUnifiedDiff(diff);
+    REQUIRE(files.size() == 1);
+    REQUIRE(files.first().path == QStringLiteral("a.py"));
+    REQUIRE(files.first().hunks.size() == 2);
+    REQUIRE(files.first().hunks.first().oldStart == 1);
+    REQUIRE(files.first().hunks.last().newStart == 11);
+
+    const QString patch = buildHunkPatch(files.first(), {1});
+    REQUIRE(patch.contains(QStringLiteral("@@ -10,1 +11,1 @@")));
+    REQUIRE(!patch.contains(QStringLiteral("@@ -1,2 +1,3 @@")));
+}
+
+TEST_CASE("conflict markers parse and resolve")
+{
+    const QString text = QStringLiteral("before\n"
+                                        "<<<<<<< HEAD\n"
+                                        "ours\n"
+                                        "=======\n"
+                                        "theirs\n"
+                                        ">>>>>>> branch\n"
+                                        "after\n");
+
+    const ConflictDocument document = parseConflicts(text);
+    REQUIRE(document.conflicts.size() == 1);
+    REQUIRE(document.conflicts.first().ours == QStringList{QStringLiteral("ours")});
+    REQUIRE(document.conflicts.first().theirs == QStringList{QStringLiteral("theirs")});
+
+    REQUIRE(resolveConflicts(document, {0}) == QStringLiteral("before\nours\nafter\n"));
+    REQUIRE(resolveConflicts(document, {1}) == QStringLiteral("before\ntheirs\nafter\n"));
+    REQUIRE(resolveConflicts(document, {2}) == QStringLiteral("before\nours\ntheirs\nafter\n"));
 }
 
 TEST_CASE("update version comparison")

@@ -182,46 +182,48 @@ void LspClient::requestCompletion(const QString& path, int line, int character)
     QJsonObject params = positionParams(path, line, character);
     params.insert(QStringLiteral("context"), QJsonObject{{QStringLiteral("triggerKind"), 1}});
 
-    sendRequest(QStringLiteral("textDocument/completion"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    applyCompletionResult(path, result);
-                });
+    sendCancellableRequest(QStringLiteral("completion:") + path, QStringLiteral("textDocument/completion"), params,
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               applyCompletionResult(path, result);
+                           });
 }
 
 void LspClient::requestDefinition(const QString& path, int line, int character)
 {
-    sendRequest(QStringLiteral("textDocument/definition"), positionParams(path, line, character),
-                [this](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    applyDefinitionResult(result);
-                });
+    sendCancellableRequest(QStringLiteral("definition:") + path, QStringLiteral("textDocument/definition"),
+                           positionParams(path, line, character),
+                           [this](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               applyDefinitionResult(result);
+                           });
 }
 
 void LspClient::requestHover(const QString& path, int line, int character)
 {
-    sendRequest(QStringLiteral("textDocument/hover"), positionParams(path, line, character),
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
+    sendCancellableRequest(
+        QStringLiteral("hover:") + path, QStringLiteral("textDocument/hover"), positionParams(path, line, character),
+        [this, path](const QJsonValue& result, const QJsonObject& error) {
+            if (!error.isEmpty()) {
+                emit logMessage(error.value(QStringLiteral("message")).toString());
+                return;
+            }
 
-                    const QJsonObject object = result.toObject();
-                    const QJsonObject range = object.value(QStringLiteral("range")).toObject();
-                    const QJsonObject start = range.value(QStringLiteral("start")).toObject();
-                    const QJsonObject end = range.value(QStringLiteral("end")).toObject();
-                    emit hoverReady(
-                        path, hoverText(object.value(QStringLiteral("contents"))),
-                        start.value(QStringLiteral("line")).toInt(), start.value(QStringLiteral("character")).toInt(),
-                        end.value(QStringLiteral("line")).toInt(), end.value(QStringLiteral("character")).toInt());
-                });
+            const QJsonObject object = result.toObject();
+            const QJsonObject range = object.value(QStringLiteral("range")).toObject();
+            const QJsonObject start = range.value(QStringLiteral("start")).toObject();
+            const QJsonObject end = range.value(QStringLiteral("end")).toObject();
+            emit hoverReady(path, hoverText(object.value(QStringLiteral("contents"))),
+                            start.value(QStringLiteral("line")).toInt(),
+                            start.value(QStringLiteral("character")).toInt(), end.value(QStringLiteral("line")).toInt(),
+                            end.value(QStringLiteral("character")).toInt());
+        });
 }
 
 void LspClient::requestDocumentSymbols(const QString& path)
@@ -230,14 +232,14 @@ void LspClient::requestDocumentSymbols(const QString& path)
         {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), pathToUri(path)}}},
     };
 
-    sendRequest(QStringLiteral("textDocument/documentSymbol"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    emit documentSymbolsReady(path, parseDocumentSymbols(result.toArray()));
-                });
+    sendCancellableRequest(QStringLiteral("documentSymbols:") + path, QStringLiteral("textDocument/documentSymbol"),
+                           params, [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               emit documentSymbolsReady(path, parseDocumentSymbols(result.toArray()));
+                           });
 }
 
 void LspClient::requestWorkspaceSymbols(const QString& query)
@@ -279,32 +281,32 @@ void LspClient::requestCodeActions(const QString& path, int line, int character)
                   QJsonObject{{QStringLiteral("start"), position}, {QStringLiteral("end"), position}});
     params.insert(QStringLiteral("context"), QJsonObject{{QStringLiteral("diagnostics"), QJsonArray{}}});
 
-    sendRequest(QStringLiteral("textDocument/codeAction"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
+    sendCancellableRequest(QStringLiteral("codeActions:") + path, QStringLiteral("textDocument/codeAction"), params,
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
 
-                    QVector<CodeAction> actions;
-                    for (const QJsonValue& value : result.toArray()) {
-                        const QJsonObject object = value.toObject();
-                        const QString title = object.value(QStringLiteral("title")).toString();
-                        const QJsonObject editObject = object.value(QStringLiteral("edit")).toObject();
-                        if (title.isEmpty() || editObject.isEmpty()) {
-                            continue;
-                        }
+                               QVector<CodeAction> actions;
+                               for (const QJsonValue& value : result.toArray()) {
+                                   const QJsonObject object = value.toObject();
+                                   const QString title = object.value(QStringLiteral("title")).toString();
+                                   const QJsonObject editObject = object.value(QStringLiteral("edit")).toObject();
+                                   if (title.isEmpty() || editObject.isEmpty()) {
+                                       continue;
+                                   }
 
-                        CodeAction action;
-                        action.title = title;
-                        action.kind = object.value(QStringLiteral("kind")).toString();
-                        action.edit = parseWorkspaceEdit(editObject);
-                        if (!action.edit.changes.isEmpty()) {
-                            actions.append(action);
-                        }
-                    }
-                    emit codeActionsReady(path, actions);
-                });
+                                   CodeAction action;
+                                   action.title = title;
+                                   action.kind = object.value(QStringLiteral("kind")).toString();
+                                   action.edit = parseWorkspaceEdit(editObject);
+                                   if (!action.edit.changes.isEmpty()) {
+                                       actions.append(action);
+                                   }
+                               }
+                               emit codeActionsReady(path, actions);
+                           });
 }
 
 void LspClient::requestFormatting(const QString& path)
@@ -315,19 +317,19 @@ void LspClient::requestFormatting(const QString& path)
          QJsonObject{{QStringLiteral("tabSize"), 4}, {QStringLiteral("insertSpaces"), true}}},
     };
 
-    sendRequest(QStringLiteral("textDocument/formatting"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    WorkspaceEdit edit;
-                    const QVector<TextEdit> edits = parseTextEdits(result.toArray());
-                    if (!edits.isEmpty()) {
-                        edit.changes.insert(path, edits);
-                    }
-                    emit formattingReady(path, edit);
-                });
+    sendCancellableRequest(QStringLiteral("formatting:") + path, QStringLiteral("textDocument/formatting"), params,
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               WorkspaceEdit edit;
+                               const QVector<TextEdit> edits = parseTextEdits(result.toArray());
+                               if (!edits.isEmpty()) {
+                                   edit.changes.insert(path, edits);
+                               }
+                               emit formattingReady(path, edit);
+                           });
 }
 
 void LspClient::requestReferences(const QString& path, int line, int character)
@@ -335,14 +337,14 @@ void LspClient::requestReferences(const QString& path, int line, int character)
     QJsonObject params = positionParams(path, line, character);
     params.insert(QStringLiteral("context"), QJsonObject{{QStringLiteral("includeDeclaration"), true}});
 
-    sendRequest(QStringLiteral("textDocument/references"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    emit referencesReady(path, parseLocations(result));
-                });
+    sendCancellableRequest(QStringLiteral("references:") + path, QStringLiteral("textDocument/references"), params,
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               emit referencesReady(path, parseLocations(result));
+                           });
 }
 
 void LspClient::requestRename(const QString& path, int line, int character, const QString& newName)
@@ -350,14 +352,14 @@ void LspClient::requestRename(const QString& path, int line, int character, cons
     QJsonObject params = positionParams(path, line, character);
     params.insert(QStringLiteral("newName"), newName);
 
-    sendRequest(QStringLiteral("textDocument/rename"), params,
-                [this, path](const QJsonValue& result, const QJsonObject& error) {
-                    if (!error.isEmpty()) {
-                        emit logMessage(error.value(QStringLiteral("message")).toString());
-                        return;
-                    }
-                    emit renameReady(path, parseWorkspaceEdit(result.toObject()));
-                });
+    sendCancellableRequest(QStringLiteral("rename:") + path, QStringLiteral("textDocument/rename"), params,
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               emit renameReady(path, parseWorkspaceEdit(result.toObject()));
+                           });
 }
 
 void LspClient::shutdown()
@@ -377,7 +379,7 @@ void LspClient::shutdown()
     });
 }
 
-void LspClient::sendRequest(const QString& method, const QJsonObject& params, ResponseHandler handler)
+int LspClient::sendRequest(const QString& method, const QJsonObject& params, ResponseHandler handler)
 {
     const int id = m_nextId++;
     m_pending.insert(id, std::move(handler));
@@ -391,6 +393,26 @@ void LspClient::sendRequest(const QString& method, const QJsonObject& params, Re
         message.insert(QStringLiteral("params"), params);
     }
     m_transport->send(message);
+    return id;
+}
+
+int LspClient::sendCancellableRequest(const QString& key, const QString& method, const QJsonObject& params,
+                                      ResponseHandler handler)
+{
+    const auto previous = m_lastRequestByKey.find(key);
+    if (previous != m_lastRequestByKey.end() && m_pending.contains(previous.value())) {
+        const int previousId = previous.value();
+        m_transport->send(QJsonObject{
+            {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+            {QStringLiteral("method"), QStringLiteral("$/cancelRequest")},
+            {QStringLiteral("params"), QJsonObject{{QStringLiteral("id"), previousId}}},
+        });
+        m_pending.remove(previousId);
+    }
+
+    const int id = sendRequest(method, params, std::move(handler));
+    m_lastRequestByKey.insert(key, id);
+    return id;
 }
 
 void LspClient::sendNotification(const QString& method, const QJsonObject& params)
@@ -426,6 +448,13 @@ void LspClient::onMessage(const QJsonObject& message)
 
     ResponseHandler handler = std::move(it.value());
     m_pending.erase(it);
+    for (auto keyIt = m_lastRequestByKey.begin(); keyIt != m_lastRequestByKey.end();) {
+        if (keyIt.value() == id) {
+            keyIt = m_lastRequestByKey.erase(keyIt);
+        } else {
+            ++keyIt;
+        }
+    }
     handler(message.value(QStringLiteral("result")), message.value(QStringLiteral("error")).toObject());
 }
 

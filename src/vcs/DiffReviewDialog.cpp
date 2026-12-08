@@ -3,6 +3,8 @@
 
 #include "vcs/DiffReviewDialog.h"
 
+#include "core/DiffParser.h"
+
 #include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -38,12 +40,20 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
     m_files = new QListWidget(splitter);
     m_files->setMinimumWidth(240);
 
-    m_diff = new QPlainTextEdit(splitter);
+    auto* rightSplitter = new QSplitter(Qt::Vertical, splitter);
+
+    m_diff = new QPlainTextEdit(rightSplitter);
     m_diff->setReadOnly(true);
     m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
 
+    m_hunks = new QListWidget(rightSplitter);
+    m_hunks->setMaximumHeight(150);
+
+    rightSplitter->addWidget(m_diff);
+    rightSplitter->addWidget(m_hunks);
+
     splitter->addWidget(m_files);
-    splitter->addWidget(m_diff);
+    splitter->addWidget(rightSplitter);
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 3);
     root->addWidget(splitter, 1);
@@ -55,6 +65,10 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
     m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("PanelHint"));
     footer->addWidget(m_status, 1);
+
+    m_applyHunksButton = new QPushButton(tr("Apply Selected Hunks"), this);
+    m_applyHunksButton->setEnabled(m_allowRevert);
+    footer->addWidget(m_applyHunksButton);
 
     m_revertFileButton = new QPushButton(tr("Revert File"), this);
     m_revertFileButton->setEnabled(m_allowRevert);
@@ -70,6 +84,7 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
     root->addLayout(footer);
 
     connect(m_files, &QListWidget::currentRowChanged, this, [this](int) { showSelectedDiff(); });
+    connect(m_applyHunksButton, &QPushButton::clicked, this, &DiffReviewDialog::applySelectedHunks);
     connect(m_revertFileButton, &QPushButton::clicked, this, &DiffReviewDialog::revertSelected);
     connect(m_revertAllButton, &QPushButton::clicked, this, &DiffReviewDialog::revertAll);
     connect(keepButton, &QPushButton::clicked, this, &QDialog::accept);
@@ -91,8 +106,13 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
             m_diff->clear();
         }
     });
-    connect(m_git, &GitService::diffReady, this,
-            [this](const QString&, const QString& diff) { m_diff->setPlainText(diff); });
+    connect(m_git, &GitService::diffReady, this, [this](const QString& path, const QString& diff) {
+        if (path != m_currentPath) {
+            return;
+        }
+        m_diff->setPlainText(diff);
+        populateHunks(diff);
+    });
     connect(m_git, &GitService::operationFinished, this, [this](bool success, const QString& message) {
         m_status->setText(message);
         if (success) {
@@ -118,6 +138,12 @@ void DiffReviewDialog::showSelectedDiff()
     }
 
     const QString path = item->data(Qt::UserRole).toString();
+    m_currentPath = path;
+    m_fileDiffs.clear();
+    if (m_hunks) {
+        m_hunks->clear();
+    }
+
     for (const GitFileStatus& file : m_statusFiles) {
         if (file.path != path) {
             continue;
@@ -134,6 +160,64 @@ void DiffReviewDialog::showSelectedDiff()
         }
         return;
     }
+}
+
+void DiffReviewDialog::populateHunks(const QString& diff)
+{
+    m_fileDiffs = parseUnifiedDiff(diff);
+    m_hunks->clear();
+    if (m_fileDiffs.isEmpty()) {
+        return;
+    }
+
+    const FileDiff& file = m_fileDiffs.first();
+    for (int i = 0; i < file.hunks.size(); ++i) {
+        auto* item = new QListWidgetItem(file.hunks.at(i).header, m_hunks);
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(Qt::Checked);
+        item->setData(Qt::UserRole, i);
+    }
+}
+
+void DiffReviewDialog::applySelectedHunks()
+{
+    if (!m_allowRevert || m_currentPath.isEmpty() || m_fileDiffs.isEmpty() || !m_hunks) {
+        return;
+    }
+
+    QVector<int> selected;
+    for (int i = 0; i < m_hunks->count(); ++i) {
+        QListWidgetItem* item = m_hunks->item(i);
+        if (item->checkState() == Qt::Checked) {
+            selected.append(item->data(Qt::UserRole).toInt());
+        }
+    }
+
+    const QString patch = buildHunkPatch(m_fileDiffs.first(), selected);
+    if (QMessageBox::question(this, tr("Apply Hunks"),
+                              tr("Apply %1 selected hunk(s) to %2?").arg(selected.size()).arg(m_currentPath),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    m_git->runCommand({QStringLiteral("checkout"), QStringLiteral("--"), m_currentPath},
+                      [this, patch](int code, const QByteArray&, const QByteArray& error) {
+                          if (code != 0) {
+                              m_status->setText(QString::fromUtf8(error));
+                              return;
+                          }
+                          if (patch.isEmpty()) {
+                              m_status->setText(tr("All hunks reverted"));
+                              refresh();
+                              return;
+                          }
+                          m_git->runCommand({QStringLiteral("apply")}, patch.toUtf8(),
+                                            [this](int applyCode, const QByteArray&, const QByteArray& applyError) {
+                                                m_status->setText(applyCode == 0 ? tr("Applied selected hunks")
+                                                                                 : QString::fromUtf8(applyError));
+                                                refresh();
+                                            });
+                      });
 }
 
 void DiffReviewDialog::revertSelected()

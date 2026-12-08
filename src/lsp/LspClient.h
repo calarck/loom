@@ -75,7 +75,9 @@ signals:
 private:
     using ResponseHandler = std::function<void(const QJsonValue& result, const QJsonObject& error)>;
 
-    void sendRequest(const QString& method, const QJsonObject& params, ResponseHandler handler);
+    int sendRequest(const QString& method, const QJsonObject& params, ResponseHandler handler);
+    int sendCancellableRequest(const QString& key, const QString& method, const QJsonObject& params,
+                               ResponseHandler handler);
     void sendNotification(const QString& method, const QJsonObject& params);
     void onMessage(const QJsonObject& message);
     void onTransportStarted();
@@ -97,6 +99,7 @@ private:
     LspServerConfig m_config;
     JsonRpcTransport* m_transport = nullptr;
     QHash<int, ResponseHandler> m_pending;
+    QHash<QString, int> m_lastRequestByKey;
     QHash<QString, QString> m_pendingOpens;
     QHash<QString, QString> m_lastSentText;
     QHash<QString, int> m_versions;

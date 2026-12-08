@@ -27,13 +27,16 @@
 - [x] ACP 任务持久化、消息队列、模型/模式选择
 - [x] ACP 会话恢复（session/load）与子 Agent 事件
 - [x] ACP diff 审查与 worktree 隔离
+- [x] ACP 逐块接受/拒绝 diff
 - [x] 内置终端（VT 仿真、PTY、滚动缓冲、选择复制）
 - [x] Git 面板（状态、diff、提交、分支、日志）
+- [x] Git Blame、冲突解决、按 hunk 暂存
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
 - [x] Node.js 调试适配器（需 Node.js 22+）
 - [x] MCP Server（stdio + HTTP/SSE + GUI 桥接，文件/搜索/Git + IDE 工具）
 - [x] 全项目搜索 + Search Everywhere
+- [x] 搜索索引、终端 damage 重绘、延迟启动、LSP 请求取消
 - [x] 设置、键位预设、中文翻译
 - [x] 欢迎页、最近项目、会话恢复
 - [x] 项目信任 / 受限模式

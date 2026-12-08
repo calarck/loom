@@ -58,6 +58,7 @@
 #include <QStyle>
 #include <QTabWidget>
 #include <QTextCursor>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -197,12 +198,9 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
 
-    setupMcpServer();
-
     connect(m_pluginManager, &PluginManager::pluginsChanged, this, &MainWindow::refreshPluginContributions);
     connect(m_pluginManager, &PluginManager::commandOutput, this,
             [this](const QString& text) { statusBar()->showMessage(text, 5000); });
-    applyProjectTrust();
 
     const Settings& settings = SettingsService::instance().settings();
     m_themeVariant = Theme::fromName(settings.theme);
@@ -212,13 +210,18 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     updateWindowTitle();
     updateStatusBar();
 
-    if (m_sessionEnabled && restoreSession()) {
-        return;
-    }
+    QTimer::singleShot(0, this, [this] {
+        applyProjectTrust();
+        setupMcpServer();
 
-    if (m_editorArea) {
-        m_editorArea->showWelcome(SettingsService::instance().settings().recentProjects);
-    }
+        if (m_sessionEnabled && restoreSession()) {
+            return;
+        }
+
+        if (m_editorArea) {
+            m_editorArea->showWelcome(SettingsService::instance().settings().recentProjects);
+        }
+    });
 }
 
 MainWindow::~MainWindow() = default;
@@ -397,6 +400,20 @@ void MainWindow::createActions()
     m_checkUpdatesAction = new QAction(tr("Check for &Updates..."), this);
     connect(m_checkUpdatesAction, &QAction::triggered, this, &MainWindow::checkForUpdates);
 
+    m_gitBlameAction = new QAction(tr("Git &Blame"), this);
+    m_gitBlameAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+B")));
+    connect(m_gitBlameAction, &QAction::triggered, this, [this] {
+        if (!m_gitPanel || !m_editorArea) {
+            return;
+        }
+        const QString path = m_editorArea->currentPath();
+        if (path.isEmpty()) {
+            return;
+        }
+        m_toolWindowTabs->setCurrentWidget(m_gitPanel);
+        m_gitPanel->showBlame(path);
+    });
+
     m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
     m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
     connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
@@ -459,6 +476,8 @@ void MainWindow::createActions()
     m_actionRegistry->registerAction(QStringLiteral("view.closeSplit"), m_closeSplitAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+F4"))});
     m_actionRegistry->registerAction(QStringLiteral("help.checkUpdates"), m_checkUpdatesAction, tr("Help"), {});
+    m_actionRegistry->registerAction(QStringLiteral("git.blame"), m_gitBlameAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Alt+B"))});
 }
 
 void MainWindow::createMenus()
@@ -554,6 +573,7 @@ void MainWindow::createMenus()
     viewMenu->addAction(m_splitRightAction);
     viewMenu->addAction(m_splitDownAction);
     viewMenu->addAction(m_closeSplitAction);
+    viewMenu->addAction(m_gitBlameAction);
 
     QMenu* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_runAction);

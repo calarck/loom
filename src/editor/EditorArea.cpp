@@ -254,6 +254,7 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
         doc->diskHash = hashBytes(data);
         doc->encoding = decoded.encoding;
         doc->bom = decoded.bom;
+        doc->diskModified = fileInfo.lastModified().toMSecsSinceEpoch();
         if (!m_watcher->files().contains(absolutePath)) {
             m_watcher->addPath(absolutePath);
         }
@@ -318,6 +319,7 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
     doc->path = QFileInfo(path).absoluteFilePath();
     doc->title = QFileInfo(path).fileName();
     doc->diskHash = hashBytes(data);
+    doc->diskModified = QFileInfo(doc->path).lastModified().toMSecsSinceEpoch();
     if (doc->changeTimer) {
         doc->changeTimer->stop();
     }
@@ -626,6 +628,21 @@ void EditorArea::processPendingWatches()
             m_watcher->addPath(path);
         }
 
+        const QFileInfo info(path);
+        if (info.exists()) {
+            const qint64 modified = info.lastModified().toMSecsSinceEpoch();
+            bool unchanged = false;
+            for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+                if (it->path == path && it->diskModified == modified) {
+                    unchanged = true;
+                    break;
+                }
+            }
+            if (unchanged) {
+                continue;
+            }
+        }
+
         auto* watcher = new QFutureWatcher<QByteArray>(this);
         watcher->setProperty("loomPath", path);
         connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
@@ -703,6 +720,7 @@ void EditorArea::handleExternalChange(const QString& path, const QByteArray& dat
         reloadDocument(*doc, data);
     } else if (box.clickedButton() == keep) {
         doc->diskHash = diskHash;
+        doc->diskModified = QFileInfo(path).lastModified().toMSecsSinceEpoch();
         if (!m_watcher->files().contains(path)) {
             m_watcher->addPath(path);
         }
@@ -721,6 +739,7 @@ void EditorArea::reloadDocument(OpenDocument& doc, const QByteArray& data)
     doc.diskHash = hashBytes(data);
     doc.encoding = decoded.encoding;
     doc.bom = decoded.bom;
+    doc.diskModified = QFileInfo(doc.path).lastModified().toMSecsSinceEpoch();
 
     editor->setPlainText(decoded.text);
     editor->document()->setModified(false);

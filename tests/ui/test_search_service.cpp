@@ -137,6 +137,21 @@ void TestSearchService::fileList()
     }
     QVERIFY(hasSource);
     QVERIFY(!hasIgnored);
+    QVERIFY(service.hasIndex());
+
+    QVector<SearchMatch> matches;
+    bool finished = false;
+    connect(&service, &SearchService::searchFinished, this,
+            [&](const QVector<SearchMatch>& value, bool, const QString&) {
+                matches = value;
+                finished = true;
+            });
+
+    SearchOptions options;
+    options.query = QStringLiteral("hello");
+    service.search(options);
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QCOMPARE(matches.size(), 3);
 }
 
 QTEST_GUILESS_MAIN(TestSearchService)

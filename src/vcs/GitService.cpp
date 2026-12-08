@@ -109,6 +109,13 @@ namespace loom {
 
 GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProcess(this))
 {
+    connect(m_process, &QProcess::started, this, [this] {
+        if (!m_currentInput.isEmpty()) {
+            m_process->write(m_currentInput);
+            m_process->closeWriteChannel();
+            m_currentInput.clear();
+        }
+    });
     connect(m_process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
             [this](int, QProcess::ExitStatus) { finishCurrent(); });
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -218,6 +225,50 @@ void GitService::requestCommitDiff(const QString& hash)
             });
 }
 
+void GitService::requestBlame(const QString& path)
+{
+    enqueue({QStringLiteral("blame"), QStringLiteral("--line-porcelain"), QStringLiteral("--"), path},
+            [this, path](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error));
+                    return;
+                }
+
+                QVector<GitBlameLine> lines;
+                QString hash;
+                QString author;
+                QString summary;
+                qint64 timestamp = 0;
+                int finalLine = 0;
+
+                for (const QByteArray& raw : output.split('\n')) {
+                    if (raw.startsWith('\t')) {
+                        lines.append(GitBlameLine{finalLine, hash.left(8), author, summary,
+                                                  QDateTime::fromSecsSinceEpoch(timestamp),
+                                                  QString::fromUtf8(raw.mid(1))});
+                        continue;
+                    }
+                    if (raw.isEmpty()) {
+                        continue;
+                    }
+
+                    const QList<QByteArray> fields = raw.split(' ');
+                    if (fields.size() >= 3 && fields.at(0).size() == 40) {
+                        hash = QString::fromUtf8(fields.at(0));
+                        finalLine = fields.at(2).toInt();
+                    } else if (raw.startsWith("author ")) {
+                        author = QString::fromUtf8(raw.mid(7));
+                    } else if (raw.startsWith("summary ")) {
+                        summary = QString::fromUtf8(raw.mid(8));
+                    } else if (raw.startsWith("author-time ")) {
+                        timestamp = raw.mid(12).toLongLong();
+                    }
+                }
+
+                emit blameReady(path, lines);
+            });
+}
+
 void GitService::checkoutBranch(const QString& branch)
 {
     enqueue({QStringLiteral("checkout"), branch}, [this, branch](int code, const QByteArray&, const QByteArray& error) {
@@ -287,9 +338,14 @@ void GitService::runCommand(const QStringList& arguments, CommandCallback callba
     enqueue(arguments, std::move(callback));
 }
 
-void GitService::enqueue(const QStringList& arguments, Callback callback)
+void GitService::runCommand(const QStringList& arguments, const QByteArray& input, CommandCallback callback)
 {
-    m_jobs.enqueue(Job{arguments, std::move(callback)});
+    enqueue(arguments, std::move(callback), input);
+}
+
+void GitService::enqueue(const QStringList& arguments, Callback callback, const QByteArray& input)
+{
+    m_jobs.enqueue(Job{arguments, input, std::move(callback)});
     runNext();
 }
 
@@ -302,6 +358,7 @@ void GitService::runNext()
     m_busy = true;
     Job job = m_jobs.dequeue();
     m_current = std::move(job.callback);
+    m_currentInput = job.input;
     m_process->setWorkingDirectory(m_root);
     m_process->start(QStringLiteral("git"), job.arguments);
 }
