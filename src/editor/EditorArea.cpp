@@ -4,6 +4,7 @@
 #include "editor/EditorArea.h"
 
 #include "editor/CodeEditor.h"
+#include "workbench/WelcomeWidget.h"
 
 #include <QAbstractButton>
 #include <QCryptographicHash>
@@ -67,6 +68,23 @@ QStringList EditorArea::openPaths() const
     return paths;
 }
 
+bool EditorArea::activatePath(const QString& path)
+{
+    for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
+        if (it->path == path) {
+            setCurrentWidget(it->editor);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool EditorArea::currentIsLargeFile() const
+{
+    const OpenDocument* doc = documentFor(currentEditor());
+    return doc && doc->largeFile;
+}
+
 CodeEditor* EditorArea::newDocument()
 {
     if (CodeEditor* editor = currentEditor()) {
@@ -92,6 +110,18 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
     }
 
     QString error;
+    const QFileInfo fileInfo(absolutePath);
+    constexpr qint64 kLargeFileThreshold = 20LL * 1024 * 1024;
+    constexpr qint64 kMaxFileSize = 200LL * 1024 * 1024;
+
+    if (fileInfo.size() > kMaxFileSize) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("File is too large to open: %1").arg(absolutePath);
+        }
+        return nullptr;
+    }
+    const bool largeFile = fileInfo.size() > kLargeFileThreshold;
+
     const QByteArray data = readFileBytes(absolutePath, &error);
     if (!error.isEmpty()) {
         if (errorMessage) {
@@ -106,7 +136,7 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
     }
 
     const QString lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
-    CodeEditor* editor = createEditor(text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName());
+    CodeEditor* editor = createEditor(text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName(), largeFile);
 
     if (OpenDocument* doc = documentFor(editor)) {
         doc->diskHash = hashBytes(data);
@@ -145,6 +175,10 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
 {
     OpenDocument* doc = documentFor(editor);
     if (!doc) {
+        return false;
+    }
+    if (doc->largeFile) {
+        QMessageBox::information(this, tr("Loom"), tr("Large files are opened read-only."));
         return false;
     }
 
@@ -255,9 +289,37 @@ void EditorArea::refreshLanguageModes()
     }
 }
 
+void EditorArea::showWelcome(const QStringList& recentProjects)
+{
+    if (m_welcome) {
+        setCurrentWidget(m_welcome);
+        return;
+    }
+
+    m_welcome = new WelcomeWidget(recentProjects, this);
+    connect(m_welcome, &WelcomeWidget::openProjectRequested, this, &EditorArea::welcomeOpenProjectRequested);
+    connect(m_welcome, &WelcomeWidget::openFolderRequested, this, &EditorArea::welcomeOpenFolderRequested);
+    connect(m_welcome, &WelcomeWidget::newFileRequested, this, &EditorArea::welcomeNewFileRequested);
+
+    const int index = addTab(m_welcome, tr("Welcome"));
+    setCurrentIndex(index);
+}
+
 void EditorArea::closeTab(int index)
 {
-    auto* editor = qobject_cast<CodeEditor*>(widget(index));
+    QWidget* page = widget(index);
+    if (page && page == m_welcome) {
+        removeTab(index);
+        m_welcome->deleteLater();
+        m_welcome = nullptr;
+        if (count() == 0) {
+            newDocument();
+        }
+        emit currentDocumentChanged();
+        return;
+    }
+
+    auto* editor = qobject_cast<CodeEditor*>(page);
     if (!editor) {
         return;
     }
@@ -284,8 +346,17 @@ void EditorArea::closeTab(int index)
 }
 
 CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, const QString& lineEnding,
-                                     const QString& title)
+                                     const QString& title, bool largeFile)
 {
+    if (m_welcome) {
+        const int welcomeIndex = indexOf(m_welcome);
+        if (welcomeIndex >= 0) {
+            removeTab(welcomeIndex);
+        }
+        m_welcome->deleteLater();
+        m_welcome = nullptr;
+    }
+
     auto* editor = new CodeEditor(this);
     editor->setPlainText(text);
     editor->document()->setModified(false);
@@ -298,18 +369,24 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     doc.path = path;
     doc.title = title;
     doc.lineEnding = lineEnding;
+    doc.largeFile = largeFile;
     m_documents.insert(editor, doc);
 
     connectEditor(editor);
     updateTabTitle(editor);
     setTabToolTip(index, path.isEmpty() ? title : QDir::toNativeSeparators(path));
-    editor->setLanguageForPath(path);
+
+    if (largeFile) {
+        editor->setLargeFileMode(true);
+    } else {
+        editor->setLanguageForPath(path);
+    }
 
     if (!path.isEmpty() && !m_watcher->files().contains(path)) {
         m_watcher->addPath(path);
     }
 
-    if (!path.isEmpty()) {
+    if (!path.isEmpty() && !largeFile) {
         emit documentOpened(path, text);
     }
 
@@ -361,6 +438,9 @@ void EditorArea::updateTabTitle(CodeEditor* editor)
     }
 
     QString title = doc->title.isEmpty() ? tr("Untitled") : doc->title;
+    if (doc->largeFile) {
+        title += tr(" [large]");
+    }
     if (editor->document()->isModified()) {
         title += QLatin1Char('*');
     }
@@ -524,7 +604,9 @@ void EditorArea::reloadDocument(OpenDocument& doc, const QByteArray& data)
     cursor.setPosition(qMin(position, qMax(0, editor->document()->characterCount() - 1)));
     editor->setTextCursor(cursor);
     editor->verticalScrollBar()->setValue(scrollValue);
-    editor->setLanguageForPath(doc.path);
+    if (!doc.largeFile) {
+        editor->setLanguageForPath(doc.path);
+    }
     updateTabTitle(editor);
 
     if (!doc.path.isEmpty() && !m_watcher->files().contains(doc.path)) {

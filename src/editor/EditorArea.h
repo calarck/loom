@@ -17,6 +17,7 @@ class QTimer;
 namespace loom {
 
 class CodeEditor;
+class WelcomeWidget;
 
 struct OpenDocument
 {
@@ -25,6 +26,7 @@ struct OpenDocument
     QString title;
     QString lineEnding = QStringLiteral("LF");
     QByteArray diskHash;
+    bool largeFile = false;
 };
 
 class EditorArea : public QTabWidget
@@ -39,6 +41,8 @@ public:
     QString currentPath() const;
     QString currentLineEnding() const;
     QStringList openPaths() const;
+    bool activatePath(const QString& path);
+    bool currentIsLargeFile() const;
 
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
@@ -52,6 +56,7 @@ public:
     bool applyWorkspaceEdit(const WorkspaceEdit& edit);
     void applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize);
     void refreshLanguageModes();
+    void showWelcome(const QStringList& recentProjects);
 
 public slots:
     void closeTab(int index);
@@ -64,10 +69,14 @@ signals:
     void documentSaved(const QString& path, const QString& text);
     void documentClosed(const QString& path);
     void breakpointToggled(const QString& path, int line, bool enabled);
+    void welcomeOpenProjectRequested(const QString& path);
+    void welcomeOpenFolderRequested();
+    void welcomeNewFileRequested();
     void statusMessage(const QString& message);
 
 private:
-    CodeEditor* createEditor(const QString& text, const QString& path, const QString& lineEnding, const QString& title);
+    CodeEditor* createEditor(const QString& text, const QString& path, const QString& lineEnding, const QString& title,
+                             bool largeFile = false);
     OpenDocument* documentFor(CodeEditor* editor);
     const OpenDocument* documentFor(CodeEditor* editor) const;
     void connectEditor(CodeEditor* editor);
@@ -82,6 +91,7 @@ private:
     static QByteArray hashBytes(const QByteArray& data);
 
     QHash<CodeEditor*, OpenDocument> m_documents;
+    WelcomeWidget* m_welcome = nullptr;
     QFileSystemWatcher* m_watcher = nullptr;
     QTimer* m_watchTimer = nullptr;
     QSet<QString> m_pendingWatchedPaths;

@@ -4,8 +4,10 @@
 #include "acp/AgentTaskStore.h"
 #include "core/LanguageDetector.h"
 #include "keymap/ActionRegistry.h"
+#include "notifications/NotificationService.h"
 #include "plugin/PluginManager.h"
 #include "settings/Settings.h"
+#include "workbench/Theme.h"
 
 #include <QAction>
 #include <QDir>
@@ -31,6 +33,9 @@ TEST_CASE("settings survive a TOML round trip")
     settings.editorFontSize = 14;
     settings.tabSize = 2;
     settings.keyOverrides.insert(QStringLiteral("edit.find"), QStringLiteral("Ctrl+Shift+F"));
+    settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
+    settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
+                                    ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
 
     service.setSettings(settings);
     service.save();
@@ -45,6 +50,8 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.editorFontSize == 14);
     REQUIRE(loaded.tabSize == 2);
     REQUIRE(loaded.keyOverrides.value(QStringLiteral("edit.find")) == QStringLiteral("Ctrl+Shift+F"));
+    REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));
+    REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
 
     service.setConfigPathForTests({});
 }
@@ -54,6 +61,32 @@ TEST_CASE("shortcut lists serialize")
     const QList<QKeySequence> shortcuts{QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)};
     const QString text = ActionRegistry::shortcutsToString(shortcuts);
     REQUIRE(ActionRegistry::shortcutsFromString(text) == shortcuts);
+}
+
+TEST_CASE("theme variants include high contrast")
+{
+    const ThemeTokens highContrast = Theme::tokens(Theme::Variant::HighContrast);
+    REQUIRE(highContrast.frame == QColor(QStringLiteral("#000000")));
+    REQUIRE(highContrast.text == QColor(QStringLiteral("#ffffff")));
+    REQUIRE(Theme::fromName(QStringLiteral("high-contrast")) == Theme::Variant::HighContrast);
+    REQUIRE(Theme::name(Theme::Variant::Light) == QStringLiteral("light"));
+}
+
+TEST_CASE("notification history and activation")
+{
+    NotificationService& service = NotificationService::instance();
+    service.clear();
+
+    bool activated = false;
+    service.notify(QStringLiteral("info"), QStringLiteral("Title"), QStringLiteral("Message"), QStringLiteral("Open"),
+                   [&activated] { activated = true; });
+
+    REQUIRE(service.history().size() == 1);
+    service.activate(service.history().first().id);
+    REQUIRE(activated);
+
+    service.clear();
+    REQUIRE(service.history().isEmpty());
 }
 
 TEST_CASE("agent tasks persist to disk")

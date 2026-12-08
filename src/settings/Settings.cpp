@@ -83,6 +83,33 @@ void SettingsService::load()
                 }
             }
         }
+        if (const toml::table* trust = table["project_trust"].as_table()) {
+            for (const auto& [key, value] : *trust) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectTrust.insert(QString::fromStdString(std::string(key.str())),
+                                                   QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* sessions = table["project_sessions"].as_table()) {
+            for (const auto& [key, value] : *sessions) {
+                const toml::table* session = value.as_table();
+                if (!session) {
+                    continue;
+                }
+
+                ProjectSession data;
+                data.activeFile = QString::fromStdString((*session)["active_file"].value<std::string>().value_or(""));
+                if (const toml::array* files = (*session)["open_files"].as_array()) {
+                    for (const auto& file : *files) {
+                        if (auto text = file.value<std::string>()) {
+                            data.openFiles.append(QString::fromStdString(*text));
+                        }
+                    }
+                }
+                m_settings.projectSessions.insert(QString::fromStdString(std::string(key.str())), data);
+            }
+        }
     } catch (const toml::parse_error& error) {
         qWarning() << "Failed to parse settings:" << QString::fromStdString(std::string(error.description()));
     }
@@ -106,6 +133,24 @@ void SettingsService::save()
     toml::array enabledPlugins;
     for (const QString& plugin : m_settings.enabledPlugins) {
         enabledPlugins.push_back(plugin.toStdString());
+    }
+
+    toml::table projectTrust;
+    for (auto it = m_settings.projectTrust.cbegin(); it != m_settings.projectTrust.cend(); ++it) {
+        projectTrust.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectSessions;
+    for (auto it = m_settings.projectSessions.cbegin(); it != m_settings.projectSessions.cend(); ++it) {
+        toml::array files;
+        for (const QString& file : it.value().openFiles) {
+            files.push_back(file.toStdString());
+        }
+        projectSessions.insert(it.key().toStdString(),
+                               toml::table{
+                                   {QStringLiteral("open_files").toStdString(), std::move(files)},
+                                   {QStringLiteral("active_file").toStdString(), it.value().activeFile.toStdString()},
+                               });
     }
 
     const toml::table table{
@@ -134,6 +179,8 @@ void SettingsService::save()
          toml::table{
              {QStringLiteral("enabled").toStdString(), std::move(enabledPlugins)},
          }},
+        {QStringLiteral("project_trust").toStdString(), std::move(projectTrust)},
+        {QStringLiteral("project_sessions").toStdString(), std::move(projectSessions)},
     };
 
     std::ofstream stream(path.toStdString());

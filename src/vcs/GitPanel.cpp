@@ -3,6 +3,8 @@
 
 #include "vcs/GitPanel.h"
 
+#include "notifications/NotificationService.h"
+
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -147,6 +149,8 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
         m_messageLabel->setText(message);
         if (success) {
             m_commitMessage->clear();
+        } else {
+            NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
         }
     });
 }

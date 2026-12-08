@@ -32,6 +32,8 @@ public:
     void showFindBar();
     void showReplaceBar();
     void setDiagnostics(const QVector<Diagnostic>& diagnostics);
+    void setLargeFileMode(bool enabled);
+    bool isLargeFileMode() const;
     void showCompletion(const QVector<CompletionItem>& items);
     void applyTextEdits(const QVector<TextEdit>& edits);
     void jumpTo(int line, int column);
@@ -66,6 +68,7 @@ private:
     QVector<Diagnostic> m_diagnostics;
     QSet<int> m_breakpoints;
     int m_tabSize = 4;
+    bool m_largeFileMode = false;
     void positionFindBar();
 };
 

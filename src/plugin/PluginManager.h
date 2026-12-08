@@ -43,6 +43,7 @@ struct PluginInfo
     QHash<QString, QColor> themeOverrides;
     QHash<QString, QString> icons;
     QVector<PluginLanguage> languages;
+    QStringList capabilities;
     QString runtimeProgram;
     QStringList runtimeArguments;
     QString wasmModule;

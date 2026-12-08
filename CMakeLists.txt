@@ -129,6 +129,10 @@ add_library(loom_lib STATIC
     src/mcp/McpStdioBridge.h
     src/mcp/McpWorkspace.cpp
     src/mcp/McpWorkspace.h
+    src/notifications/NotificationService.cpp
+    src/notifications/NotificationService.h
+    src/notifications/NotificationsPanel.cpp
+    src/notifications/NotificationsPanel.h
     src/plugin/PluginHost.cpp
     src/plugin/PluginHost.h
     src/plugin/PluginManager.cpp
@@ -167,6 +171,8 @@ add_library(loom_lib STATIC
     src/workbench/SettingsDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
+    src/workbench/WelcomeWidget.cpp
+    src/workbench/WelcomeWidget.h
 )
 
 target_include_directories(loom_lib PUBLIC src)
@@ -195,6 +201,8 @@ endif()
 # ---------------------------------------------------------------------------
 
 qt_add_executable(loom
+    src/app/CrashHandler.cpp
+    src/app/CrashHandler.h
     src/app/main.cpp
     resources/resources.qrc
 )
@@ -216,6 +224,25 @@ install(TARGETS loom
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+option(LOOM_DEPLOY_QT "Bundle Qt libraries with the build using platform tools" OFF)
+if(LOOM_DEPLOY_QT)
+    if(WIN32)
+        find_program(WINDEPLOYQT_EXECUTABLE windeployqt)
+        if(WINDEPLOYQT_EXECUTABLE)
+            add_custom_command(TARGET loom POST_BUILD
+                COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations "$<TARGET_FILE:loom>"
+            )
+        endif()
+    elseif(APPLE)
+        find_program(MACDEPLOYQT_EXECUTABLE macdeployqt)
+        if(MACDEPLOYQT_EXECUTABLE)
+            add_custom_command(TARGET loom POST_BUILD
+                COMMAND "${MACDEPLOYQT_EXECUTABLE}" "$<TARGET_BUNDLE_DIR:loom>" -always-overwrite
+            )
+        endif()
+    endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # Packaging
@@ -342,6 +369,8 @@ add_executable(loom_editor_bench
     tests/bench/editor_bench.cpp
 )
 target_link_libraries(loom_editor_bench PRIVATE loom_lib)
+add_test(NAME loom_editor_bench COMMAND loom_editor_bench --check)
+set_tests_properties(loom_editor_bench PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

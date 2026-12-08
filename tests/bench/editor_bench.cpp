@@ -52,5 +52,13 @@ int main(int argc, char* argv[])
                              .arg(p95, 0, 'f', 2)
                              .arg(maximum, 0, 'f', 2);
 
+    if (app.arguments().contains(QStringLiteral("--check"))) {
+        const bool ok = openMs < 500.0 && p95 < 8.0;
+        if (!ok) {
+            qWarning() << "Editor performance gate failed";
+        }
+        return ok ? 0 : 1;
+    }
+
     return 0;
 }

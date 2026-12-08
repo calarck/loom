@@ -53,11 +53,14 @@ public:
     {
         Light,
         Dark,
+        HighContrast,
     };
 
     static ThemeTokens tokens(Variant variant);
     static SyntaxColors syntaxColors(Variant variant);
     static Variant currentVariant();
+    static Variant fromName(const QString& name);
+    static QString name(Variant variant);
     static void setTokenOverrides(const QHash<QString, QColor>& overrides);
     static QHash<QString, QColor> tokenOverrides();
     static void apply(QApplication& app, Variant variant);

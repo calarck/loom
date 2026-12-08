@@ -70,6 +70,7 @@ void TestPluginHost::executeCommand()
     PluginManager manager;
     manager.setSearchPaths({dir.filePath(QStringLiteral("plugins"))});
     QCOMPARE(manager.plugins().size(), 1);
+    QVERIFY(manager.plugins().first().capabilities.contains(QStringLiteral("runtime")));
     manager.setEnabled(QStringLiteral("sample.commands"), true);
 
     QString result;

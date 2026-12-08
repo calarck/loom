@@ -54,6 +54,7 @@ TerminalView::TerminalView(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setAttribute(Qt::WA_InputMethodEnabled);
+    setAccessibleName(tr("Terminal"));
 
     m_baseFont.setPointSize(11);
 

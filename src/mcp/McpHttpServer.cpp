@@ -17,6 +17,8 @@
 #include <QTcpSocket>
 #include <QUuid>
 
+#include <utility>
+
 namespace loom {
 
 McpHttpServer::McpHttpServer(McpServer* mcp, QObject* parent)
@@ -182,6 +184,20 @@ void McpHttpServer::handleRequest(QTcpSocket* socket, const QByteArray& method, 
         return;
     }
 
+    if (method == "GET") {
+        const QByteArray authorization = headers.value("authorization");
+        if (authorization != "Bearer " + m_token.toUtf8()) {
+            sendResponse(socket, 401, "Unauthorized", QByteArrayLiteral("{\"error\":\"unauthorized\"}"));
+            return;
+        }
+        if (!headers.value("accept").contains("text/event-stream")) {
+            sendResponse(socket, 406, "Not Acceptable", QByteArrayLiteral("{\"error\":\"use text/event-stream\"}"));
+            return;
+        }
+        startSse(socket);
+        return;
+    }
+
     if (method != "POST") {
         sendResponse(socket, 405, "Method Not Allowed", QByteArrayLiteral("{\"error\":\"use POST\"}"));
         return;
@@ -227,6 +243,29 @@ void McpHttpServer::handleRequest(QTcpSocket* socket, const QByteArray& method, 
     const QJsonDocument responseDocument =
         responses.size() == 1 ? QJsonDocument(responses.first().toObject()) : QJsonDocument(responses);
     sendResponse(socket, 200, "OK", responseDocument.toJson(QJsonDocument::Compact));
+}
+
+void McpHttpServer::broadcastNotification(const QJsonObject& message)
+{
+    const QByteArray payload = QJsonDocument(message).toJson(QJsonDocument::Compact);
+    const QByteArray event = "event: message\ndata: " + payload + "\n\n";
+
+    for (QTcpSocket* socket : std::as_const(m_sseClients)) {
+        if (socket->state() == QAbstractSocket::ConnectedState) {
+            socket->write(event);
+        }
+    }
+}
+
+void McpHttpServer::startSse(QTcpSocket* socket)
+{
+    socket->write("HTTP/1.1 200 OK\r\n"
+                  "Content-Type: text/event-stream\r\n"
+                  "Cache-Control: no-cache\r\n"
+                  "Connection: keep-alive\r\n"
+                  "\r\n");
+    m_sseClients.append(socket);
+    connect(socket, &QTcpSocket::disconnected, this, [this, socket] { m_sseClients.removeAll(socket); });
 }
 
 void McpHttpServer::sendResponse(QTcpSocket* socket, int status, const QByteArray& reason, const QByteArray& body,

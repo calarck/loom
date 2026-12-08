@@ -12,6 +12,8 @@
 #include "lsp/LspManager.h"
 #include "mcp/McpHttpServer.h"
 #include "mcp/McpServer.h"
+#include "notifications/NotificationService.h"
+#include "notifications/NotificationsPanel.h"
 #include "plugin/PluginManager.h"
 #include "run/RunPanel.h"
 #include "search/SearchEverywhereDialog.h"
@@ -22,6 +24,7 @@
 #include "workbench/SettingsDialog.h"
 #include "workbench/Theme.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QButtonGroup>
@@ -46,6 +49,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QStyle>
@@ -108,7 +112,7 @@ QWidget* makeStripe(const QStringList& labels, int activeIndex)
 
 namespace loom {
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
+MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(parent), m_sessionEnabled(sessionEnabled)
 {
     setWindowTitle(tr("Loom"));
     resize(1440, 900);
@@ -117,8 +121,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     m_projectRoot = QDir::currentPath();
     m_actionRegistry = new ActionRegistry(this);
 
-    m_themeVariant = SettingsService::instance().settings().theme == QStringLiteral("light") ? Theme::Variant::Light
-                                                                                             : Theme::Variant::Dark;
+    m_themeVariant = Theme::fromName(SettingsService::instance().settings().theme);
     m_pluginManager = new PluginManager(this);
     m_pluginManager->setProjectRoot(m_projectRoot);
     Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
@@ -164,7 +167,6 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
     if (m_terminal) {
         m_terminal->setWorkingDirectory(m_projectRoot);
-        m_terminal->startShell();
     }
     if (m_gitPanel) {
         m_gitPanel->setRepositoryRoot(m_projectRoot);
@@ -183,20 +185,32 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         connect(m_editorArea, &EditorArea::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
     }
 
+    connect(m_editorArea, &EditorArea::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
+    connect(m_editorArea, &EditorArea::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
+    connect(m_editorArea, &EditorArea::welcomeNewFileRequested, this, &MainWindow::newFile);
+
     setupMcpServer();
 
     connect(m_pluginManager, &PluginManager::pluginsChanged, this, &MainWindow::refreshPluginContributions);
     connect(m_pluginManager, &PluginManager::commandOutput, this,
             [this](const QString& text) { statusBar()->showMessage(text, 5000); });
-    refreshPluginContributions();
+    applyProjectTrust();
 
     const Settings& settings = SettingsService::instance().settings();
-    m_themeVariant = settings.theme == QStringLiteral("light") ? Theme::Variant::Light : Theme::Variant::Dark;
+    m_themeVariant = Theme::fromName(settings.theme);
     m_actionRegistry->applyKeymap(settings.keymap, settings.keyOverrides);
     applyEditorSettings();
 
     updateWindowTitle();
     updateStatusBar();
+
+    if (m_sessionEnabled && restoreSession()) {
+        return;
+    }
+
+    if (m_editorArea) {
+        m_editorArea->showWelcome(SettingsService::instance().settings().recentProjects);
+    }
 }
 
 MainWindow::~MainWindow() = default;
@@ -204,6 +218,9 @@ MainWindow::~MainWindow() = default;
 void MainWindow::closeEvent(QCloseEvent* event)
 {
     if (maybeSave()) {
+        if (m_sessionEnabled) {
+            saveSession();
+        }
         event->accept();
     } else {
         event->ignore();
@@ -327,6 +344,9 @@ void MainWindow::createActions()
     m_settingsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     connect(m_settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
 
+    m_trustAction = new QAction(tr("Project &Trust..."), this);
+    connect(m_trustAction, &QAction::triggered, this, [this] { promptForTrust(m_projectRoot); });
+
     m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
     m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
     connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
@@ -372,6 +392,7 @@ void MainWindow::createActions()
     m_actionRegistry->registerAction(QStringLiteral("view.toggleTheme"), m_toggleThemeAction, tr("View"), {});
     m_actionRegistry->registerAction(QStringLiteral("view.settings"), m_settingsAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+,"))});
+    m_actionRegistry->registerAction(QStringLiteral("file.trust"), m_trustAction, tr("File"), {});
     m_actionRegistry->registerAction(QStringLiteral("view.searchEverywhere"), m_searchEverywhereAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+A"))});
 }
@@ -393,6 +414,8 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(m_openAction);
     fileMenu->addAction(m_openFolderAction);
+    m_recentProjectsMenu = fileMenu->addMenu(tr("Recent Projects"));
+    rebuildRecentProjectsMenu();
     fileMenu->addSeparator();
     fileMenu->addAction(m_saveAction);
     QAction* saveAsAction =
@@ -403,6 +426,8 @@ void MainWindow::createMenus()
     QAction* quitAction = addAction(fileMenu, tr("&Quit"), QKeySequence::Quit, this, &QWidget::close);
     m_actionRegistry->registerAction(QStringLiteral("file.quit"), quitAction, tr("File"),
                                      {QKeySequence(QKeySequence::Quit)});
+    fileMenu->insertAction(quitAction, m_trustAction);
+    fileMenu->insertSeparator(quitAction);
 
     QMenu* editMenu = menuBar()->addMenu(tr("&Edit"));
     editMenu->addAction(m_undoAction);
@@ -610,6 +635,9 @@ void MainWindow::createCentralArea()
 
     m_debugPanel = new DebugPanel(m_toolWindowTabs);
     m_toolWindowTabs->addTab(m_debugPanel, tr("Debug"));
+
+    m_notificationsPanel = new NotificationsPanel(m_toolWindowTabs);
+    m_toolWindowTabs->addTab(m_notificationsPanel, tr("Notifications"));
     rebuildProblems();
 
     centerSplitter->addWidget(m_editorArea);
@@ -640,6 +668,25 @@ void MainWindow::createCentralArea()
     mainSplitter->setSizes({280, 900, 360});
     centerSplitter->setSizes({600, 220});
 
+    m_restrictedBanner = new QFrame(central);
+    m_restrictedBanner->setObjectName(QStringLiteral("RestrictedBanner"));
+    auto* bannerLayout = new QHBoxLayout(m_restrictedBanner);
+    bannerLayout->setContentsMargins(8, 4, 8, 4);
+    bannerLayout->setSpacing(6);
+
+    m_restrictedLabel = new QLabel(m_restrictedBanner);
+    m_restrictedLabel->setObjectName(QStringLiteral("RestrictedText"));
+    m_restrictedLabel->setWordWrap(true);
+    bannerLayout->addWidget(m_restrictedLabel, 1);
+
+    auto* trustButton = new QToolButton(m_restrictedBanner);
+    trustButton->setText(tr("Trust Project"));
+    connect(trustButton, &QToolButton::clicked, this, [this] { promptForTrust(m_projectRoot); });
+    bannerLayout->addWidget(trustButton);
+
+    m_restrictedBanner->hide();
+    root->addWidget(m_restrictedBanner);
+
     root->addWidget(toolbarIsland);
     root->addWidget(mainSplitter, 1);
 
@@ -669,12 +716,16 @@ void MainWindow::createStatusBar()
     m_agentLabel = new QLabel(bar);
     m_agentLabel->setObjectName(QStringLiteral("StatusItem"));
 
+    m_trustLabel = new QLabel(bar);
+    m_trustLabel->setObjectName(QStringLiteral("StatusItem"));
+
     bar->addWidget(m_positionLabel);
     bar->addWidget(m_encodingLabel);
     bar->addWidget(m_lineEndingLabel);
     bar->addWidget(m_languageLabel);
     bar->addPermanentWidget(m_lspLabel);
     bar->addPermanentWidget(m_agentLabel);
+    bar->addPermanentWidget(m_trustLabel);
 }
 
 void MainWindow::newFile()
@@ -720,6 +771,14 @@ void MainWindow::openFolder()
     if (dir.isEmpty()) {
         return;
     }
+    openFolderPath(dir);
+}
+
+void MainWindow::openFolderPath(const QString& dir)
+{
+    if (m_sessionEnabled) {
+        saveSession();
+    }
 
     m_projectRoot = dir;
     m_projectModel->setRootPath(dir);
@@ -756,6 +815,17 @@ void MainWindow::openFolder()
             m_editorArea->refreshSyntaxThemes();
         }
     }
+
+    if (!SettingsService::instance().settings().projectTrust.contains(QFileInfo(dir).canonicalFilePath())) {
+        promptForTrust(dir);
+    }
+    applyProjectTrust();
+    addRecentProject(dir);
+
+    if (m_sessionEnabled) {
+        restoreSession();
+    }
+
     updateWindowTitle();
 }
 
@@ -774,7 +844,17 @@ void MainWindow::findText()
 
 void MainWindow::toggleTheme()
 {
-    m_themeVariant = m_themeVariant == Theme::Variant::Dark ? Theme::Variant::Light : Theme::Variant::Dark;
+    switch (m_themeVariant) {
+    case Theme::Variant::Dark:
+        m_themeVariant = Theme::Variant::Light;
+        break;
+    case Theme::Variant::Light:
+        m_themeVariant = Theme::Variant::HighContrast;
+        break;
+    case Theme::Variant::HighContrast:
+        m_themeVariant = Theme::Variant::Dark;
+        break;
+    }
     Theme::apply(*qApp, m_themeVariant);
     if (m_editorArea) {
         m_editorArea->refreshSyntaxThemes();
@@ -782,7 +862,7 @@ void MainWindow::toggleTheme()
     update();
 
     Settings settings = SettingsService::instance().settings();
-    settings.theme = m_themeVariant == Theme::Variant::Light ? QStringLiteral("light") : QStringLiteral("dark");
+    settings.theme = Theme::name(m_themeVariant);
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();
 }
@@ -797,7 +877,7 @@ void MainWindow::openSettings()
     }
 
     const Settings& settings = SettingsService::instance().settings();
-    m_themeVariant = settings.theme == QStringLiteral("light") ? Theme::Variant::Light : Theme::Variant::Dark;
+    m_themeVariant = Theme::fromName(settings.theme);
     Theme::apply(*qApp, m_themeVariant);
     if (m_editorArea) {
         m_editorArea->refreshSyntaxThemes();
@@ -857,6 +937,23 @@ void MainWindow::setupMcpServer()
     if (!m_mcpHttpServer->publishDiscovery(&error)) {
         qWarning() << "MCP discovery failed:" << error;
     }
+
+    connect(&NotificationService::instance(), &NotificationService::changed, this, [this] {
+        if (!m_mcpHttpServer) {
+            return;
+        }
+        const QVector<Notification> history = NotificationService::instance().history();
+        if (history.isEmpty()) {
+            return;
+        }
+        const Notification& notification = history.first();
+        m_mcpHttpServer->broadcastNotification(
+            QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                        {QStringLiteral("method"), QStringLiteral("notifications/message")},
+                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("level"), notification.severity},
+                                                               {QStringLiteral("logger"), notification.title},
+                                                               {QStringLiteral("data"), notification.message}}}});
+    });
 }
 
 void MainWindow::registerIdeTools()
@@ -1019,8 +1116,13 @@ void MainWindow::updateStatusBar()
     m_positionLabel->setText(tr("Ln %1, Col %2").arg(line).arg(column));
     m_encodingLabel->setText(tr("UTF-8"));
     m_lineEndingLabel->setText(m_editorArea->currentLineEnding());
-    m_languageLabel->setText(languageForPath(m_editorArea->currentPath()));
-    m_lspLabel->setText(m_lspManager ? m_lspManager->statusForPath(m_editorArea->currentPath()) : tr("LSP: off"));
+    if (m_editorArea->currentIsLargeFile()) {
+        m_languageLabel->setText(tr("Large File (read-only)"));
+        m_lspLabel->setText(tr("LSP: off"));
+    } else {
+        m_languageLabel->setText(languageForPath(m_editorArea->currentPath()));
+        m_lspLabel->setText(m_lspManager ? m_lspManager->statusForPath(m_editorArea->currentPath()) : tr("LSP: off"));
+    }
     m_agentLabel->setText(tr("ACP: idle"));
 }
 
@@ -1326,6 +1428,151 @@ void MainWindow::onRenameReady(const QString& path, const WorkspaceEdit& edit)
     }
 }
 
+void MainWindow::applyProjectTrust()
+{
+    const QString canonical = QFileInfo(m_projectRoot).canonicalFilePath();
+    const QString state = SettingsService::instance().settings().projectTrust.value(canonical);
+    m_restrictedMode = state != QStringLiteral("trusted");
+
+    if (m_restrictedBanner) {
+        m_restrictedBanner->setVisible(m_restrictedMode);
+    }
+    if (m_restrictedLabel) {
+        m_restrictedLabel->setText(
+            tr("Restricted Mode: %1 is not trusted. Agents, terminal, run and plugin commands are disabled.")
+                .arg(canonical));
+    }
+    if (m_trustLabel) {
+        m_trustLabel->setText(m_restrictedMode ? tr("Restricted") : tr("Trusted"));
+    }
+
+    if (m_acpPanel) {
+        m_acpPanel->setEnabled(!m_restrictedMode);
+        if (m_restrictedMode) {
+            m_acpPanel->stop();
+        }
+    }
+    if (m_terminal) {
+        m_terminal->setEnabled(!m_restrictedMode);
+        if (m_restrictedMode) {
+            m_terminal->stopShell();
+        } else {
+            m_terminal->startShell();
+        }
+    }
+    for (QAction* action : {m_runAction, m_runFileAction, m_startDebugAction, m_stopAction, m_stopDebugAction}) {
+        if (action) {
+            action->setEnabled(!m_restrictedMode);
+        }
+    }
+
+    refreshPluginContributions();
+}
+
+void MainWindow::promptForTrust(const QString& path)
+{
+    const QString canonical = QFileInfo(path).canonicalFilePath();
+
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Trust Project"));
+    box.setText(tr("Do you trust the contents of this project?"));
+    box.setInformativeText(tr("%1\n\nTrusting enables AI agents, terminal commands, build scripts and plugin code. "
+                              "Restricted mode only allows browsing and editing.")
+                               .arg(canonical));
+
+    QAbstractButton* trustButton = box.addButton(tr("Trust Project"), QMessageBox::AcceptRole);
+    QAbstractButton* restrictedButton = box.addButton(tr("Restricted Mode"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.exec();
+
+    Settings settings = SettingsService::instance().settings();
+    if (box.clickedButton() == trustButton) {
+        settings.projectTrust[canonical] = QStringLiteral("trusted");
+    } else if (box.clickedButton() == restrictedButton) {
+        settings.projectTrust[canonical] = QStringLiteral("restricted");
+    } else {
+        return;
+    }
+
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    applyProjectTrust();
+}
+
+bool MainWindow::restoreSession()
+{
+    if (!m_editorArea) {
+        return false;
+    }
+
+    const QString root = QFileInfo(m_projectRoot).canonicalFilePath();
+    const ProjectSession session = SettingsService::instance().settings().projectSessions.value(root);
+
+    int opened = 0;
+    for (const QString& path : session.openFiles) {
+        if (opened >= 40) {
+            break;
+        }
+        if (QFileInfo::exists(path) && m_editorArea->openFile(path)) {
+            ++opened;
+        }
+    }
+
+    if (!session.activeFile.isEmpty()) {
+        m_editorArea->activatePath(session.activeFile);
+    }
+    return opened > 0;
+}
+
+void MainWindow::saveSession()
+{
+    if (!m_editorArea) {
+        return;
+    }
+
+    Settings settings = SettingsService::instance().settings();
+    ProjectSession session;
+    session.openFiles = m_editorArea->openPaths();
+    session.activeFile = m_editorArea->currentPath();
+    settings.projectSessions.insert(QFileInfo(m_projectRoot).canonicalFilePath(), session);
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+}
+
+void MainWindow::addRecentProject(const QString& path)
+{
+    Settings settings = SettingsService::instance().settings();
+    settings.recentProjects.removeAll(path);
+    settings.recentProjects.prepend(path);
+    while (settings.recentProjects.size() > 20) {
+        settings.recentProjects.removeLast();
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    rebuildRecentProjectsMenu();
+}
+
+void MainWindow::rebuildRecentProjectsMenu()
+{
+    if (!m_recentProjectsMenu) {
+        return;
+    }
+
+    m_recentProjectsMenu->clear();
+    const QStringList recent = SettingsService::instance().settings().recentProjects;
+    if (recent.isEmpty()) {
+        QAction* empty = m_recentProjectsMenu->addAction(tr("No recent projects"));
+        empty->setEnabled(false);
+        return;
+    }
+
+    for (const QString& path : recent) {
+        QAction* action = m_recentProjectsMenu->addAction(QDir::toNativeSeparators(path));
+        connect(action, &QAction::triggered, this, [this, path] { openFolderPath(path); });
+    }
+}
+
 void MainWindow::refreshPluginContributions()
 {
     if (!m_pluginsMenu) {
@@ -1342,9 +1589,13 @@ void MainWindow::refreshPluginContributions()
             QAction* action = m_pluginsMenu->addAction(command.title.isEmpty() ? command.id : command.title);
             connect(action, &QAction::triggered, this, [this, id = command.id] {
                 m_pluginManager->executeCommand(id, [this](bool success, const QString& text) {
+                    if (!success) {
+                        NotificationService::instance().notify(QStringLiteral("error"), tr("Plugin"), text);
+                    }
                     statusBar()->showMessage(success ? text : tr("Plugin error: %1").arg(text), 6000);
                 });
             });
+            action->setEnabled(!m_restrictedMode);
             anyCommands = true;
         }
     }

@@ -13,6 +13,30 @@ QHash<QString, QColor> Theme::s_tokenOverrides;
 
 Theme::Variant Theme::currentVariant() { return s_variant; }
 
+Theme::Variant Theme::fromName(const QString& name)
+{
+    if (name == QStringLiteral("light")) {
+        return Variant::Light;
+    }
+    if (name == QStringLiteral("high-contrast")) {
+        return Variant::HighContrast;
+    }
+    return Variant::Dark;
+}
+
+QString Theme::name(Variant variant)
+{
+    switch (variant) {
+    case Variant::Light:
+        return QStringLiteral("light");
+    case Variant::HighContrast:
+        return QStringLiteral("high-contrast");
+    case Variant::Dark:
+        break;
+    }
+    return QStringLiteral("dark");
+}
+
 SyntaxColors Theme::syntaxColors(Variant variant)
 {
     if (variant == Variant::Light) {
@@ -32,6 +56,26 @@ SyntaxColors Theme::syntaxColors(Variant variant)
             .namespaceColor = QColor(QStringLiteral("#267f99")),
             .label = QColor(QStringLiteral("#00627a")),
             .builtin = QColor(QStringLiteral("#0033b3")),
+        };
+    }
+
+    if (variant == Variant::HighContrast) {
+        return SyntaxColors{
+            .keyword = QColor(QStringLiteral("#ffd700")),
+            .string = QColor(QStringLiteral("#7ee787")),
+            .comment = QColor(QStringLiteral("#b0b0b0")),
+            .number = QColor(QStringLiteral("#79c0ff")),
+            .type = QColor(QStringLiteral("#ffa657")),
+            .function = QColor(QStringLiteral("#d2a8ff")),
+            .variable = QColor(QStringLiteral("#ffffff")),
+            .constant = QColor(QStringLiteral("#ff7b72")),
+            .operatorColor = QColor(QStringLiteral("#ffffff")),
+            .punctuation = QColor(QStringLiteral("#ffffff")),
+            .preprocessor = QColor(QStringLiteral("#ffa657")),
+            .property = QColor(QStringLiteral("#d2a8ff")),
+            .namespaceColor = QColor(QStringLiteral("#79c0ff")),
+            .label = QColor(QStringLiteral("#ffa657")),
+            .builtin = QColor(QStringLiteral("#79c0ff")),
         };
     }
 
@@ -73,7 +117,7 @@ ThemeTokens Theme::tokens(Variant variant)
             .editorCurrentLine = QColor(QStringLiteral("#f2f4f8")),
             .editorGutter = QColor(QStringLiteral("#f7f8f9")),
         };
-    } else {
+    } else if (variant == Variant::Dark) {
         result = ThemeTokens{
             .frame = QColor(QStringLiteral("#26282c")),
             .island = QColor(QStringLiteral("#191a1c")),
@@ -87,6 +131,21 @@ ThemeTokens Theme::tokens(Variant variant)
             .editorText = QColor(QStringLiteral("#d1d3d9")),
             .editorCurrentLine = QColor(QStringLiteral("#1f2024")),
             .editorGutter = QColor(QStringLiteral("#1b1c1f")),
+        };
+    } else {
+        result = ThemeTokens{
+            .frame = QColor(QStringLiteral("#000000")),
+            .island = QColor(QStringLiteral("#0a0a0a")),
+            .elevated = QColor(QStringLiteral("#141414")),
+            .text = QColor(QStringLiteral("#ffffff")),
+            .textMuted = QColor(QStringLiteral("#c0c0c0")),
+            .accent = QColor(QStringLiteral("#ffd700")),
+            .border = QColor(QStringLiteral("#ffffff")),
+            .selection = QColor(QStringLiteral("#0050a0")),
+            .editorBackground = QColor(QStringLiteral("#000000")),
+            .editorText = QColor(QStringLiteral("#ffffff")),
+            .editorCurrentLine = QColor(QStringLiteral("#1a1a1a")),
+            .editorGutter = QColor(QStringLiteral("#000000")),
         };
     }
 
@@ -308,8 +367,7 @@ QFrame#CompletionPopup {
     background: {elevated};
     border: 1px solid {border};
     border-radius: 6px;
-}
-QFrame#CompletionPopup QListWidget {
+}QFrame#CompletionPopup QListWidget {
     background: transparent;
     border: none;
 }
@@ -348,6 +406,14 @@ QScrollBar::handle:horizontal {
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     width: 0;
+}
+QFrame#RestrictedBanner {
+    background: {elevated};
+    border: 1px solid {accent};
+    border-radius: 6px;
+}
+QLabel#RestrictedText {
+    color: {text};
 }
 QStatusBar {
     background: {frame};

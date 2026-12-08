@@ -14,6 +14,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStackedWidget>
@@ -69,7 +70,8 @@ QWidget* SettingsDialog::buildAppearancePage()
     m_theme = new QComboBox(page);
     m_theme->addItem(tr("Dark"), QStringLiteral("dark"));
     m_theme->addItem(tr("Light"), QStringLiteral("light"));
-    m_theme->setCurrentIndex(m_originalSettings.theme == QStringLiteral("light") ? 1 : 0);
+    m_theme->addItem(tr("High Contrast"), QStringLiteral("high-contrast"));
+    m_theme->setCurrentIndex(qMax(0, m_theme->findData(m_originalSettings.theme)));
     layout->addRow(tr("Theme"), m_theme);
 
     m_language = new QComboBox(page);
@@ -175,8 +177,12 @@ QWidget* SettingsDialog::buildPluginsPage()
     m_pluginList = new QListWidget(page);
     if (m_pluginManager) {
         for (const PluginInfo& plugin : m_pluginManager->plugins()) {
-            auto* item = new QListWidgetItem(
-                QStringLiteral("%1 %2\n%3").arg(plugin.name, plugin.version, plugin.description), m_pluginList);
+            QString text = QStringLiteral("%1 %2\n%3").arg(plugin.name, plugin.version, plugin.description);
+            if (!plugin.capabilities.isEmpty()) {
+                text += QStringLiteral("\nCapabilities: ") + plugin.capabilities.join(QStringLiteral(", "));
+            }
+
+            auto* item = new QListWidgetItem(text, m_pluginList);
             item->setData(Qt::UserRole, plugin.id);
             item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
             item->setCheckState(plugin.enabled ? Qt::Checked : Qt::Unchecked);
@@ -272,9 +278,31 @@ void SettingsDialog::accept()
     SettingsService::instance().save();
 
     if (m_pluginManager && m_pluginList) {
+        QHash<QString, PluginInfo> pluginById;
+        for (const PluginInfo& plugin : m_pluginManager->plugins()) {
+            pluginById.insert(plugin.id, plugin);
+        }
+
         for (int i = 0; i < m_pluginList->count(); ++i) {
             QListWidgetItem* item = m_pluginList->item(i);
-            m_pluginManager->setEnabled(item->data(Qt::UserRole).toString(), item->checkState() == Qt::Checked);
+            const QString id = item->data(Qt::UserRole).toString();
+            const bool checked = item->checkState() == Qt::Checked;
+            const PluginInfo info = pluginById.value(id);
+
+            if (checked && !info.enabled &&
+                (info.capabilities.contains(QStringLiteral("runtime")) ||
+                 info.capabilities.contains(QStringLiteral("wasm")))) {
+                const QMessageBox::StandardButton answer =
+                    QMessageBox::warning(this, tr("Plugin Permissions"),
+                                         tr("Enable '%1'?\n\nIt can run code with these capabilities:\n%2")
+                                             .arg(info.name, info.capabilities.join(QStringLiteral(", "))),
+                                         QMessageBox::Yes | QMessageBox::No);
+                if (answer != QMessageBox::Yes) {
+                    continue;
+                }
+            }
+
+            m_pluginManager->setEnabled(id, checked);
         }
     }
 

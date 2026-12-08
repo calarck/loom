@@ -4,6 +4,7 @@
 #include "workbench/MainWindow.h"
 #include "workbench/Theme.h"
 
+#include "app/CrashHandler.h"
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
 #include "mcp/McpServer.h"
@@ -63,10 +64,9 @@ int main(int argc, char* argv[])
     }
 
     loom::SettingsService::instance().load();
+    loom::installCrashHandler();
 
-    loom::Theme::apply(app, loom::SettingsService::instance().settings().theme == QStringLiteral("light")
-                                ? loom::Theme::Variant::Light
-                                : loom::Theme::Variant::Dark);
+    loom::Theme::apply(app, loom::Theme::fromName(loom::SettingsService::instance().settings().theme));
 
     QTranslator translator;
     if (loom::SettingsService::instance().settings().language == QStringLiteral("zh_CN") &&
@@ -109,7 +109,7 @@ int main(int argc, char* argv[])
         return ok ? 0 : 1;
     }
 
-    loom::MainWindow window;
+    loom::MainWindow window(!app.arguments().contains(QStringLiteral("--smoke-test")));
     window.show();
 
     const QStringList arguments = app.arguments();

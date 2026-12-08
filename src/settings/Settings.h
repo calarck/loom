@@ -10,6 +10,12 @@
 
 namespace loom {
 
+struct ProjectSession
+{
+    QStringList openFiles;
+    QString activeFile;
+};
+
 struct Settings
 {
     QString theme = QStringLiteral("dark");
@@ -22,6 +28,8 @@ struct Settings
     int terminalFontSize = 11;
     QStringList recentProjects;
     QStringList enabledPlugins;
+    QHash<QString, QString> projectTrust;
+    QHash<QString, ProjectSession> projectSessions;
 };
 
 class SettingsService : public QObject

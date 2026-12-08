@@ -21,6 +21,7 @@ class TestMcpHttp : public QObject
 
 private slots:
     void httpRoundTrip();
+    void sseNotifications();
 };
 
 namespace {
@@ -133,6 +134,56 @@ void TestMcpHttp::httpRoundTrip()
     }
     QVERIFY(found);
 
+    server.close();
+}
+
+void TestMcpHttp::sseNotifications()
+{
+    McpServer mcp;
+    McpHttpServer server(&mcp);
+    server.setToken(QStringLiteral("test-token"));
+
+    QString error;
+    QVERIFY2(server.listen(QHostAddress::LocalHost, 0, &error), qPrintable(error));
+
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, server.port());
+    QVERIFY(socket.waitForConnected(2000));
+
+    const QByteArray request =
+        "GET /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\nAuthorization: Bearer "
+        "test-token\r\n\r\n";
+    socket.write(request);
+    socket.waitForBytesWritten(2000);
+
+    QByteArray response;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 2000 && !response.contains("\r\n\r\n")) {
+        QCoreApplication::processEvents();
+        if (socket.waitForReadyRead(50)) {
+            response += socket.readAll();
+        }
+    }
+    QVERIFY(response.startsWith("HTTP/1.1 200"));
+
+    server.broadcastNotification(
+        QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                    {QStringLiteral("method"), QStringLiteral("notifications/message")},
+                    {QStringLiteral("params"), QJsonObject{{QStringLiteral("data"), QStringLiteral("hello")}}}});
+
+    QByteArray events = response.mid(response.indexOf("\r\n\r\n") + 4);
+    timer.restart();
+    while (timer.elapsed() < 2000 && !events.contains("hello")) {
+        QCoreApplication::processEvents();
+        if (socket.waitForReadyRead(50)) {
+            events += socket.readAll();
+        }
+    }
+    QVERIFY(events.contains("notifications/message"));
+    QVERIFY(events.contains("hello"));
+
+    socket.close();
     server.close();
 }
 

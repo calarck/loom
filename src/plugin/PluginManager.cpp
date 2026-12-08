@@ -134,6 +134,34 @@ void PluginManager::reload()
                     }
                 }
 
+                if (const toml::array* capabilities = table["capabilities"].as_array()) {
+                    for (const auto& capability : *capabilities) {
+                        if (auto text = capability.value<std::string>()) {
+                            info.capabilities.append(QString::fromStdString(*text));
+                        }
+                    }
+                }
+                const auto addCapability = [&info](const QString& capability) {
+                    if (!info.capabilities.contains(capability)) {
+                        info.capabilities.append(capability);
+                    }
+                };
+                if (!info.runtimeProgram.isEmpty()) {
+                    addCapability(QStringLiteral("runtime"));
+                }
+                if (!info.wasmModule.isEmpty()) {
+                    addCapability(QStringLiteral("wasm"));
+                }
+                if (!info.icons.isEmpty()) {
+                    addCapability(QStringLiteral("icons"));
+                }
+                if (!info.languages.isEmpty()) {
+                    addCapability(QStringLiteral("languages"));
+                }
+                if (!info.themeOverrides.isEmpty()) {
+                    addCapability(QStringLiteral("theme"));
+                }
+
                 if (const toml::array* commands = table["commands"].as_array()) {
                     for (const auto& node : *commands) {
                         const toml::table* command = node.as_table();

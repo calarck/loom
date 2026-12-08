@@ -50,6 +50,7 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setFrameShape(QFrame::NoFrame);
     setPlaceholderText(tr("Open a file or start typing..."));
+    setAccessibleName(tr("Code editor"));
 
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest, this, &CodeEditor::updateLineNumberArea);
@@ -212,6 +213,17 @@ void CodeEditor::setDiagnostics(const QVector<Diagnostic>& diagnostics)
     m_diagnostics = diagnostics;
     updateExtraSelections();
 }
+
+void CodeEditor::setLargeFileMode(bool enabled)
+{
+    m_largeFileMode = enabled;
+    setReadOnly(enabled);
+    if (enabled && m_highlighter) {
+        m_highlighter->setLanguage(nullptr);
+    }
+}
+
+bool CodeEditor::isLargeFileMode() const { return m_largeFileMode; }
 
 void CodeEditor::updateExtraSelections()
 {

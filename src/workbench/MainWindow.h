@@ -13,6 +13,7 @@
 class QAction;
 class QCloseEvent;
 class QFileSystemModel;
+class QFrame;
 class QLabel;
 class QListWidget;
 class QMenu;
@@ -31,6 +32,7 @@ class GitPanel;
 class LspManager;
 class McpHttpServer;
 class McpServer;
+class NotificationsPanel;
 class PluginManager;
 class RunPanel;
 class SearchPanel;
@@ -41,9 +43,10 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(bool sessionEnabled = true, QWidget* parent = nullptr);
     ~MainWindow() override;
     void openPath(const QString& path);
+    void openFolderPath(const QString& path);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -70,6 +73,12 @@ private:
     void setupMcpServer();
     void registerIdeTools();
     void refreshPluginContributions();
+    void applyProjectTrust();
+    void promptForTrust(const QString& path);
+    bool restoreSession();
+    void saveSession();
+    void addRecentProject(const QString& path);
+    void rebuildRecentProjectsMenu();
     void triggerCompletion();
     void triggerDefinition();
     void triggerCodeActions();
@@ -102,7 +111,15 @@ private:
     SearchPanel* m_searchPanel = nullptr;
     McpServer* m_mcpServer = nullptr;
     McpHttpServer* m_mcpHttpServer = nullptr;
+    NotificationsPanel* m_notificationsPanel = nullptr;
     QMenu* m_pluginsMenu = nullptr;
+    QMenu* m_recentProjectsMenu = nullptr;
+    QFrame* m_restrictedBanner = nullptr;
+    QLabel* m_restrictedLabel = nullptr;
+    QLabel* m_trustLabel = nullptr;
+    QAction* m_trustAction = nullptr;
+    bool m_restrictedMode = false;
+    bool m_sessionEnabled = true;
     QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;

@@ -29,9 +29,12 @@
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
 - [x] Node.js 调试适配器（需 Node.js 22+）
-- [x] MCP Server（stdio + HTTP，文件/搜索/Git + IDE 工具）
+- [x] MCP Server（stdio + HTTP/SSE + GUI 桥接，文件/搜索/Git + IDE 工具）
 - [x] 全项目搜索 + Search Everywhere
 - [x] 设置、键位预设、中文翻译
+- [x] 欢迎页、最近项目、会话恢复
+- [x] 项目信任 / 受限模式
+- [x] 通知中心、高对比度主题、崩溃日志
 - [x] CPack 打包与三平台 CI 配置
 - [x] 插件代码 API（进程外）、图标/语言包、WASM 宿主（Wasmer）
 - [ ] 远程开发
