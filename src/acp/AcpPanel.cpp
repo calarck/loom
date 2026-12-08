@@ -5,6 +5,7 @@
 
 #include "acp/AcpClient.h"
 #include "acp/AgentTaskStore.h"
+#include "settings/Settings.h"
 #include "vcs/DiffReviewDialog.h"
 #include "vcs/GitService.h"
 
@@ -56,7 +57,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     secondRow->setSpacing(4);
 
     m_useWorktree = new QCheckBox(tr("Worktree"), this);
-    m_useWorktree->setChecked(true);
+    m_useWorktree->setChecked(SettingsService::instance().settings().agentUseWorktree);
     m_useWorktree->setToolTip(tr("Run the agent in an isolated git worktree"));
     secondRow->addWidget(m_useWorktree);
 
@@ -187,6 +188,13 @@ void AcpPanel::setProjectRoot(const QString& root)
     m_projectRoot = root;
     m_taskStore = std::make_unique<AgentTaskStore>(root + QStringLiteral("/.loom/agent/tasks"));
     reloadTasks();
+}
+
+void AcpPanel::setUseWorktreeDefault(bool enabled)
+{
+    if (m_useWorktree) {
+        m_useWorktree->setChecked(enabled);
+    }
 }
 
 void AcpPanel::stop()

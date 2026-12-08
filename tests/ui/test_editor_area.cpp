@@ -3,6 +3,7 @@
 
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
+#include "editor/EditorAreaContainer.h"
 #include "keymap/ActionRegistry.h"
 
 #include <QAction>
@@ -23,6 +24,7 @@ private slots:
     void savePreservesCrlf();
     void findBarSelectsNextMatch();
     void keymapPresets();
+    void splitPanes();
 };
 
 void TestEditorArea::openFileCreatesOneTab()
@@ -126,6 +128,20 @@ void TestEditorArea::keymapPresets()
 
     registry.applyKeymap(QStringLiteral("idea"), {{QStringLiteral("edit.find"), QString()}});
     QVERIFY(action.shortcuts().isEmpty());
+}
+
+void TestEditorArea::splitPanes()
+{
+    EditorAreaContainer container;
+    QCOMPARE(container.areaCount(), 1);
+
+    container.newDocument();
+    container.split(Qt::Horizontal);
+    QCOMPARE(container.areaCount(), 2);
+    QVERIFY(container.activeArea() != nullptr);
+
+    container.closeActiveSplit();
+    QCOMPARE(container.areaCount(), 1);
 }
 
 QTEST_MAIN(TestEditorArea)

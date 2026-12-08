@@ -177,6 +177,23 @@ void PluginManager::reload()
                     }
                 }
 
+                if (const toml::array* toolWindows = table["tool_windows"].as_array()) {
+                    for (const auto& node : *toolWindows) {
+                        const toml::table* toolWindow = node.as_table();
+                        if (!toolWindow) {
+                            continue;
+                        }
+                        PluginToolWindow window;
+                        window.id = QString::fromStdString((*toolWindow)["id"].value<std::string>().value_or(""));
+                        window.title = QString::fromStdString((*toolWindow)["title"].value<std::string>().value_or(""));
+                        window.commandId =
+                            QString::fromStdString((*toolWindow)["command"].value<std::string>().value_or(""));
+                        if (!window.id.isEmpty() && !window.commandId.isEmpty()) {
+                            info.toolWindows.append(window);
+                        }
+                    }
+                }
+
                 byId.insert(info.id, info);
             } catch (const toml::parse_error&) {
                 continue;

@@ -30,6 +30,13 @@ struct PluginCommand
     QString title;
 };
 
+struct PluginToolWindow
+{
+    QString id;
+    QString title;
+    QString commandId;
+};
+
 struct PluginInfo
 {
     QString id;
@@ -48,6 +55,7 @@ struct PluginInfo
     QStringList runtimeArguments;
     QString wasmModule;
     QVector<PluginCommand> commands;
+    QVector<PluginToolWindow> toolWindows;
 };
 
 class PluginManager : public QObject

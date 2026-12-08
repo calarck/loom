@@ -7,7 +7,7 @@
 #include "core/LanguageDetector.h"
 #include "dap/DebugPanel.h"
 #include "editor/CodeEditor.h"
-#include "editor/EditorArea.h"
+#include "editor/EditorAreaContainer.h"
 #include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
 #include "mcp/McpHttpServer.h"
@@ -15,6 +15,7 @@
 #include "notifications/NotificationService.h"
 #include "notifications/NotificationsPanel.h"
 #include "plugin/PluginManager.h"
+#include "plugin/PluginToolWindowWidget.h"
 #include "run/RunPanel.h"
 #include "search/SearchEverywhereDialog.h"
 #include "search/SearchPanel.h"
@@ -145,12 +146,12 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     m_lspManager = new LspManager(this);
     m_lspManager->setWorkspaceRoot(m_projectRoot);
 
-    connect(m_editorArea, &EditorArea::documentOpened, m_lspManager, &LspManager::documentOpened);
-    connect(m_editorArea, &EditorArea::documentChanged, m_lspManager, &LspManager::documentChanged);
-    connect(m_editorArea, &EditorArea::documentSaved, m_lspManager, &LspManager::documentSaved);
-    connect(m_editorArea, &EditorArea::documentClosed, m_lspManager, &LspManager::documentClosed);
+    connect(m_editorArea, &EditorAreaContainer::documentOpened, m_lspManager, &LspManager::documentOpened);
+    connect(m_editorArea, &EditorAreaContainer::documentChanged, m_lspManager, &LspManager::documentChanged);
+    connect(m_editorArea, &EditorAreaContainer::documentSaved, m_lspManager, &LspManager::documentSaved);
+    connect(m_editorArea, &EditorAreaContainer::documentClosed, m_lspManager, &LspManager::documentClosed);
     connect(m_lspManager, &LspManager::diagnosticsReady, this, &MainWindow::onDiagnosticsReady);
-    connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorArea::applyDiagnostics);
+    connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorAreaContainer::applyDiagnostics);
     connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
     connect(m_lspManager, &LspManager::definitionReady, this, &MainWindow::onDefinitionReady);
     connect(m_lspManager, &LspManager::codeActionsReady, this, &MainWindow::onCodeActionsReady);
@@ -182,12 +183,12 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     }
     if (m_debugPanel) {
         m_debugPanel->setProjectRoot(m_projectRoot);
-        connect(m_editorArea, &EditorArea::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
+        connect(m_editorArea, &EditorAreaContainer::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
     }
 
-    connect(m_editorArea, &EditorArea::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
-    connect(m_editorArea, &EditorArea::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
-    connect(m_editorArea, &EditorArea::welcomeNewFileRequested, this, &MainWindow::newFile);
+    connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
+    connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
+    connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
 
     setupMcpServer();
 
@@ -347,6 +348,30 @@ void MainWindow::createActions()
     m_trustAction = new QAction(tr("Project &Trust..."), this);
     connect(m_trustAction, &QAction::triggered, this, [this] { promptForTrust(m_projectRoot); });
 
+    m_splitRightAction = new QAction(tr("Split &Right"), this);
+    m_splitRightAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
+    connect(m_splitRightAction, &QAction::triggered, this, [this] {
+        if (m_editorArea) {
+            m_editorArea->split(Qt::Horizontal);
+        }
+    });
+
+    m_splitDownAction = new QAction(tr("Split &Down"), this);
+    m_splitDownAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+\\")));
+    connect(m_splitDownAction, &QAction::triggered, this, [this] {
+        if (m_editorArea) {
+            m_editorArea->split(Qt::Vertical);
+        }
+    });
+
+    m_closeSplitAction = new QAction(tr("&Close Split"), this);
+    m_closeSplitAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F4")));
+    connect(m_closeSplitAction, &QAction::triggered, this, [this] {
+        if (m_editorArea) {
+            m_editorArea->closeActiveSplit();
+        }
+    });
+
     m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
     m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
     connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
@@ -395,6 +420,12 @@ void MainWindow::createActions()
     m_actionRegistry->registerAction(QStringLiteral("file.trust"), m_trustAction, tr("File"), {});
     m_actionRegistry->registerAction(QStringLiteral("view.searchEverywhere"), m_searchEverywhereAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+A"))});
+    m_actionRegistry->registerAction(QStringLiteral("view.splitRight"), m_splitRightAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+\\"))});
+    m_actionRegistry->registerAction(QStringLiteral("view.splitDown"), m_splitDownAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+\\"))});
+    m_actionRegistry->registerAction(QStringLiteral("view.closeSplit"), m_closeSplitAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+F4"))});
 }
 
 void MainWindow::createMenus()
@@ -482,6 +513,10 @@ void MainWindow::createMenus()
     viewMenu->addAction(m_searchEverywhereAction);
     viewMenu->addAction(m_toggleThemeAction);
     viewMenu->addAction(m_settingsAction);
+    viewMenu->addSeparator();
+    viewMenu->addAction(m_splitRightAction);
+    viewMenu->addAction(m_splitDownAction);
+    viewMenu->addAction(m_closeSplitAction);
 
     QMenu* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_runAction);
@@ -572,15 +607,16 @@ void MainWindow::createCentralArea()
     centerSplitter->setChildrenCollapsible(false);
     centerSplitter->setHandleWidth(6);
 
-    m_editorArea = new EditorArea(centerSplitter);
+    m_editorArea = new EditorAreaContainer(centerSplitter);
     m_editorArea->newDocument();
 
-    connect(m_editorArea, &EditorArea::currentDocumentChanged, this, [this] {
+    connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
         updateWindowTitle();
         updateStatusBar();
     });
-    connect(m_editorArea, &EditorArea::documentModified, this, [this](CodeEditor*, bool) { updateWindowTitle(); });
-    connect(m_editorArea, &EditorArea::statusMessage, this,
+    connect(m_editorArea, &EditorAreaContainer::documentModified, this,
+            [this](CodeEditor*, bool) { updateWindowTitle(); });
+    connect(m_editorArea, &EditorAreaContainer::statusMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 3000); });
 
     m_toolWindowTabs = new QTabWidget(centerSplitter);
@@ -896,6 +932,12 @@ void MainWindow::applyEditorSettings()
     if (m_editorArea) {
         m_editorArea->applyEditorSettings(settings.editorFontFamily, settings.editorFontSize, settings.tabSize);
     }
+    if (m_terminal) {
+        m_terminal->setTerminalFontSize(settings.terminalFontSize);
+    }
+    if (m_acpPanel) {
+        m_acpPanel->setUseWorktreeDefault(settings.agentUseWorktree);
+    }
 }
 
 void MainWindow::openSearchEverywhere()
@@ -915,6 +957,11 @@ void MainWindow::openSearchEverywhere()
 
 void MainWindow::setupMcpServer()
 {
+    const Settings& settings = SettingsService::instance().settings();
+    if (!settings.mcpEnabled) {
+        return;
+    }
+
     m_mcpServer = new McpServer(this);
     m_mcpServer->setWorkspaceRoot(m_projectRoot);
     registerIdeTools();
@@ -923,8 +970,9 @@ void MainWindow::setupMcpServer()
 
     QString error;
     bool listening = false;
-    for (quint16 port = 26371; port < 26381 && !listening; ++port) {
-        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, port, &error);
+    const int startPort = qBound(1024, settings.mcpPort, 65535);
+    for (int port = startPort; port < startPort + 10 && port <= 65535 && !listening; ++port) {
+        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, quint16(port), &error);
     }
     if (!listening) {
         listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, 0, &error);
@@ -1094,7 +1142,7 @@ void MainWindow::updateWindowTitle()
         return;
     }
 
-    const QString tab = m_editorArea->tabText(m_editorArea->currentIndex());
+    const QString tab = m_editorArea->currentTabText();
     setWindowTitle(tab.isEmpty() ? tr("Loom") : QStringLiteral("%1 - Loom").arg(tab));
 }
 
@@ -1624,6 +1672,29 @@ void MainWindow::refreshPluginContributions()
     applyIcon(QStringLiteral("run"), m_runAction, QStyle::SP_MediaPlay);
     applyIcon(QStringLiteral("debug"), m_startDebugAction, QStyle::SP_ComputerIcon);
     applyIcon(QStringLiteral("settings"), m_settingsAction, QStyle::SP_FileDialogDetailedView);
+
+    if (m_toolWindowTabs) {
+        const auto widgets = m_pluginToolWidgets;
+        for (QWidget* widget : widgets) {
+            const int index = m_toolWindowTabs->indexOf(widget);
+            if (index >= 0) {
+                m_toolWindowTabs->removeTab(index);
+            }
+            widget->deleteLater();
+        }
+        m_pluginToolWidgets.clear();
+
+        for (const PluginInfo& plugin : m_pluginManager->plugins()) {
+            if (!plugin.enabled) {
+                continue;
+            }
+            for (const PluginToolWindow& toolWindow : plugin.toolWindows) {
+                auto* widget = new PluginToolWindowWidget(m_pluginManager, toolWindow.commandId, m_toolWindowTabs);
+                m_toolWindowTabs->addTab(widget, toolWindow.title.isEmpty() ? toolWindow.id : toolWindow.title);
+                m_pluginToolWidgets.append(widget);
+            }
+        }
+    }
 
     if (m_editorArea) {
         m_editorArea->refreshLanguageModes();

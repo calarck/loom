@@ -42,7 +42,12 @@ void TestPluginHost::executeCommand()
                    "\n"
                    "[[commands]]\n"
                    "id = \"sample.hello\"\n"
-                   "title = \"Sample: Hello\"\n");
+                   "title = \"Sample: Hello\"\n"
+                   "\n"
+                   "[[tool_windows]]\n"
+                   "id = \"output\"\n"
+                   "title = \"Plugin Output\"\n"
+                   "command = \"sample.hello\"\n");
     manifest.close();
 
     QFile script(pluginDir + QStringLiteral("/plugin.py"));
@@ -71,6 +76,7 @@ void TestPluginHost::executeCommand()
     manager.setSearchPaths({dir.filePath(QStringLiteral("plugins"))});
     QCOMPARE(manager.plugins().size(), 1);
     QVERIFY(manager.plugins().first().capabilities.contains(QStringLiteral("runtime")));
+    QCOMPARE(manager.plugins().first().toolWindows.size(), 1);
     manager.setEnabled(QStringLiteral("sample.commands"), true);
 
     QString result;

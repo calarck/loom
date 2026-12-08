@@ -6,6 +6,7 @@
 #include "keymap/ActionRegistry.h"
 #include "plugin/PluginManager.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFontComboBox>
@@ -13,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
@@ -38,6 +40,10 @@ SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginMa
     m_categories->setFixedWidth(180);
     m_categories->addItem(tr("Appearance"));
     m_categories->addItem(tr("Editor"));
+    m_categories->addItem(tr("Terminal"));
+    m_categories->addItem(tr("Languages"));
+    m_categories->addItem(tr("Agents"));
+    m_categories->addItem(tr("MCP"));
     m_categories->addItem(tr("Keymap"));
     m_categories->addItem(tr("Plugins"));
     body->addWidget(m_categories);
@@ -45,6 +51,10 @@ SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginMa
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(buildAppearancePage());
     m_pages->addWidget(buildEditorPage());
+    m_pages->addWidget(buildTerminalPage());
+    m_pages->addWidget(buildLanguagesPage());
+    m_pages->addWidget(buildAgentsPage());
+    m_pages->addWidget(buildMcpPage());
     m_pages->addWidget(buildKeymapPage());
     m_pages->addWidget(buildPluginsPage());
     body->addWidget(m_pages, 1);
@@ -107,6 +117,75 @@ QWidget* SettingsDialog::buildEditorPage()
     m_tabSize->setRange(1, 16);
     m_tabSize->setValue(m_originalSettings.tabSize);
     layout->addRow(tr("Tab size"), m_tabSize);
+
+    return page;
+}
+
+QWidget* SettingsDialog::buildTerminalPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QFormLayout(page);
+
+    m_terminalFontSize = new QSpinBox(page);
+    m_terminalFontSize->setRange(6, 32);
+    m_terminalFontSize->setValue(m_originalSettings.terminalFontSize);
+    layout->addRow(tr("Font size"), m_terminalFontSize);
+
+    return page;
+}
+
+QWidget* SettingsDialog::buildLanguagesPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QFormLayout(page);
+
+    m_pythonServer = new QLineEdit(page);
+    m_pythonServer->setPlaceholderText(tr("auto (basedpyright-langserver)"));
+    m_pythonServer->setText(m_originalSettings.lspServerOverrides.value(QStringLiteral("python")));
+    layout->addRow(tr("Python server"), m_pythonServer);
+
+    m_nodeServer = new QLineEdit(page);
+    m_nodeServer->setPlaceholderText(tr("auto (vtsls)"));
+    m_nodeServer->setText(m_originalSettings.lspServerOverrides.value(QStringLiteral("javascript")));
+    layout->addRow(tr("JavaScript/TypeScript server"), m_nodeServer);
+
+    auto* hint = new QLabel(tr("Leave empty to auto-detect. Changes apply to new language server sessions."), page);
+    hint->setWordWrap(true);
+    layout->addRow(QString(), hint);
+
+    return page;
+}
+
+QWidget* SettingsDialog::buildAgentsPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+
+    m_agentWorktree = new QCheckBox(tr("Use a Git worktree for new agent tasks by default"), page);
+    m_agentWorktree->setChecked(m_originalSettings.agentUseWorktree);
+    layout->addWidget(m_agentWorktree);
+    layout->addStretch(1);
+
+    return page;
+}
+
+QWidget* SettingsDialog::buildMcpPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QFormLayout(page);
+
+    m_mcpEnabled = new QCheckBox(tr("Enable MCP server"), page);
+    m_mcpEnabled->setChecked(m_originalSettings.mcpEnabled);
+    layout->addRow(m_mcpEnabled);
+
+    m_mcpPort = new QSpinBox(page);
+    m_mcpPort->setRange(1024, 65535);
+    m_mcpPort->setValue(m_originalSettings.mcpPort);
+    layout->addRow(tr("Port"), m_mcpPort);
+
+    auto* hint = new QLabel(tr("Restart Loom to apply MCP changes."), page);
+    hint->setWordWrap(true);
+    layout->addRow(QString(), hint);
 
     return page;
 }
@@ -271,6 +350,17 @@ void SettingsDialog::accept()
     settings.editorFontFamily = m_fontFamily->currentFont().family();
     settings.editorFontSize = m_fontSize->value();
     settings.tabSize = m_tabSize->value();
+    settings.terminalFontSize = m_terminalFontSize->value();
+    settings.lspServerOverrides.clear();
+    if (!m_pythonServer->text().trimmed().isEmpty()) {
+        settings.lspServerOverrides.insert(QStringLiteral("python"), m_pythonServer->text().trimmed());
+    }
+    if (!m_nodeServer->text().trimmed().isEmpty()) {
+        settings.lspServerOverrides.insert(QStringLiteral("javascript"), m_nodeServer->text().trimmed());
+    }
+    settings.agentUseWorktree = m_agentWorktree->isChecked();
+    settings.mcpEnabled = m_mcpEnabled->isChecked();
+    settings.mcpPort = m_mcpPort->value();
     settings.keymap = m_keymapPreset->currentData().toString();
     settings.keyOverrides = m_overrides;
 

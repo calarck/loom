@@ -27,7 +27,7 @@ class AcpPanel;
 class ActionRegistry;
 class CodeEditor;
 class DebugPanel;
-class EditorArea;
+class EditorAreaContainer;
 class GitPanel;
 class LspManager;
 class McpHttpServer;
@@ -99,7 +99,7 @@ private:
     void updateStatusBar();
     QString languageForPath(const QString& path) const;
 
-    EditorArea* m_editorArea = nullptr;
+    EditorAreaContainer* m_editorArea = nullptr;
     ActionRegistry* m_actionRegistry = nullptr;
     PluginManager* m_pluginManager = nullptr;
     LspManager* m_lspManager = nullptr;
@@ -114,6 +114,7 @@ private:
     NotificationsPanel* m_notificationsPanel = nullptr;
     QMenu* m_pluginsMenu = nullptr;
     QMenu* m_recentProjectsMenu = nullptr;
+    QVector<QWidget*> m_pluginToolWidgets;
     QFrame* m_restrictedBanner = nullptr;
     QLabel* m_restrictedLabel = nullptr;
     QLabel* m_trustLabel = nullptr;
@@ -156,6 +157,9 @@ private:
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;
     QAction* m_stopDebugAction = nullptr;
+    QAction* m_splitRightAction = nullptr;
+    QAction* m_splitDownAction = nullptr;
+    QAction* m_closeSplitAction = nullptr;
 
     QString m_projectRoot;
     Theme::Variant m_themeVariant = Theme::Variant::Dark;

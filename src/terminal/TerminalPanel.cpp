@@ -60,6 +60,8 @@ void TerminalPanel::setWorkingDirectory(const QString& directory)
 
 void TerminalPanel::startShell() { m_view->startShell(m_workingDirectory); }
 
+void TerminalPanel::setTerminalFontSize(int pointSize) { m_view->setTerminalFontSize(pointSize); }
+
 void TerminalPanel::stopShell() { m_view->stopShell(); }
 
 } // namespace loom

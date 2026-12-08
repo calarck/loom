@@ -5,6 +5,7 @@
 
 #include "core/LanguageDetector.h"
 #include "lsp/LspClient.h"
+#include "settings/Settings.h"
 
 #include <QDebug>
 #include <QDir>
@@ -232,6 +233,17 @@ QStringList LspManager::serverCandidates(const QString& languageId) const
 
 QString LspManager::findServer(const QString& languageId, const QString& rootPath) const
 {
+    const QString override = SettingsService::instance().settings().lspServerOverrides.value(languageId);
+    if (!override.isEmpty()) {
+        if (QFileInfo(override).isExecutable()) {
+            return override;
+        }
+        const QString fromPath = QStandardPaths::findExecutable(override);
+        if (!fromPath.isEmpty()) {
+            return fromPath;
+        }
+    }
+
     const QStringList candidates = serverCandidates(languageId);
     const QStringList localDirectories{
         rootPath + QStringLiteral("/node_modules/.bin"),

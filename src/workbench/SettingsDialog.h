@@ -9,7 +9,9 @@
 #include <QHash>
 
 class QComboBox;
+class QCheckBox;
 class QFontComboBox;
+class QLineEdit;
 class QListWidget;
 class QSpinBox;
 class QStackedWidget;
@@ -34,6 +36,10 @@ protected:
 private:
     QWidget* buildAppearancePage();
     QWidget* buildEditorPage();
+    QWidget* buildTerminalPage();
+    QWidget* buildLanguagesPage();
+    QWidget* buildAgentsPage();
+    QWidget* buildMcpPage();
     QWidget* buildKeymapPage();
     QWidget* buildPluginsPage();
     void refreshShortcutTree();
@@ -51,6 +57,12 @@ private:
     QFontComboBox* m_fontFamily = nullptr;
     QSpinBox* m_fontSize = nullptr;
     QSpinBox* m_tabSize = nullptr;
+    QSpinBox* m_terminalFontSize = nullptr;
+    QLineEdit* m_pythonServer = nullptr;
+    QLineEdit* m_nodeServer = nullptr;
+    QCheckBox* m_agentWorktree = nullptr;
+    QCheckBox* m_mcpEnabled = nullptr;
+    QSpinBox* m_mcpPort = nullptr;
     QComboBox* m_keymapPreset = nullptr;
     QTreeWidget* m_shortcutTree = nullptr;
     QListWidget* m_pluginList = nullptr;

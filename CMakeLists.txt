@@ -105,6 +105,8 @@ add_library(loom_lib STATIC
     src/editor/CodeEditor.h
     src/editor/EditorArea.cpp
     src/editor/EditorArea.h
+    src/editor/EditorAreaContainer.cpp
+    src/editor/EditorAreaContainer.h
     src/editor/FindReplaceBar.cpp
     src/editor/FindReplaceBar.h
     src/editor/SyntaxLanguage.cpp
@@ -137,6 +139,8 @@ add_library(loom_lib STATIC
     src/plugin/PluginHost.h
     src/plugin/PluginManager.cpp
     src/plugin/PluginManager.h
+    src/plugin/PluginToolWindowWidget.cpp
+    src/plugin/PluginToolWindowWidget.h
     src/plugin/WasmPluginHost.cpp
     src/plugin/WasmPluginHost.h
     src/run/RunPanel.cpp

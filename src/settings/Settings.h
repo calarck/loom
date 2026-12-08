@@ -26,6 +26,10 @@ struct Settings
     int editorFontSize = 11;
     int tabSize = 4;
     int terminalFontSize = 11;
+    QHash<QString, QString> lspServerOverrides;
+    bool agentUseWorktree = true;
+    bool mcpEnabled = true;
+    int mcpPort = 26371;
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;

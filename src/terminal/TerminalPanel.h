@@ -20,6 +20,7 @@ public:
     ~TerminalPanel() override;
 
     void setWorkingDirectory(const QString& directory);
+    void setTerminalFontSize(int pointSize);
     void startShell();
     void stopShell();
 

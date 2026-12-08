@@ -57,6 +57,7 @@ TerminalView::TerminalView(QWidget* parent)
     setAccessibleName(tr("Terminal"));
 
     m_baseFont.setPointSize(11);
+    setFont(m_baseFont);
 
     connect(m_screen, &VtScreen::damaged, this, [this] {
         const int count = m_screen->scrollbackCount();
@@ -153,6 +154,14 @@ void TerminalView::stopShell()
         m_pty->stop();
     }
     m_shellRunning = false;
+}
+
+void TerminalView::setTerminalFontSize(int pointSize)
+{
+    m_baseFont.setPointSize(qBound(6, pointSize, 32));
+    setFont(m_baseFont);
+    updateGridSize();
+    update();
 }
 
 void TerminalView::copySelection()

@@ -36,6 +36,7 @@ public:
     ~AcpPanel() override;
 
     void setProjectRoot(const QString& root);
+    void setUseWorktreeDefault(bool enabled);
     void stop();
 
 private:

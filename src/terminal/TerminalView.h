@@ -27,6 +27,7 @@ public:
     void startShell(const QString& workingDirectory);
     void setWorkingDirectory(const QString& workingDirectory);
     void stopShell();
+    void setTerminalFontSize(int pointSize);
     void copySelection();
     void pasteClipboard();
     void clearScreen();

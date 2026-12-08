@@ -58,6 +58,23 @@ void SettingsService::load()
         if (auto value = table["terminal"]["font_size"].value<int64_t>()) {
             m_settings.terminalFontSize = int(*value);
         }
+        if (const toml::table* servers = table["lsp"]["servers"].as_table()) {
+            for (const auto& [key, value] : *servers) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.lspServerOverrides.insert(QString::fromStdString(std::string(key.str())),
+                                                         QString::fromStdString(*text));
+                }
+            }
+        }
+        if (auto value = table["agents"]["use_worktree"].value<bool>()) {
+            m_settings.agentUseWorktree = *value;
+        }
+        if (auto value = table["mcp"]["enabled"].value<bool>()) {
+            m_settings.mcpEnabled = *value;
+        }
+        if (auto value = table["mcp"]["port"].value<int64_t>()) {
+            m_settings.mcpPort = int(*value);
+        }
         if (auto value = table["keymap"]["preset"].value<std::string>()) {
             m_settings.keymap = QString::fromStdString(*value);
         }
@@ -153,6 +170,11 @@ void SettingsService::save()
                                });
     }
 
+    toml::table lspServers;
+    for (auto it = m_settings.lspServerOverrides.cbegin(); it != m_settings.lspServerOverrides.cend(); ++it) {
+        lspServers.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
     const toml::table table{
         {QStringLiteral("appearance").toStdString(),
          toml::table{
@@ -168,6 +190,19 @@ void SettingsService::save()
         {QStringLiteral("terminal").toStdString(),
          toml::table{
              {QStringLiteral("font_size").toStdString(), m_settings.terminalFontSize},
+         }},
+        {QStringLiteral("lsp").toStdString(),
+         toml::table{
+             {QStringLiteral("servers").toStdString(), std::move(lspServers)},
+         }},
+        {QStringLiteral("agents").toStdString(),
+         toml::table{
+             {QStringLiteral("use_worktree").toStdString(), m_settings.agentUseWorktree},
+         }},
+        {QStringLiteral("mcp").toStdString(),
+         toml::table{
+             {QStringLiteral("enabled").toStdString(), m_settings.mcpEnabled},
+             {QStringLiteral("port").toStdString(), m_settings.mcpPort},
          }},
         {QStringLiteral("keymap").toStdString(),
          toml::table{
