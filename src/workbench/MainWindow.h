@@ -29,6 +29,7 @@ class EditorArea;
 class GitPanel;
 class LspManager;
 class RunPanel;
+class SearchPanel;
 class TerminalPanel;
 
 class MainWindow : public QMainWindow
@@ -61,6 +62,7 @@ private:
     void showAbout();
     void openSettings();
     void applyEditorSettings();
+    void openSearchEverywhere();
     void triggerCompletion();
     void triggerDefinition();
     void triggerCodeActions();
@@ -89,6 +91,7 @@ private:
     RunPanel* m_runPanel = nullptr;
     AcpPanel* m_acpPanel = nullptr;
     DebugPanel* m_debugPanel = nullptr;
+    SearchPanel* m_searchPanel = nullptr;
     QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;
@@ -121,6 +124,7 @@ private:
     QAction* m_runFileAction = nullptr;
     QAction* m_stopAction = nullptr;
     QAction* m_settingsAction = nullptr;
+    QAction* m_searchEverywhereAction = nullptr;
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;
     QAction* m_stopDebugAction = nullptr;

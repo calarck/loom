@@ -6,19 +6,44 @@
 
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
+#include "mcp/McpServer.h"
 #include "settings/Settings.h"
 
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDir>
 #include <QHash>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QTimer>
 #include <QTranslator>
 
+#include <cstring>
+
 int main(int argc, char* argv[])
 {
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--mcp-stdio") == 0) {
+            QCoreApplication app(argc, argv);
+            QCoreApplication::setApplicationName(QStringLiteral("Loom"));
+            QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+
+            QString project = QDir::currentPath();
+            const QStringList arguments = app.arguments();
+            for (int j = 0; j + 1 < arguments.size(); ++j) {
+                if (arguments.at(j) == QStringLiteral("--project")) {
+                    project = arguments.at(j + 1);
+                }
+            }
+
+            loom::McpServer server;
+            server.setWorkspaceRoot(project);
+            server.serveStdio();
+            return app.exec();
+        }
+    }
+
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Loom"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));

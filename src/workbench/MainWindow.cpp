@@ -11,6 +11,8 @@
 #include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
 #include "run/RunPanel.h"
+#include "search/SearchEverywhereDialog.h"
+#include "search/SearchPanel.h"
 #include "settings/Settings.h"
 #include "terminal/TerminalPanel.h"
 #include "vcs/GitPanel.h"
@@ -148,6 +150,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     }
     if (m_acpPanel) {
         m_acpPanel->setProjectRoot(m_projectRoot);
+    }
+    if (m_searchPanel) {
+        m_searchPanel->setProjectRoot(m_projectRoot);
     }
     if (m_debugPanel) {
         m_debugPanel->setProjectRoot(m_projectRoot);
@@ -291,6 +296,10 @@ void MainWindow::createActions()
     m_settingsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     connect(m_settingsAction, &QAction::triggered, this, &MainWindow::openSettings);
 
+    m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
+    m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
+    connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
+
     m_actionRegistry->registerAction(QStringLiteral("file.new"), m_newAction, tr("File"),
                                      {QKeySequence(QKeySequence::New)});
     m_actionRegistry->registerAction(QStringLiteral("file.open"), m_openAction, tr("File"),
@@ -332,6 +341,8 @@ void MainWindow::createActions()
     m_actionRegistry->registerAction(QStringLiteral("view.toggleTheme"), m_toggleThemeAction, tr("View"), {});
     m_actionRegistry->registerAction(QStringLiteral("view.settings"), m_settingsAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+,"))});
+    m_actionRegistry->registerAction(QStringLiteral("view.searchEverywhere"), m_searchEverywhereAction, tr("View"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+A"))});
 }
 
 void MainWindow::createMenus()
@@ -412,6 +423,7 @@ void MainWindow::createMenus()
     editMenu->addAction(m_renameAction);
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
+    viewMenu->addAction(m_searchEverywhereAction);
     viewMenu->addAction(m_toggleThemeAction);
     viewMenu->addAction(m_settingsAction);
 
@@ -548,6 +560,15 @@ void MainWindow::createCentralArea()
         }
     });
     m_toolWindowTabs->addTab(m_referencesList, tr("References"));
+
+    m_searchPanel = new SearchPanel(m_toolWindowTabs);
+    connect(m_searchPanel, &SearchPanel::openRequested, this, &MainWindow::openLocation);
+    connect(m_searchPanel, &SearchPanel::applyEditsRequested, this, [this](const WorkspaceEdit& edit) {
+        if (m_editorArea) {
+            m_editorArea->applyWorkspaceEdit(edit);
+        }
+    });
+    m_toolWindowTabs->addTab(m_searchPanel, tr("Search"));
 
     m_toolWindowTabs->addTab(terminal, tr("Terminal"));
     m_toolWindowTabs->addTab(m_runPanel, tr("Run"));
@@ -690,6 +711,9 @@ void MainWindow::openFolder()
     if (m_debugPanel) {
         m_debugPanel->setProjectRoot(dir);
     }
+    if (m_searchPanel) {
+        m_searchPanel->setProjectRoot(dir);
+    }
     updateWindowTitle();
 }
 
@@ -749,6 +773,21 @@ void MainWindow::applyEditorSettings()
     const Settings& settings = SettingsService::instance().settings();
     if (m_editorArea) {
         m_editorArea->applyEditorSettings(settings.editorFontFamily, settings.editorFontSize, settings.tabSize);
+    }
+}
+
+void MainWindow::openSearchEverywhere()
+{
+    const QStringList files = m_searchPanel ? m_searchPanel->projectFiles() : QStringList{};
+    SearchEverywhereDialog dialog(m_actionRegistry, files, m_projectRoot, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    if (QAction* action = dialog.selectedAction()) {
+        action->trigger();
+    } else if (!dialog.selectedFile().isEmpty()) {
+        openLocation(dialog.selectedFile(), 0, 0);
     }
 }
 

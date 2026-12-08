@@ -91,6 +91,8 @@ add_library(loom_lib STATIC
     src/core/EditorTypes.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
+    src/core/PathFilter.cpp
+    src/core/PathFilter.h
     src/dap/DapClient.cpp
     src/dap/DapClient.h
     src/dap/DebugPanel.cpp
@@ -115,10 +117,20 @@ add_library(loom_lib STATIC
     src/lsp/LspManager.h
     src/lsp/Uri.cpp
     src/lsp/Uri.h
+    src/mcp/McpServer.cpp
+    src/mcp/McpServer.h
+    src/mcp/McpWorkspace.cpp
+    src/mcp/McpWorkspace.h
     src/run/RunPanel.cpp
     src/run/RunPanel.h
     src/run/RunService.cpp
     src/run/RunService.h
+    src/search/SearchEverywhereDialog.cpp
+    src/search/SearchEverywhereDialog.h
+    src/search/SearchPanel.cpp
+    src/search/SearchPanel.h
+    src/search/SearchService.cpp
+    src/search/SearchService.h
     src/settings/Settings.cpp
     src/settings/Settings.h
     src/terminal/PtyProcess.cpp
@@ -248,6 +260,18 @@ add_executable(loom_terminal_tests
 target_link_libraries(loom_terminal_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_terminal_tests COMMAND loom_terminal_tests)
 set_tests_properties(loom_terminal_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(loom_mcp_tests
+    tests/ui/test_mcp_server.cpp
+)
+target_link_libraries(loom_mcp_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_mcp_tests COMMAND loom_mcp_tests)
+
+add_executable(loom_search_tests
+    tests/ui/test_search_service.cpp
+)
+target_link_libraries(loom_search_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_search_tests COMMAND loom_search_tests)
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp
