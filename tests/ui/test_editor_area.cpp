@@ -52,6 +52,7 @@ private slots:
     void fixedMetrics();
     void tabMetrics();
     void toolWindowHeaderActions();
+    void toolWindowMove();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -319,6 +320,12 @@ void TestEditorArea::largeFilePolicy()
 
 void TestEditorArea::toolWindowStripes()
 {
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
     MainWindow window(false);
 
     auto* leftTop = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
@@ -359,6 +366,8 @@ void TestEditorArea::toolWindowStripes()
     QCOMPARE(rightTop->currentWidget()->objectName(), QStringLiteral("assistantPanel"));
 
     QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
 }
 
 void TestEditorArea::lastProjectRestored()
@@ -446,6 +455,12 @@ void TestEditorArea::tabMetrics()
 
 void TestEditorArea::toolWindowHeaderActions()
 {
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
     MainWindow window(false);
 
     auto* leftArea = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
@@ -470,6 +485,43 @@ void TestEditorArea::toolWindowHeaderActions()
     QVERIFY(centerSplitter->isHidden());
     maximizeButton->click();
     QVERIFY(!centerSplitter->isHidden());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::toolWindowMove()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    {
+        MainWindow window(false);
+        auto* move = window.findChild<QAction*>(QStringLiteral("move_structure_right"));
+        QVERIFY(move != nullptr);
+        move->trigger();
+
+        auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+        QVERIFY(structureButton != nullptr);
+        QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("rightStripe"));
+        QCOMPARE(SettingsService::instance().settings().toolWindowAnchors.value(QStringLiteral("structure")),
+                 QStringLiteral("right"));
+        QTest::qWait(100);
+    }
+
+    {
+        MainWindow restored(false);
+        auto* structureButton = restored.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+        QVERIFY(structureButton != nullptr);
+        QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("rightStripe"));
+        QTest::qWait(100);
+    }
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
 }
 
 QTEST_MAIN(TestEditorArea)

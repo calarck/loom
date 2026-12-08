@@ -652,6 +652,8 @@ void MainWindow::createCentralArea()
     leftStripeLayout->addWidget(m_structureStripeButton);
     leftStripeLayout->addWidget(m_gitStripeButton);
     leftStripeLayout->addStretch(1);
+    m_stripeLayouts.insert(QStringLiteral("left"), leftStripeLayout);
+    m_stripeLayouts.insert(QStringLiteral("left-split"), leftStripeLayout);
     leftLayout->addWidget(leftStripe);
 
     auto* leftSplitter = new QSplitter(Qt::Vertical, left);
@@ -739,6 +741,8 @@ void MainWindow::createCentralArea()
     leftSplitter->setSizes({400, 300});
     m_leftBottomArea->hide();
     leftLayout->addWidget(leftSplitter, 1);
+    m_sideAreas.insert(QStringLiteral("left"), m_leftTopArea);
+    m_sideAreas.insert(QStringLiteral("left-split"), m_leftBottomArea);
     m_mainSplitter->addWidget(left);
 
     // Center: editor tabs over a bottom tool window.
@@ -924,7 +928,11 @@ void MainWindow::createCentralArea()
     rightStripeLayout->addWidget(m_aiStripeButton);
     rightStripeLayout->addWidget(m_mcpStripeButton);
     rightStripeLayout->addStretch(1);
+    m_stripeLayouts.insert(QStringLiteral("right"), rightStripeLayout);
+    m_stripeLayouts.insert(QStringLiteral("right-split"), rightStripeLayout);
     rightLayout->addWidget(rightStripe);
+    m_sideAreas.insert(QStringLiteral("right"), m_rightTopArea);
+    m_sideAreas.insert(QStringLiteral("right-split"), m_rightBottomArea);
     m_mainSplitter->addWidget(right);
 
     m_mainSplitter->setSizes({280, 900, 360});
@@ -952,15 +960,10 @@ void MainWindow::createCentralArea()
     root->addWidget(toolbarIsland);
     root->addWidget(m_mainSplitter, 1);
 
-    connect(m_projectStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_leftTopArea, m_projectPanel); });
-    connect(m_structureStripeButton, &QToolButton::clicked, this,
-            [this] { toggleArea(m_leftBottomArea, m_structurePanel); });
+    setupSideToolWindows();
     connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
-    connect(m_aiStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_rightTopArea, m_assistantPanel); });
-    connect(m_mcpStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_rightBottomArea, m_mcpPanel); });
     connect(m_toolWindowTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
     connect(m_bottomLeftTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
-    updateStripeState();
 
     setCentralWidget(central);
 }
@@ -2085,19 +2088,158 @@ QToolButton* MainWindow::createStripeButton(const QString& text, QWidget* parent
     return button;
 }
 
-void MainWindow::toggleArea(QStackedWidget* area, QWidget* panel)
+void MainWindow::setupSideToolWindows()
 {
-    if (!area || !panel) {
+    m_sideToolWindows = {
+        {QStringLiteral("project"), tr("Project"), m_projectPanel, m_projectStripeButton, m_leftTopArea,
+         QStringLiteral("left")},
+        {QStringLiteral("structure"), tr("Structure"), m_structurePanel, m_structureStripeButton, m_leftBottomArea,
+         QStringLiteral("left-split")},
+        {QStringLiteral("assistant"), tr("AI Assistant"), m_assistantPanel, m_aiStripeButton, m_rightTopArea,
+         QStringLiteral("right")},
+        {QStringLiteral("mcp"), tr("MCP"), m_mcpPanel, m_mcpStripeButton, m_rightBottomArea,
+         QStringLiteral("right-split")},
+    };
+
+    for (SideToolWindowEntry& entry : m_sideToolWindows) {
+        connect(entry.button, &QToolButton::clicked, this, [this, id = entry.id] { toggleToolWindow(id); });
+
+        auto* menu = new QMenu(entry.button);
+        for (const QString& anchor : {QStringLiteral("left"), QStringLiteral("left-split"),
+                                      QStringLiteral("right-split"), QStringLiteral("right")}) {
+            QAction* action = menu->addAction(anchorLabel(anchor));
+            action->setObjectName(QStringLiteral("move_") + entry.id + QLatin1Char('_') + anchor);
+            connect(action, &QAction::triggered, this, [this, id = entry.id, anchor] { moveToolWindow(id, anchor); });
+        }
+        menu->addSeparator();
+        QAction* hideAction = menu->addAction(tr("Hide"));
+        connect(hideAction, &QAction::triggered, this, [this, id = entry.id] {
+            if (SideToolWindowEntry* item = sideEntry(id)) {
+                item->area->hide();
+                updateStripeState();
+            }
+        });
+        QAction* maximizeAction = menu->addAction(tr("Maximize"));
+        connect(maximizeAction, &QAction::triggered, this, [this, id = entry.id] {
+            if (SideToolWindowEntry* item = sideEntry(id)) {
+                auto* header = item->panel->findChild<ToolWindowHeader*>();
+                toggleMaximizeToolWindow(item->area, item->panel, header);
+            }
+        });
+
+        entry.button->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(entry.button, &QWidget::customContextMenuRequested, this,
+                [menu, button = entry.button](const QPoint& position) { menu->exec(button->mapToGlobal(position)); });
+    }
+
+    applySavedToolWindowLayout();
+    updateStripeState();
+}
+
+void MainWindow::toggleToolWindow(const QString& id)
+{
+    SideToolWindowEntry* entry = sideEntry(id);
+    if (!entry) {
         return;
     }
 
-    if (!area->isHidden() && area->currentWidget() == panel) {
-        area->hide();
+    if (!entry->area->isHidden() && entry->area->currentWidget() == entry->panel) {
+        entry->area->hide();
     } else {
-        area->setCurrentWidget(panel);
-        area->show();
+        entry->area->setCurrentWidget(entry->panel);
+        entry->area->show();
     }
     updateStripeState();
+}
+
+void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
+{
+    SideToolWindowEntry* entry = sideEntry(id);
+    if (!entry || entry->anchor == anchor) {
+        return;
+    }
+
+    QStackedWidget* target = m_sideAreas.value(anchor);
+    if (!target) {
+        return;
+    }
+
+    QStackedWidget* previousArea = entry->area;
+    previousArea->removeWidget(entry->panel);
+    target->addWidget(entry->panel);
+    entry->area = target;
+
+    QVBoxLayout* previousLayout = m_stripeLayouts.value(entry->anchor);
+    QVBoxLayout* targetLayout = m_stripeLayouts.value(anchor);
+    if (previousLayout) {
+        previousLayout->removeWidget(entry->button);
+    }
+    if (targetLayout) {
+        targetLayout->insertWidget(targetLayout->count() - 1, entry->button);
+    }
+
+    entry->anchor = anchor;
+    if (previousArea->count() == 0) {
+        previousArea->hide();
+    }
+    target->setCurrentWidget(entry->panel);
+    target->show();
+
+    updateStripeState();
+    if (!m_restoringToolWindowLayout) {
+        saveToolWindowLayout();
+    }
+}
+
+void MainWindow::saveToolWindowLayout()
+{
+    Settings settings = SettingsService::instance().settings();
+    for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+        settings.toolWindowAnchors.insert(entry.id, entry.anchor);
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+}
+
+void MainWindow::applySavedToolWindowLayout()
+{
+    m_restoringToolWindowLayout = true;
+    const QHash<QString, QString> anchors = SettingsService::instance().settings().toolWindowAnchors;
+    const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
+    for (const SideToolWindowEntry& entry : entries) {
+        const QString target = anchors.value(entry.id);
+        if (!target.isEmpty() && target != entry.anchor) {
+            moveToolWindow(entry.id, target);
+        }
+    }
+    m_restoringToolWindowLayout = false;
+}
+
+QString MainWindow::anchorLabel(const QString& anchor) const
+{
+    if (anchor == QStringLiteral("left")) {
+        return tr("Left Top");
+    }
+    if (anchor == QStringLiteral("left-split")) {
+        return tr("Left Bottom");
+    }
+    if (anchor == QStringLiteral("right-split")) {
+        return tr("Right Bottom");
+    }
+    if (anchor == QStringLiteral("right")) {
+        return tr("Right Top");
+    }
+    return anchor;
+}
+
+MainWindow::SideToolWindowEntry* MainWindow::sideEntry(const QString& id)
+{
+    for (SideToolWindowEntry& entry : m_sideToolWindows) {
+        if (entry.id == id) {
+            return &entry;
+        }
+    }
+    return nullptr;
 }
 
 void MainWindow::showToolWindow(QWidget* page)
@@ -2135,28 +2277,14 @@ void MainWindow::showToolWindow(QWidget* page)
 
 void MainWindow::updateStripeState()
 {
-    if (!m_leftTopArea || !m_leftBottomArea || !m_rightTopArea || !m_rightBottomArea) {
-        return;
+    for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+        if (entry.button) {
+            entry.button->setChecked(!entry.area->isHidden() && entry.area->currentWidget() == entry.panel);
+        }
     }
 
-    if (m_projectStripeButton) {
-        m_projectStripeButton->setChecked(!m_leftTopArea->isHidden() &&
-                                          m_leftTopArea->currentWidget() == m_projectPanel);
-    }
-    if (m_structureStripeButton) {
-        m_structureStripeButton->setChecked(!m_leftBottomArea->isHidden() &&
-                                            m_leftBottomArea->currentWidget() == m_structurePanel);
-    }
     if (m_gitStripeButton) {
         m_gitStripeButton->setChecked(m_toolWindowTabs && m_toolWindowTabs->currentWidget() == m_gitPanel);
-    }
-    if (m_aiStripeButton) {
-        m_aiStripeButton->setChecked(!m_rightTopArea->isHidden() &&
-                                     m_rightTopArea->currentWidget() == m_assistantPanel);
-    }
-    if (m_mcpStripeButton) {
-        m_mcpStripeButton->setChecked(!m_rightBottomArea->isHidden() &&
-                                      m_rightBottomArea->currentWidget() == m_mcpPanel);
     }
 }
 

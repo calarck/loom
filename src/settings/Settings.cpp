@@ -120,6 +120,14 @@ void SettingsService::load()
                 }
             }
         }
+        if (const toml::table* anchors = table["tool_windows"]["anchors"].as_table()) {
+            for (const auto& [key, value] : *anchors) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.toolWindowAnchors.insert(QString::fromStdString(std::string(key.str())),
+                                                        QString::fromStdString(*text));
+                }
+            }
+        }
         if (const toml::table* sessions = table["project_sessions"].as_table()) {
             for (const auto& [key, value] : *sessions) {
                 const toml::table* session = value.as_table();
@@ -167,6 +175,11 @@ void SettingsService::save()
     toml::table projectTrust;
     for (auto it = m_settings.projectTrust.cbegin(); it != m_settings.projectTrust.cend(); ++it) {
         projectTrust.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table toolWindowAnchors;
+    for (auto it = m_settings.toolWindowAnchors.cbegin(); it != m_settings.toolWindowAnchors.cend(); ++it) {
+        toolWindowAnchors.insert(it.key().toStdString(), it.value().toStdString());
     }
 
     toml::table projectSessions;
@@ -237,6 +250,10 @@ void SettingsService::save()
              {QStringLiteral("enabled").toStdString(), std::move(enabledPlugins)},
          }},
         {QStringLiteral("project_trust").toStdString(), std::move(projectTrust)},
+        {QStringLiteral("tool_windows").toStdString(),
+         toml::table{
+             {QStringLiteral("anchors").toStdString(), std::move(toolWindowAnchors)},
+         }},
         {QStringLiteral("project_sessions").toStdString(), std::move(projectSessions)},
     };
 

@@ -37,6 +37,7 @@ struct Settings
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;
+    QHash<QString, QString> toolWindowAnchors;
     QHash<QString, ProjectSession> projectSessions;
 };
 

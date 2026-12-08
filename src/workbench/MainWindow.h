@@ -26,6 +26,7 @@ class QTabWidget;
 class QToolButton;
 class QTreeView;
 class QTreeWidget;
+class QVBoxLayout;
 
 namespace loom {
 
@@ -62,6 +63,8 @@ protected:
     void closeEvent(QCloseEvent* event) override;
 
 private:
+    struct SideToolWindowEntry;
+
     void createActions();
     void createMenus();
     void createCentralArea();
@@ -88,7 +91,13 @@ private:
     void applyProjectTrust();
     void promptForTrust(const QString& path);
     QToolButton* createStripeButton(const QString& text, QWidget* parent);
-    void toggleArea(QStackedWidget* area, QWidget* panel);
+    void setupSideToolWindows();
+    void toggleToolWindow(const QString& id);
+    void moveToolWindow(const QString& id, const QString& anchor);
+    void saveToolWindowLayout();
+    void applySavedToolWindowLayout();
+    QString anchorLabel(const QString& anchor) const;
+    SideToolWindowEntry* sideEntry(const QString& id);
     void showToolWindow(QWidget* page);
     void updateStripeState();
     void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
@@ -156,6 +165,20 @@ private:
     QVector<QPair<QStackedWidget*, bool>> m_savedAreaVisibility;
     bool m_savedCenterHidden = false;
     bool m_savedBottomHidden = false;
+
+    struct SideToolWindowEntry
+    {
+        QString id;
+        QString title;
+        QWidget* panel = nullptr;
+        QToolButton* button = nullptr;
+        QStackedWidget* area = nullptr;
+        QString anchor;
+    };
+    QVector<SideToolWindowEntry> m_sideToolWindows;
+    QHash<QString, QStackedWidget*> m_sideAreas;
+    QHash<QString, QVBoxLayout*> m_stripeLayouts;
+    bool m_restoringToolWindowLayout = false;
     QSplitter* m_bottomSplitter = nullptr;
     QTabWidget* m_bottomLeftTabs = nullptr;
     QWidget* m_projectPanel = nullptr;

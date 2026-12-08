@@ -46,6 +46,7 @@ TEST_CASE("settings survive a TOML round trip")
     settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
+    settings.toolWindowAnchors.insert(QStringLiteral("structure"), QStringLiteral("right"));
 
     service.setSettings(settings);
     service.save();
@@ -69,6 +70,7 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.customAgentCommand == QStringLiteral("opencode acp"));
     REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
+    REQUIRE(loaded.toolWindowAnchors.value(QStringLiteral("structure")) == QStringLiteral("right"));
 
     service.setConfigPathForTests({});
 }
