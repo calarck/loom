@@ -80,14 +80,14 @@ QWidget* SettingsDialog::buildAppearancePage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_theme = new QComboBox(page);
+    m_theme = ui::comboBox({}, page);
     m_theme->addItem(tr("Dark"), QStringLiteral("dark"));
     m_theme->addItem(tr("Light"), QStringLiteral("light"));
     m_theme->addItem(tr("High Contrast"), QStringLiteral("high-contrast"));
     m_theme->setCurrentIndex(qMax(0, m_theme->findData(m_originalSettings.theme)));
     layout->addRow(tr("Theme"), m_theme);
 
-    m_language = new QComboBox(page);
+    m_language = ui::comboBox({}, page);
     m_language->addItem(QStringLiteral("English"), QStringLiteral("en"));
     m_language->addItem(QStringLiteral("简体中文"), QStringLiteral("zh_CN"));
     m_language->setCurrentIndex(m_originalSettings.language == QStringLiteral("zh_CN") ? 1 : 0);
@@ -111,14 +111,10 @@ QWidget* SettingsDialog::buildEditorPage()
     }
     layout->addRow(tr("Font"), m_fontFamily);
 
-    m_fontSize = new QSpinBox(page);
-    m_fontSize->setRange(6, 32);
-    m_fontSize->setValue(m_originalSettings.editorFontSize);
+    m_fontSize = ui::spinBox(6, 32, m_originalSettings.editorFontSize, page);
     layout->addRow(tr("Font size"), m_fontSize);
 
-    m_tabSize = new QSpinBox(page);
-    m_tabSize->setRange(1, 16);
-    m_tabSize->setValue(m_originalSettings.tabSize);
+    m_tabSize = ui::spinBox(1, 16, m_originalSettings.tabSize, page);
     layout->addRow(tr("Tab size"), m_tabSize);
 
     return page;
@@ -129,9 +125,7 @@ QWidget* SettingsDialog::buildTerminalPage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_terminalFontSize = new QSpinBox(page);
-    m_terminalFontSize->setRange(6, 32);
-    m_terminalFontSize->setValue(m_originalSettings.terminalFontSize);
+    m_terminalFontSize = ui::spinBox(6, 32, m_originalSettings.terminalFontSize, page);
     layout->addRow(tr("Font size"), m_terminalFontSize);
 
     return page;
@@ -164,8 +158,8 @@ QWidget* SettingsDialog::buildAgentsPage()
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
 
-    m_agentWorktree = new QCheckBox(tr("Use a Git worktree for new agent tasks by default"), page);
-    m_agentWorktree->setChecked(m_originalSettings.agentUseWorktree);
+    m_agentWorktree = ui::checkBox(tr("Use a Git worktree for new agent tasks by default"),
+                                   m_originalSettings.agentUseWorktree, page);
     layout->addWidget(m_agentWorktree);
 
     auto* customLabel = new QLabel(tr("Custom ACP agent command:"), page);
@@ -190,13 +184,10 @@ QWidget* SettingsDialog::buildMcpPage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_mcpEnabled = new QCheckBox(tr("Enable MCP server"), page);
-    m_mcpEnabled->setChecked(m_originalSettings.mcpEnabled);
+    m_mcpEnabled = ui::checkBox(tr("Enable MCP server"), m_originalSettings.mcpEnabled, page);
     layout->addRow(m_mcpEnabled);
 
-    m_mcpPort = new QSpinBox(page);
-    m_mcpPort->setRange(1024, 65535);
-    m_mcpPort->setValue(m_originalSettings.mcpPort);
+    m_mcpPort = ui::spinBox(1024, 65535, m_originalSettings.mcpPort, page);
     layout->addRow(tr("Port"), m_mcpPort);
 
     auto* hint = new QLabel(tr("Restart Loom to apply MCP changes."), page);
@@ -233,7 +224,7 @@ QWidget* SettingsDialog::buildKeymapPage()
     auto* top = new QHBoxLayout;
     top->addWidget(new QLabel(tr("Preset:"), page));
 
-    m_keymapPreset = new QComboBox(page);
+    m_keymapPreset = ui::comboBox({}, page);
     for (const QString& id : ActionRegistry::presetIds()) {
         m_keymapPreset->addItem(ActionRegistry::presetName(id), id);
     }
@@ -354,23 +345,20 @@ void SettingsDialog::changeShortcut()
     const QString preset = m_keymapPreset->currentData().toString();
     const QList<QKeySequence> shortcuts = m_registry->effectiveShortcuts(id, preset, m_overrides);
 
-    QDialog dialog(this);
-    dialog.setWindowTitle(tr("Change Shortcut"));
-    auto* layout = new QVBoxLayout(&dialog);
+    QDialog* dialog = ui::dialog(tr("Change Shortcut"), this);
+    auto* layout = static_cast<QVBoxLayout*>(dialog->layout());
 
-    auto* edit = new QKeySequenceEdit(shortcuts.value(0), &dialog);
+    auto* edit = new QKeySequenceEdit(shortcuts.value(0), dialog);
     layout->addWidget(edit);
+    layout->addWidget(ui::dialogButtons(dialog));
 
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-
-    if (dialog.exec() != QDialog::Accepted) {
+    if (dialog->exec() != QDialog::Accepted) {
+        dialog->deleteLater();
         return;
     }
 
     m_overrides.insert(id, ActionRegistry::shortcutsToString({edit->keySequence()}));
+    dialog->deleteLater();
     m_registry->applyKeymap(preset, m_overrides);
     refreshShortcutTree();
 }

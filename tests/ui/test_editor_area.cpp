@@ -13,12 +13,20 @@
 #include "workbench/components/Ui.h"
 
 #include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDropEvent>
 #include <QFile>
 #include <QFileSystemModel>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -647,10 +655,37 @@ void TestEditorArea::componentPrimitives()
     QCOMPARE(tree->objectName(), QStringLiteral("LoomTree"));
     QCOMPARE(tree->columnCount(), 2);
 
+    auto* check = ui::checkBox(QStringLiteral("Check"), true);
+    QCOMPARE(check->objectName(), QStringLiteral("LoomCheckBox"));
+    QVERIFY(check->isChecked());
+
+    auto* combo = ui::comboBox({QStringLiteral("One"), QStringLiteral("Two")});
+    QCOMPARE(combo->count(), 2);
+
+    auto* spin = ui::spinBox(1, 10, 4);
+    QCOMPARE(spin->value(), 4);
+
+    auto* progress = ui::progressBar();
+    QCOMPARE(progress->objectName(), QStringLiteral("LoomProgressBar"));
+
+    auto* title = ui::label(QStringLiteral("Title"), ui::LabelRole::Title);
+    QCOMPARE(title->property("loomRole").toString(), QStringLiteral("title"));
+
+    QDialog* dialog = ui::dialog(QStringLiteral("Test"), nullptr);
+    QVERIFY(dialog->layout() != nullptr);
+    dialog->layout()->addWidget(ui::dialogButtons(dialog));
+    QVERIFY(dialog->findChild<QDialogButtonBox*>() != nullptr);
+
+    delete dialog;
     delete primary;
     delete ghost;
     delete edit;
     delete tree;
+    delete check;
+    delete combo;
+    delete spin;
+    delete progress;
+    delete title;
 }
 
 QTEST_MAIN(TestEditorArea)

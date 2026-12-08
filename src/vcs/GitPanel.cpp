@@ -69,7 +69,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     hunkRow->setContentsMargins(0, 0, 0, 0);
     hunkRow->setSpacing(4);
 
-    m_stagedCheck = new QCheckBox(tr("View staged"), this);
+    m_stagedCheck = ui::checkBox(tr("View staged"), false, this);
     hunkRow->addWidget(m_stagedCheck);
 
     auto* stageHunkButton = new QToolButton(this);

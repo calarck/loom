@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QProgressBar>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -75,11 +76,12 @@ SearchPanel::SearchPanel(QWidget* parent) : QWidget(parent), m_service(new Searc
 
     root->addLayout(replaceRow);
 
-    m_results = new QTreeWidget(this);
-    m_results->setColumnCount(2);
-    m_results->setHeaderLabels({tr("Location"), tr("Text")});
-    m_results->setRootIsDecorated(true);
-    m_results->setUniformRowHeights(true);
+    m_progress = ui::progressBar(this);
+    m_progress->setRange(0, 0);
+    m_progress->hide();
+    root->addWidget(m_progress);
+
+    m_results = ui::tree({tr("Location"), tr("Text")}, this);
     root->addWidget(m_results, 1);
 
     connect(m_query, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
@@ -118,11 +120,13 @@ void SearchPanel::startSearch()
     m_results->clear();
     m_matches.clear();
     m_resultLabel->setText(tr("Searching..."));
+    m_progress->show();
     m_service->search(options);
 }
 
 void SearchPanel::updateResults(const QVector<SearchMatch>& matches, bool truncated, const QString& error)
 {
+    m_progress->hide();
     m_matches = matches;
     m_results->clear();
 

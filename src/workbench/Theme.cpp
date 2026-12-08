@@ -862,6 +862,94 @@ QMenu#LoomMenu {
     border: 1px solid {borderPopup};
     padding: 4px;
 }
+QCheckBox#LoomCheckBox {
+    spacing: 6px;
+    color: {text};
+}
+QCheckBox#LoomCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid {borderStrong};
+    border-radius: 3px;
+    background: {island};
+}
+QCheckBox#LoomCheckBox::indicator:hover {
+    border-color: {accent};
+}
+QCheckBox#LoomCheckBox::indicator:checked {
+    background: {accent};
+    border-color: {accent};
+}
+QRadioButton#LoomRadioButton {
+    spacing: 6px;
+    color: {text};
+}
+QRadioButton#LoomRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid {borderStrong};
+    border-radius: 7px;
+    background: {island};
+}
+QRadioButton#LoomRadioButton::indicator:checked {
+    background: {accent};
+    border-color: {accent};
+}
+QComboBox#LoomComboBox {
+    background: {island};
+    color: {text};
+    border: 1px solid {borderStrong};
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QComboBox#LoomComboBox:hover {
+    border-color: {accent};
+}
+QComboBox#LoomComboBox QAbstractItemView {
+    background: {popup};
+    color: {text};
+    border: 1px solid {borderPopup};
+    selection-background-color: {selection};
+}
+QSpinBox#LoomSpinBox {
+    background: {island};
+    color: {text};
+    border: 1px solid {borderStrong};
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QProgressBar#LoomProgressBar {
+    background: {elevated};
+    border: 1px solid {borderStrong};
+    border-radius: 4px;
+    text-align: center;
+    color: {text};
+}
+QProgressBar#LoomProgressBar::chunk {
+    background: {accent};
+    border-radius: 3px;
+}
+QLabel#LoomLabel {
+    color: {text};
+}
+QLabel#LoomLabel[loomRole="title"] {
+    font-size: 15px;
+    font-weight: 600;
+}
+QLabel#LoomLabel[loomRole="section"] {
+    font-weight: 600;
+}
+QLabel#LoomLabel[loomRole="hint"] {
+    color: {textMuted};
+    font-size: 12px;
+}
+QDialog {
+    background: {island};
+    color: {text};
+}
+QDialog#LoomDialog {
+    background: {island};
+}
 QStatusBar {
     background: {frame};
     color: {textMuted};

@@ -10,6 +10,7 @@
 
 class QLabel;
 class QLineEdit;
+class QProgressBar;
 class QToolButton;
 class QTreeWidget;
 
@@ -37,6 +38,7 @@ private:
     SearchService* m_service = nullptr;
     QLineEdit* m_query = nullptr;
     QLineEdit* m_replace = nullptr;
+    QProgressBar* m_progress = nullptr;
     QToolButton* m_caseButton = nullptr;
     QToolButton* m_wordButton = nullptr;
     QToolButton* m_regexButton = nullptr;

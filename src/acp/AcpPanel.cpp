@@ -63,8 +63,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     secondRow->setContentsMargins(0, 0, 0, 0);
     secondRow->setSpacing(4);
 
-    m_useWorktree = new QCheckBox(tr("Worktree"), this);
-    m_useWorktree->setChecked(SettingsService::instance().settings().agentUseWorktree);
+    m_useWorktree = ui::checkBox(tr("Worktree"), SettingsService::instance().settings().agentUseWorktree, this);
     m_useWorktree->setToolTip(tr("Run the agent in an isolated git worktree"));
     secondRow->addWidget(m_useWorktree);
 
