@@ -16,11 +16,16 @@
 #include <QDebug>
 #include <QDir>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPixmap>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QTimer>
 #include <QTranslator>
 
+#include <cstdio>
 #include <cstring>
 
 int main(int argc, char* argv[])
@@ -109,10 +114,50 @@ int main(int argc, char* argv[])
         return ok ? 0 : 1;
     }
 
-    loom::MainWindow window(!app.arguments().contains(QStringLiteral("--smoke-test")));
+    const QStringList arguments = app.arguments();
+
+    if (arguments.contains(QStringLiteral("--dump-theme-tokens"))) {
+        QJsonArray variants;
+        for (auto variant :
+             {loom::Theme::Variant::Dark, loom::Theme::Variant::Light, loom::Theme::Variant::HighContrast}) {
+            variants.append(loom::Theme::snapshot(variant));
+        }
+        const QByteArray json =
+            QJsonDocument(QJsonObject{{QStringLiteral("variants"), variants}}).toJson(QJsonDocument::Indented);
+        std::fwrite(json.constData(), 1, size_t(json.size()), stdout);
+        return 0;
+    }
+
+    if (arguments.contains(QStringLiteral("--screenshot-dir"))) {
+        const QString directory = arguments.value(arguments.indexOf(QStringLiteral("--screenshot-dir")) + 1);
+        if (directory.isEmpty() || !QDir().mkpath(directory)) {
+            return 1;
+        }
+
+        const QList<QSize> sizes{QSize(1440, 900), QSize(1920, 1080), QSize(900, 600)};
+        for (auto variant :
+             {loom::Theme::Variant::Dark, loom::Theme::Variant::Light, loom::Theme::Variant::HighContrast}) {
+            for (const QSize& size : sizes) {
+                loom::MainWindow window(false, false);
+                window.applyTheme(variant);
+                window.resize(size);
+                window.show();
+                app.processEvents();
+
+                const QPixmap pixmap = window.grab();
+                pixmap.save(QStringLiteral("%1/loom-%2-%3x%4.png")
+                                .arg(directory, loom::Theme::name(variant))
+                                .arg(size.width())
+                                .arg(size.height()));
+                window.close();
+            }
+        }
+        return 0;
+    }
+
+    loom::MainWindow window(!arguments.contains(QStringLiteral("--smoke-test")));
     window.show();
 
-    const QStringList arguments = app.arguments();
     for (int i = 1; i < arguments.size(); ++i) {
         if (!arguments.at(i).startsWith(QLatin1Char('-'))) {
             window.openPath(arguments.at(i));

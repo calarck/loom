@@ -90,7 +90,8 @@ QLabel* makeHeader(const QString& text)
 
 namespace loom {
 
-MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(parent), m_sessionEnabled(sessionEnabled)
+MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
+    : QMainWindow(parent), m_sessionEnabled(sessionEnabled), m_startServices(startServices)
 {
     setWindowTitle(tr("Loom"));
     resize(1440, 900);
@@ -188,6 +189,13 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     updateStatusBar();
 
     QTimer::singleShot(0, this, [this] {
+        if (!m_startServices) {
+            if (m_editorArea) {
+                m_editorArea->showWelcome({});
+            }
+            return;
+        }
+
         applyProjectTrust();
         setupMcpServer();
 
@@ -1087,6 +1095,16 @@ void MainWindow::changeEncoding()
     const QString encoding = choice == QStringLiteral("UTF-8 BOM") ? QStringLiteral("UTF-8") : choice;
     m_editorArea->setCurrentEncoding(encoding, bom);
     updateStatusBar();
+}
+
+void MainWindow::applyTheme(Theme::Variant variant)
+{
+    m_themeVariant = variant;
+    Theme::apply(*qApp, variant);
+    if (m_editorArea) {
+        m_editorArea->refreshSyntaxThemes();
+    }
+    update();
 }
 
 void MainWindow::toggleTheme()

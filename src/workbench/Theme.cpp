@@ -37,6 +37,52 @@ QString Theme::name(Variant variant)
     return QStringLiteral("dark");
 }
 
+QJsonObject Theme::snapshot(Variant variant)
+{
+    const ThemeTokens tokens = Theme::tokens(variant);
+    const SyntaxColors syntax = Theme::syntaxColors(variant);
+    const auto color = [](const QColor& value) { return value.name(QColor::HexArgb); };
+
+    const QJsonObject ui{
+        {QStringLiteral("frame"), color(tokens.frame)},
+        {QStringLiteral("island"), color(tokens.island)},
+        {QStringLiteral("elevated"), color(tokens.elevated)},
+        {QStringLiteral("text"), color(tokens.text)},
+        {QStringLiteral("textMuted"), color(tokens.textMuted)},
+        {QStringLiteral("accent"), color(tokens.accent)},
+        {QStringLiteral("border"), color(tokens.border)},
+        {QStringLiteral("selection"), color(tokens.selection)},
+        {QStringLiteral("editorBackground"), color(tokens.editorBackground)},
+        {QStringLiteral("editorText"), color(tokens.editorText)},
+        {QStringLiteral("editorCurrentLine"), color(tokens.editorCurrentLine)},
+        {QStringLiteral("editorGutter"), color(tokens.editorGutter)},
+    };
+
+    const QJsonObject syntaxObject{
+        {QStringLiteral("keyword"), color(syntax.keyword)},
+        {QStringLiteral("string"), color(syntax.string)},
+        {QStringLiteral("comment"), color(syntax.comment)},
+        {QStringLiteral("number"), color(syntax.number)},
+        {QStringLiteral("type"), color(syntax.type)},
+        {QStringLiteral("function"), color(syntax.function)},
+        {QStringLiteral("variable"), color(syntax.variable)},
+        {QStringLiteral("constant"), color(syntax.constant)},
+        {QStringLiteral("operator"), color(syntax.operatorColor)},
+        {QStringLiteral("punctuation"), color(syntax.punctuation)},
+        {QStringLiteral("preprocessor"), color(syntax.preprocessor)},
+        {QStringLiteral("property"), color(syntax.property)},
+        {QStringLiteral("namespace"), color(syntax.namespaceColor)},
+        {QStringLiteral("label"), color(syntax.label)},
+        {QStringLiteral("builtin"), color(syntax.builtin)},
+    };
+
+    return QJsonObject{
+        {QStringLiteral("name"), Theme::name(variant)},
+        {QStringLiteral("ui"), ui},
+        {QStringLiteral("syntax"), syntaxObject},
+    };
+}
+
 SyntaxColors Theme::syntaxColors(Variant variant)
 {
     if (variant == Variant::Light) {

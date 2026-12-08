@@ -47,10 +47,11 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(bool sessionEnabled = true, QWidget* parent = nullptr);
+    explicit MainWindow(bool sessionEnabled = true, bool startServices = true, QWidget* parent = nullptr);
     ~MainWindow() override;
     void openPath(const QString& path);
     void openFolderPath(const QString& path);
+    void applyTheme(Theme::Variant variant);
     void openProjectIndex(const QModelIndex& index);
 
 protected:
@@ -151,6 +152,7 @@ private:
     QAction* m_trustAction = nullptr;
     bool m_restrictedMode = false;
     bool m_sessionEnabled = true;
+    bool m_startServices = true;
     QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;

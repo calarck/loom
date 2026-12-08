@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
 
 class QApplication;
@@ -61,6 +62,7 @@ public:
     static Variant currentVariant();
     static Variant fromName(const QString& name);
     static QString name(Variant variant);
+    static QJsonObject snapshot(Variant variant);
     static void setTokenOverrides(const QHash<QString, QColor>& overrides);
     static QHash<QString, QColor> tokenOverrides();
     static void apply(QApplication& app, Variant variant);

@@ -132,6 +132,12 @@ GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProces
 
 GitService::~GitService()
 {
+    if (m_process) {
+        m_process->disconnect(this);
+    }
+    m_current = nullptr;
+    m_jobs.clear();
+
     if (m_process->state() != QProcess::NotRunning) {
         m_process->kill();
         m_process->waitForFinished(500);

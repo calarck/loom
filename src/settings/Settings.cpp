@@ -249,6 +249,10 @@ QString SettingsService::configPath() const
     if (!m_configPathOverride.isEmpty()) {
         return m_configPathOverride;
     }
+    const QString environmentDirectory = qEnvironmentVariable("LOOM_CONFIG_DIR");
+    if (!environmentDirectory.isEmpty()) {
+        return environmentDirectory + QStringLiteral("/settings.toml");
+    }
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) +
            QStringLiteral("/loom/settings.toml");
 }
