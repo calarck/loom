@@ -3,6 +3,8 @@
 
 #include "vcs/DiffReviewDialog.h"
 
+#include "workbench/components/Ui.h"
+
 #include "core/DiffParser.h"
 
 #include <QFile>
@@ -37,7 +39,7 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
     }
 
     auto* splitter = new QSplitter(Qt::Horizontal, this);
-    m_files = new QListWidget(splitter);
+    m_files = ui::list(splitter);
     m_files->setMinimumWidth(240);
 
     auto* rightSplitter = new QSplitter(Qt::Vertical, splitter);
@@ -46,7 +48,7 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
     m_diff->setReadOnly(true);
     m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
 
-    m_hunks = new QListWidget(rightSplitter);
+    m_hunks = ui::list(rightSplitter);
     m_hunks->setMaximumHeight(150);
 
     rightSplitter->addWidget(m_diff);

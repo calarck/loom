@@ -6,6 +6,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -14,6 +17,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -130,6 +134,72 @@ QMenu* menu(QWidget* parent)
 {
     auto* result = new QMenu(parent);
     result->setObjectName(QStringLiteral("LoomMenu"));
+    return result;
+}
+
+QTableWidget* table(const QStringList& headers, QWidget* parent)
+{
+    auto* result = new QTableWidget(0, headers.size(), parent);
+    result->setObjectName(QStringLiteral("LoomTable"));
+    result->setHorizontalHeaderLabels(headers);
+    result->verticalHeader()->setVisible(false);
+    result->setSelectionBehavior(QAbstractItemView::SelectRows);
+    result->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    result->horizontalHeader()->setStretchLastSection(true);
+    return result;
+}
+
+QLabel* badge(const QString& text, QWidget* parent)
+{
+    auto* result = new QLabel(text, parent);
+    result->setObjectName(QStringLiteral("LoomBadge"));
+    return result;
+}
+
+QLabel* chip(const QString& text, QWidget* parent)
+{
+    auto* result = new QLabel(text, parent);
+    result->setObjectName(QStringLiteral("LoomChip"));
+    return result;
+}
+
+QFrame* banner(const QString& text, QWidget* parent)
+{
+    auto* result = new QFrame(parent);
+    result->setObjectName(QStringLiteral("LoomBanner"));
+
+    auto* layout = new QHBoxLayout(result);
+    layout->setContentsMargins(8, 4, 8, 4);
+
+    auto* label = new QLabel(text, result);
+    label->setObjectName(QStringLiteral("LoomBannerText"));
+    label->setWordWrap(true);
+    layout->addWidget(label, 1);
+
+    return result;
+}
+
+QWidget* breadcrumb(const QStringList& segments, QWidget* parent)
+{
+    auto* result = new QWidget(parent);
+    result->setObjectName(QStringLiteral("LoomBreadcrumb"));
+
+    auto* layout = new QHBoxLayout(result);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(2);
+
+    for (int i = 0; i < segments.size(); ++i) {
+        if (i > 0) {
+            auto* separator = new QLabel(QStringLiteral("\u203a"), result);
+            separator->setObjectName(QStringLiteral("LoomBreadcrumbSeparator"));
+            layout->addWidget(separator);
+        }
+        auto* segment = new QLabel(segments.at(i), result);
+        segment->setObjectName(QStringLiteral("LoomBreadcrumbSegment"));
+        layout->addWidget(segment);
+    }
+    layout->addStretch(1);
+
     return result;
 }
 

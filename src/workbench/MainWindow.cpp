@@ -24,6 +24,8 @@
 #include "terminal/TerminalPanel.h"
 #include "update/UpdateChecker.h"
 #include "vcs/GitPanel.h"
+#include "workbench/BreadcrumbBar.h"
+#include "workbench/LayoutManagerDialog.h"
 #include "workbench/SettingsDialog.h"
 #include "workbench/StripeButton.h"
 #include "workbench/Theme.h"
@@ -37,6 +39,7 @@
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -190,6 +193,7 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
 
     updateWindowTitle();
     updateStatusBar();
+    updateBreadcrumb();
 
     QTimer::singleShot(0, this, [this] {
         if (!m_startServices) {
@@ -959,11 +963,16 @@ void MainWindow::createCentralArea()
     m_centerSplitter->setChildrenCollapsible(false);
     m_centerSplitter->setHandleWidth(6);
 
+    m_breadcrumb = new BreadcrumbBar(m_centerSplitter);
+    m_centerSplitter->addWidget(m_breadcrumb);
+
     m_editorArea = new EditorAreaContainer(m_centerSplitter);
+    m_editorArea->setObjectName(QStringLiteral("editorArea"));
 
     connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
         updateWindowTitle();
         updateStatusBar();
+        updateBreadcrumb();
     });
     connect(m_editorArea, &EditorAreaContainer::documentModified, this,
             [this](CodeEditor*, bool) { updateWindowTitle(); });
@@ -1035,8 +1044,9 @@ void MainWindow::createCentralArea()
     m_bottomSplitter->addWidget(m_toolWindowTabs);
     m_bottomSplitter->setSizes({500, 700});
     m_centerSplitter->addWidget(m_bottomSplitter);
-    m_centerSplitter->setStretchFactor(0, 4);
-    m_centerSplitter->setStretchFactor(1, 1);
+    m_centerSplitter->setStretchFactor(0, 0);
+    m_centerSplitter->setStretchFactor(1, 4);
+    m_centerSplitter->setStretchFactor(2, 1);
     m_mainSplitter->addWidget(m_centerSplitter);
 
     // Right dock: AI assistant and MCP information.
@@ -1173,7 +1183,7 @@ void MainWindow::createCentralArea()
     m_mainSplitter->addWidget(right);
 
     m_mainSplitter->setSizes({280, 900, 360});
-    m_centerSplitter->setSizes({600, 220});
+    m_centerSplitter->setSizes({24, 600, 220});
 
     m_restrictedBanner = new QFrame(central);
     m_restrictedBanner->setObjectName(QStringLiteral("RestrictedBanner"));
@@ -1321,6 +1331,7 @@ void MainWindow::openFolderPath(const QString& dir)
     if (m_titleLabel) {
         m_titleLabel->setText(QFileInfo(dir).fileName());
     }
+    updateBreadcrumb();
     m_projectModel->setRootPath(dir);
     m_projectTree->setRootIndex(m_projectModel->index(dir));
     if (m_lspManager) {
@@ -1762,6 +1773,30 @@ void MainWindow::updateStatusBar()
         m_lspLabel->setText(m_lspManager ? m_lspManager->statusForPath(m_editorArea->currentPath()) : tr("LSP: off"));
     }
     m_agentLabel->setText(tr("ACP: idle"));
+}
+
+void MainWindow::updateBreadcrumb()
+{
+    if (!m_breadcrumb || !m_editorArea) {
+        return;
+    }
+
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        m_breadcrumb->setSegments({tr("Untitled")});
+        return;
+    }
+
+    QString relative = QDir(m_projectRoot).relativeFilePath(path);
+    if (relative.startsWith(QStringLiteral(".."))) {
+        relative = path;
+    }
+
+    QStringList segments = relative.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (segments.isEmpty()) {
+        segments.append(QFileInfo(path).fileName());
+    }
+    m_breadcrumb->setSegments(segments);
 }
 
 CodeEditor* MainWindow::currentEditor() const { return m_editorArea ? m_editorArea->currentEditor() : nullptr; }
@@ -2370,6 +2405,9 @@ void MainWindow::setupSideToolWindows()
                 toggleMaximizeToolWindow(item->area, item->panel, header);
             }
         });
+        QAction* floatAction = menu->addAction(tr("Float"));
+        floatAction->setObjectName(QStringLiteral("float_") + entry.id);
+        connect(floatAction, &QAction::triggered, this, [this, id = entry.id] { floatToolWindow(id); });
 
         entry.button->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(entry.button, &QWidget::customContextMenuRequested, this,
@@ -2387,6 +2425,12 @@ void MainWindow::toggleToolWindow(const QString& id)
         return;
     }
 
+    if (entry->floating) {
+        entry->floating->raise();
+        entry->floating->activateWindow();
+        return;
+    }
+
     if (!entry->area->isHidden() && entry->area->currentWidget() == entry->panel) {
         entry->area->hide();
     } else {
@@ -2399,6 +2443,16 @@ void MainWindow::toggleToolWindow(const QString& id)
 void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
 {
     SideToolWindowEntry* entry = sideEntry(id);
+    if (!entry) {
+        return;
+    }
+    if (entry->floating) {
+        if (entry->anchor == anchor) {
+            return;
+        }
+        dockToolWindow(id);
+        entry = sideEntry(id);
+    }
     if (!entry || entry->anchor == anchor) {
         return;
     }
@@ -2433,6 +2487,60 @@ void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
     if (!m_restoringToolWindowLayout) {
         saveToolWindowLayout();
     }
+}
+
+void MainWindow::floatToolWindow(const QString& id)
+{
+    SideToolWindowEntry* entry = sideEntry(id);
+    if (!entry) {
+        return;
+    }
+    if (entry->floating) {
+        entry->floating->raise();
+        entry->floating->activateWindow();
+        return;
+    }
+
+    auto* dialog = new QDialog(this);
+    dialog->setObjectName(QStringLiteral("floating_") + id);
+    dialog->setWindowTitle(entry->title);
+    dialog->resize(480, 640);
+
+    auto* layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    entry->area->removeWidget(entry->panel);
+    layout->addWidget(entry->panel);
+    entry->floating = dialog;
+    if (entry->area->count() == 0) {
+        entry->area->hide();
+    }
+
+    connect(dialog, &QDialog::finished, this, [this, id] { dockToolWindow(id); });
+    dialog->show();
+    dialog->raise();
+    updateStripeState();
+}
+
+void MainWindow::dockToolWindow(const QString& id)
+{
+    SideToolWindowEntry* entry = sideEntry(id);
+    if (!entry || !entry->floating) {
+        return;
+    }
+
+    QDialog* dialog = entry->floating;
+    entry->floating = nullptr;
+
+    if (dialog->layout()) {
+        dialog->layout()->removeWidget(entry->panel);
+    }
+    entry->area->addWidget(entry->panel);
+    entry->area->setCurrentWidget(entry->panel);
+    entry->area->show();
+    dialog->deleteLater();
+    updateStripeState();
 }
 
 void MainWindow::saveToolWindowLayout()
@@ -2563,6 +2671,9 @@ void MainWindow::rebuildLayoutsMenu()
 
     m_layoutsMenu->addSeparator();
 
+    QAction* manageAction = m_layoutsMenu->addAction(tr("Manage Layouts..."));
+    connect(manageAction, &QAction::triggered, this, &MainWindow::openLayoutManager);
+
     QAction* renameAction = m_layoutsMenu->addAction(tr("Rename Active Layout..."));
     renameAction->setEnabled(!settings.activeToolWindowLayout.isEmpty());
     connect(renameAction, &QAction::triggered, this, [this] {
@@ -2604,6 +2715,37 @@ void MainWindow::rebuildLayoutsMenu()
         saveToolWindowLayout();
         rebuildLayoutsMenu();
     });
+}
+
+void MainWindow::openLayoutManager()
+{
+    LayoutManagerDialog dialog(SettingsService::instance().settings().toolWindowLayouts.keys(),
+                               SettingsService::instance().settings().activeToolWindowLayout, this);
+
+    const auto refresh = [this, &dialog] {
+        const Settings& settings = SettingsService::instance().settings();
+        dialog.setLayouts(settings.toolWindowLayouts.keys(), settings.activeToolWindowLayout);
+    };
+
+    connect(&dialog, &LayoutManagerDialog::saveRequested, this, [this, refresh](const QString& name) {
+        saveToolWindowLayoutAs(name);
+        refresh();
+    });
+    connect(&dialog, &LayoutManagerDialog::restoreRequested, this, [this, refresh](const QString& name) {
+        restoreToolWindowLayout(name);
+        refresh();
+    });
+    connect(&dialog, &LayoutManagerDialog::renameRequested, this,
+            [this, refresh](const QString& from, const QString& to) {
+                renameToolWindowLayout(from, to);
+                refresh();
+            });
+    connect(&dialog, &LayoutManagerDialog::deleteRequested, this, [this, refresh](const QString& name) {
+        deleteToolWindowLayout(name);
+        refresh();
+    });
+
+    dialog.exec();
 }
 
 void MainWindow::rebuildStripeMoreMenu(QMenu* menu, const QString& side)
@@ -2679,6 +2821,14 @@ void MainWindow::showToolWindow(QWidget* page)
         return;
     }
 
+    for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+        if (entry.panel == page && entry.floating) {
+            entry.floating->raise();
+            entry.floating->activateWindow();
+            return;
+        }
+    }
+
     for (QTabWidget* tabs : {m_bottomLeftTabs, m_toolWindowTabs}) {
         if (!tabs) {
             continue;
@@ -2710,7 +2860,8 @@ void MainWindow::updateStripeState()
 {
     for (const SideToolWindowEntry& entry : m_sideToolWindows) {
         if (entry.button) {
-            entry.button->setChecked(!entry.area->isHidden() && entry.area->currentWidget() == entry.panel);
+            entry.button->setChecked(entry.floating ||
+                                     (!entry.area->isHidden() && entry.area->currentWidget() == entry.panel));
         }
     }
 

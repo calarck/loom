@@ -16,6 +16,7 @@ class QAction;
 class QCloseEvent;
 class QFileSystemModel;
 class QFrame;
+class QDialog;
 class QLabel;
 class QListWidget;
 class QMenu;
@@ -33,6 +34,7 @@ namespace loom {
 
 class AcpPanel;
 class ActionRegistry;
+class BreadcrumbBar;
 class CodeEditor;
 class DebugPanel;
 class EditorAreaContainer;
@@ -102,6 +104,8 @@ private:
     void setupSideToolWindows();
     void toggleToolWindow(const QString& id);
     void moveToolWindow(const QString& id, const QString& anchor);
+    void floatToolWindow(const QString& id);
+    void dockToolWindow(const QString& id);
     void saveToolWindowLayout();
     void applySavedToolWindowLayout();
     QString anchorLabel(const QString& anchor) const;
@@ -109,6 +113,7 @@ private:
     void rebuildLayoutsMenu();
     void rebuildStripeMoreMenu(QMenu* menu, const QString& side);
     void applySavedStripeWidths();
+    void openLayoutManager();
     void setupWindowChrome();
     void updateWindowControls();
     Qt::Edges resizeEdgesAt(const QPoint& position) const;
@@ -145,9 +150,11 @@ private:
 
     void updateWindowTitle();
     void updateStatusBar();
+    void updateBreadcrumb();
     QString languageForPath(const QString& path) const;
 
     EditorAreaContainer* m_editorArea = nullptr;
+    BreadcrumbBar* m_breadcrumb = nullptr;
     ActionRegistry* m_actionRegistry = nullptr;
     PluginManager* m_pluginManager = nullptr;
     LspManager* m_lspManager = nullptr;
@@ -189,6 +196,7 @@ private:
         QToolButton* button = nullptr;
         QStackedWidget* area = nullptr;
         QString anchor;
+        QDialog* floating = nullptr;
     };
     QVector<SideToolWindowEntry> m_sideToolWindows;
     QHash<QString, QStackedWidget*> m_sideAreas;

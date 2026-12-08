@@ -3,6 +3,8 @@
 
 #include "vcs/ConflictResolutionDialog.h"
 
+#include "workbench/components/Ui.h"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QHeaderView>
@@ -34,7 +36,7 @@ ConflictResolutionDialog::ConflictResolutionDialog(const QString& path, const Co
         m_table->setItem(row, 0, new QTableWidgetItem(conflict.ours.join(QLatin1Char('\n'))));
         m_table->setItem(row, 1, new QTableWidgetItem(conflict.theirs.join(QLatin1Char('\n'))));
 
-        auto* combo = new QComboBox(m_table);
+        auto* combo = ui::comboBox({}, m_table);
         combo->addItem(tr("Ours"), 0);
         combo->addItem(tr("Theirs"), 1);
         combo->addItem(tr("Both"), 2);

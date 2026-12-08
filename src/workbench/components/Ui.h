@@ -10,6 +10,7 @@
 class QCheckBox;
 class QComboBox;
 class QDialog;
+class QFrame;
 class QLabel;
 class QListWidget;
 class QLineEdit;
@@ -18,6 +19,7 @@ class QProgressBar;
 class QPushButton;
 class QRadioButton;
 class QSpinBox;
+class QTableWidget;
 class QToolButton;
 class QTreeWidget;
 class QWidget;
@@ -51,6 +53,11 @@ QLabel* label(const QString& text, LabelRole role = LabelRole::Body, QWidget* pa
 QTreeWidget* tree(const QStringList& headers, QWidget* parent = nullptr);
 QListWidget* list(QWidget* parent = nullptr);
 QMenu* menu(QWidget* parent = nullptr);
+QTableWidget* table(const QStringList& headers, QWidget* parent = nullptr);
+QLabel* badge(const QString& text, QWidget* parent = nullptr);
+QLabel* chip(const QString& text, QWidget* parent = nullptr);
+QFrame* banner(const QString& text, QWidget* parent = nullptr);
+QWidget* breadcrumb(const QStringList& segments, QWidget* parent = nullptr);
 QDialog* dialog(const QString& title, QWidget* parent = nullptr);
 QDialogButtonBox* dialogButtons(QDialog* dialog, QDialogButtonBox::StandardButtons buttons = QDialogButtonBox::Ok |
                                                                                              QDialogButtonBox::Cancel);

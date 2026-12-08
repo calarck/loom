@@ -181,10 +181,14 @@ add_library(loom_lib STATIC
     src/vcs/ConflictResolutionDialog.h
     src/workbench/MainWindow.cpp
     src/workbench/MainWindow.h
+    src/workbench/LayoutManagerDialog.cpp
+    src/workbench/LayoutManagerDialog.h
     src/workbench/SettingsDialog.cpp
     src/workbench/SettingsDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
+    src/workbench/BreadcrumbBar.cpp
+    src/workbench/BreadcrumbBar.h
     src/workbench/StripeButton.cpp
     src/workbench/StripeButton.h
     src/workbench/ToolWindowHeader.cpp

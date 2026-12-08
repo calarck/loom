@@ -8,6 +8,8 @@
 #include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
 #include "settings/Settings.h"
+#include "workbench/BreadcrumbBar.h"
+#include "workbench/LayoutManagerDialog.h"
 #include "workbench/MainWindow.h"
 #include "workbench/ToolWindowStripe.h"
 #include "workbench/components/Ui.h"
@@ -17,12 +19,15 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileInfo>
 #include <QFileSystemModel>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMimeData>
 #include <QProgressBar>
 #include <QPushButton>
@@ -70,6 +75,9 @@ private slots:
     void stripeDrop();
     void componentPrimitives();
     void windowChrome();
+    void layoutManagerDialog();
+    void floatingToolWindow();
+    void breadcrumbUpdates();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -701,6 +709,78 @@ void TestEditorArea::windowChrome()
 #endif
 
     QVERIFY(window.findChild<QLabel*>(QStringLiteral("projectTitle")) != nullptr);
+}
+
+void TestEditorArea::layoutManagerDialog()
+{
+    LayoutManagerDialog dialog({QStringLiteral("A"), QStringLiteral("B")}, QStringLiteral("A"));
+    auto* list = dialog.findChild<QListWidget*>(QStringLiteral("layoutList"));
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), 2);
+    QCOMPARE(list->currentItem()->text(), QStringLiteral("A"));
+
+    dialog.setLayouts({QStringLiteral("C")}, QStringLiteral("C"));
+    QCOMPARE(list->count(), 1);
+    QCOMPARE(list->currentItem()->text(), QStringLiteral("C"));
+}
+
+void TestEditorArea::floatingToolWindow()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    auto* floatAction = window.findChild<QAction*>(QStringLiteral("float_structure"));
+    QVERIFY(floatAction != nullptr);
+    floatAction->trigger();
+
+    auto* dialog = window.findChild<QDialog*>(QStringLiteral("floating_structure"));
+    QVERIFY(dialog != nullptr);
+    QVERIFY(!dialog->isHidden());
+
+    dialog->close();
+    QTRY_VERIFY(window.findChild<QDialog*>(QStringLiteral("floating_structure")) == nullptr);
+
+    QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::breadcrumbUpdates()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = configDir.path();
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    const QString path = configDir.filePath(QStringLiteral("nested/sample.py"));
+    QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("print(1)\n");
+    file.close();
+
+    MainWindow window(false);
+    auto* editorArea = window.findChild<EditorAreaContainer*>(QStringLiteral("editorArea"));
+    QVERIFY(editorArea != nullptr);
+    editorArea->openFile(path);
+
+    auto* breadcrumb = window.findChild<BreadcrumbBar*>(QStringLiteral("editorBreadcrumb"));
+    QVERIFY(breadcrumb != nullptr);
+    const auto labels = breadcrumb->findChildren<QLabel*>(QStringLiteral("LoomBreadcrumbSegment"));
+    QVERIFY(labels.size() >= 2);
+    QCOMPARE(labels.last()->text(), QStringLiteral("sample.py"));
+
+    QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
 }
 
 QTEST_MAIN(TestEditorArea)

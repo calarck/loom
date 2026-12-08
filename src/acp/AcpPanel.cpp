@@ -43,7 +43,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     topRow->setContentsMargins(0, 0, 0, 0);
     topRow->setSpacing(4);
 
-    m_agents = new QComboBox(this);
+    m_agents = ui::comboBox({}, this);
     topRow->addWidget(m_agents, 1);
 
     m_newTaskButton = new QToolButton(this);
@@ -103,18 +103,18 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     m_trustButton->hide();
     root->addLayout(restrictedRow);
 
-    m_tasks = new QComboBox(this);
+    m_tasks = ui::comboBox({}, this);
     root->addWidget(m_tasks);
 
     auto* modelRow = new QHBoxLayout;
     modelRow->setContentsMargins(0, 0, 0, 0);
     modelRow->setSpacing(4);
 
-    m_models = new QComboBox(this);
+    m_models = ui::comboBox({}, this);
     m_models->setEnabled(false);
     modelRow->addWidget(m_models, 1);
 
-    m_modes = new QComboBox(this);
+    m_modes = ui::comboBox({}, this);
     m_modes->setEnabled(false);
     modelRow->addWidget(m_modes, 1);
 

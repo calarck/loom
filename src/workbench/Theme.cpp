@@ -978,6 +978,48 @@ QTreeWidget#LoomTree::item:selected, QListWidget#LoomList::item:selected {
 QMenu#LoomMenu::item:disabled {
     color: {textFaint};
 }
+QLabel#LoomBadge {
+    background: {accentSoft};
+    color: {text};
+    border-radius: 7px;
+    padding: 1px 6px;
+    font-size: 11px;
+}
+QLabel#LoomChip {
+    background: {elevated};
+    color: {textMuted};
+    border-radius: 6px;
+    padding: 1px 6px;
+    font-size: 11px;
+}
+QFrame#LoomBanner {
+    background: {accentSoft};
+    border: 1px solid {accent};
+    border-radius: 6px;
+}
+QLabel#LoomBannerText {
+    color: {text};
+}
+QWidget#LoomBreadcrumb {
+    background: transparent;
+}
+QLabel#LoomBreadcrumbSegment {
+    color: {textMuted};
+    font-size: 12px;
+}
+QLabel#LoomBreadcrumbSeparator {
+    color: {textFaint};
+}
+QTableWidget#LoomTable {
+    background: {island};
+    color: {text};
+    border: none;
+    gridline-color: {border};
+}
+QTableWidget#LoomTable::item:selected {
+    background: {selection};
+    color: {text};
+}
 QToolButton#windowMinimize, QToolButton#windowMaximize, QToolButton#windowClose {
     padding: 0;
     border-radius: 4px;
@@ -1028,6 +1070,7 @@ QToolTip {
     substitute("{textFaint}", t.textFaint);
     substitute("{popup}", t.popup);
     substitute("{danger}", t.danger);
+    substitute("{accentSoft}", t.accentSoft);
     substitute("{tabHover}", t.tabHover);
     substitute("{tabSelected}", t.tabSelected);
     substitute("{textOnAccent}", t.textOnAccent);

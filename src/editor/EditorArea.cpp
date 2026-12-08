@@ -526,9 +526,6 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     editor->setPlainText(text);
     editor->document()->setModified(false);
 
-    const int index = addTab(editor, title);
-    setCurrentIndex(index);
-
     OpenDocument doc;
     doc.editor = editor;
     doc.path = path;
@@ -545,6 +542,9 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
         }
     });
     m_documents.insert(editor, doc);
+
+    const int index = addTab(editor, title);
+    setCurrentIndex(index);
 
     connectEditor(editor);
     updateTabTitle(editor);

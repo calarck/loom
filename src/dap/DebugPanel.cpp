@@ -3,6 +3,8 @@
 
 #include "dap/DebugPanel.h"
 
+#include "workbench/components/Ui.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -99,11 +101,9 @@ DebugPanel::DebugPanel(QWidget* parent) : QWidget(parent)
     auto* vertical = new QSplitter(Qt::Vertical, this);
 
     auto* top = new QSplitter(Qt::Horizontal, vertical);
-    m_stack = new QListWidget(top);
+    m_stack = ui::list(top);
     m_stack->setMinimumWidth(220);
-    m_variables = new QTreeWidget(top);
-    m_variables->setColumnCount(3);
-    m_variables->setHeaderLabels({tr("Name"), tr("Value"), tr("Type")});
+    m_variables = ui::tree({tr("Name"), tr("Value"), tr("Type")}, top);
     m_variables->header()->setStretchLastSection(false);
     m_variables->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_variables->header()->setSectionResizeMode(1, QHeaderView::Stretch);

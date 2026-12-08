@@ -40,7 +40,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     topRow->setContentsMargins(0, 0, 0, 0);
     topRow->setSpacing(4);
 
-    m_branches = new QComboBox(this);
+    m_branches = ui::comboBox({}, this);
     topRow->addWidget(m_branches, 1);
 
     auto* checkoutButton = new QToolButton(this);
@@ -94,7 +94,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     changesLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* changesSplitter = new QSplitter(Qt::Horizontal, changesPage);
-    m_changes = new QListWidget(changesSplitter);
+    m_changes = ui::list(changesSplitter);
     m_changes->setMinimumWidth(220);
 
     m_diff = new QPlainTextEdit(changesSplitter);
@@ -114,7 +114,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     logLayout->setContentsMargins(0, 0, 0, 0);
 
     auto* logSplitter = new QSplitter(Qt::Horizontal, logPage);
-    m_logList = new QListWidget(logSplitter);
+    m_logList = ui::list(logSplitter);
     m_logList->setMinimumWidth(280);
 
     m_logDiff = new QPlainTextEdit(logSplitter);

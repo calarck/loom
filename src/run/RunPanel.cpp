@@ -3,6 +3,8 @@
 
 #include "run/RunPanel.h"
 
+#include "workbench/components/Ui.h"
+
 #include <QComboBox>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -22,7 +24,7 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), m_service(new RunService(
     controls->setContentsMargins(0, 0, 0, 0);
     controls->setSpacing(4);
 
-    m_configurations = new QComboBox(this);
+    m_configurations = ui::comboBox({}, this);
     controls->addWidget(m_configurations, 1);
 
     auto* runButton = new QToolButton(this);
