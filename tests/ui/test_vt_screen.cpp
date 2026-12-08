@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "terminal/TerminalView.h"
+#include "terminal/VtScreen.h"
+
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+using namespace loom;
+
+class TestVtScreen : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void plainText();
+    void newlineAndScrollback();
+    void sgrColors();
+    void cursorMovement();
+    void wideCharacter();
+    void alternateScreen();
+    void titleOsc();
+    void clipboardOsc52();
+    void inputEncoding();
+    void shellEcho();
+};
+
+void TestVtScreen::plainText()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QByteArrayLiteral("hello"));
+
+    QCOMPARE(screen.cellAt(0, 0).text, QStringLiteral("h"));
+    QCOMPARE(screen.cellAt(0, 4).text, QStringLiteral("o"));
+    QCOMPARE(screen.cursorPosition(), QPoint(5, 0));
+}
+
+void TestVtScreen::newlineAndScrollback()
+{
+    VtScreen screen;
+    screen.setSize(3, 10);
+    screen.feed(QByteArrayLiteral("a\r\nb\r\nc\r\nd\r\n"));
+
+    QVERIFY(screen.scrollbackCount() > 0);
+}
+
+void TestVtScreen::sgrColors()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QByteArrayLiteral("\x1b[31mR\x1b[0mN"));
+
+    QCOMPARE(screen.cellAt(0, 0).foreground, screen.palette().ansi[1]);
+    QCOMPARE(screen.cellAt(0, 1).foreground, screen.palette().defaultForeground);
+}
+
+void TestVtScreen::cursorMovement()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QByteArrayLiteral("\x1b[2;3HX"));
+
+    QCOMPARE(screen.cellAt(1, 2).text, QStringLiteral("X"));
+}
+
+void TestVtScreen::wideCharacter()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QStringLiteral("\u4e2d").toUtf8());
+
+    QCOMPARE(screen.cellAt(0, 0).width, 2);
+    QCOMPARE(screen.cursorPosition(), QPoint(2, 0));
+}
+
+void TestVtScreen::alternateScreen()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QByteArrayLiteral("\x1b[?1049h"));
+    QVERIFY(screen.isAlternateScreen());
+
+    screen.feed(QByteArrayLiteral("\x1b[?1049l"));
+    QVERIFY(!screen.isAlternateScreen());
+}
+
+void TestVtScreen::titleOsc()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    screen.feed(QByteArrayLiteral("\x1b]2;My Title\x07"));
+
+    QCOMPARE(screen.title(), QStringLiteral("My Title"));
+}
+
+void TestVtScreen::clipboardOsc52()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+    QSignalSpy clipboard(&screen, &VtScreen::clipboardRequested);
+
+    screen.feed(QByteArrayLiteral("\x1b]52;c;SGVsbG8=\x07"));
+
+    QCOMPARE(clipboard.count(), 1);
+    QCOMPARE(clipboard.at(0).at(0).toString(), QStringLiteral("Hello"));
+}
+
+void TestVtScreen::inputEncoding()
+{
+    VtScreen screen;
+    screen.setSize(5, 20);
+
+    QByteArray encoded;
+    connect(&screen, &VtScreen::outputReady, this, [&encoded](const QByteArray& data) { encoded.append(data); });
+
+    screen.sendText(QStringLiteral("a"));
+    QCOMPARE(encoded, QByteArrayLiteral("a"));
+
+    encoded.clear();
+    screen.sendKey(VTERM_KEY_UP, VTERM_MOD_NONE);
+    QCOMPARE(encoded, QByteArrayLiteral("\x1b[A"));
+
+    encoded.clear();
+    screen.sendKey(VTERM_KEY_ENTER, VTERM_MOD_NONE);
+    QCOMPARE(encoded, QByteArrayLiteral("\r"));
+}
+
+void TestVtScreen::shellEcho()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    TerminalView view;
+    view.resize(900, 600);
+    view.show();
+    view.startShell(dir.path());
+
+    QTest::qWait(800);
+#ifdef Q_OS_WIN
+    QTest::keyClicks(&view, QStringLiteral("echo LOOM_2"));
+#else
+    QTest::keyClicks(&view, QStringLiteral("echo LOOM_$((1+1))"));
+#endif
+    QTest::keyClick(&view, Qt::Key_Return);
+
+    const auto hasOutput = [&view] {
+        for (int row = 0; row < 40; ++row) {
+            if (view.screenLine(row).contains(QStringLiteral("LOOM_2"))) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    QTRY_VERIFY_WITH_TIMEOUT(hasOutput(), 8000);
+
+    view.stopShell();
+}
+
+QTEST_MAIN(TestVtScreen)
+
+#include "test_vt_screen.moc"

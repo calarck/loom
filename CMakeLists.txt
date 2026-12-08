@@ -9,6 +9,27 @@ set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Test Widgets)
 find_package(Catch2 3 REQUIRED)
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(LIBVTERM QUIET IMPORTED_TARGET vterm)
+endif()
+
+if(LIBVTERM_FOUND)
+    set(LOOM_VTERM_TARGET PkgConfig::LIBVTERM)
+else()
+    find_path(VTERM_INCLUDE_DIR NAMES vterm.h)
+    find_library(VTERM_LIBRARY NAMES vterm)
+    if(NOT VTERM_INCLUDE_DIR OR NOT VTERM_LIBRARY)
+        message(FATAL_ERROR
+            "libvterm not found. Install it with conda/vcpkg, or set VTERM_INCLUDE_DIR and VTERM_LIBRARY.")
+    endif()
+    add_library(loom-vterm UNKNOWN IMPORTED)
+    set_target_properties(loom-vterm PROPERTIES
+        IMPORTED_LOCATION "${VTERM_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${VTERM_INCLUDE_DIR}"
+    )
+    set(LOOM_VTERM_TARGET loom-vterm)
+endif()
 
 qt_standard_project_setup()
 
@@ -95,8 +116,14 @@ add_library(loom_lib STATIC
     src/run/RunPanel.h
     src/run/RunService.cpp
     src/run/RunService.h
+    src/terminal/PtyProcess.cpp
+    src/terminal/PtyProcess.h
     src/terminal/TerminalPanel.cpp
     src/terminal/TerminalPanel.h
+    src/terminal/TerminalView.cpp
+    src/terminal/TerminalView.h
+    src/terminal/VtScreen.cpp
+    src/terminal/VtScreen.h
     src/vcs/GitPanel.cpp
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp
@@ -113,11 +140,20 @@ target_include_directories(loom_lib PUBLIC src)
 target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
+    ${LOOM_VTERM_TARGET}
     tree-sitter
     ts-grammar-cpp
     ts-grammar-python
     ts-grammar-javascript
 )
+
+if(UNIX AND NOT APPLE)
+    target_link_libraries(loom_lib PRIVATE util)
+endif()
+
+if(WIN32)
+    target_compile_definitions(loom_lib PRIVATE _WIN32_WINNT=0x0A00)
+endif()
 
 # ---------------------------------------------------------------------------
 # Application
@@ -190,6 +226,13 @@ target_compile_definitions(loom_node_debug_tests PRIVATE
     TEST_RESOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources"
 )
 add_test(NAME loom_node_debug_tests COMMAND loom_node_debug_tests)
+
+add_executable(loom_terminal_tests
+    tests/ui/test_vt_screen.cpp
+)
+target_link_libraries(loom_terminal_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_terminal_tests COMMAND loom_terminal_tests)
+set_tests_properties(loom_terminal_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp

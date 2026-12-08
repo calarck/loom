@@ -21,7 +21,7 @@
 - [x] LSP 客户端（Node.js / Python：诊断、补全、转到定义）
 - [x] LSP 代码操作、格式化、查找引用、重命名
 - [x] ACP Agent 任务（客户端、权限请求、对话面板）
-- [x] 内置终端
+- [x] 内置终端（VT 仿真、PTY、滚动缓冲、选择复制）
 - [x] Git 面板（状态、diff、提交、分支、日志）
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
@@ -67,6 +67,12 @@ QT_QPA_PLATFORM=offscreen ./build/dev/loom --syntax-smoke
 ```bash
 QT_QPA_PLATFORM=offscreen ./build/dev/loom
 ```
+
+## 平台说明
+
+- **Linux / macOS**：需要 `libvterm`，PTY 使用 `forkpty`。
+- **Windows**：需要 `libvterm`（vcpkg 或自行构建）和 Windows 10 1809+（ConPTY）；使用 MSVC 构建。
+- 终端由 libvterm 负责 VT 解析，Loom 自绘单元格、处理键盘/鼠标/IME、滚动缓冲与 PTY。
 
 ## 目录
 
