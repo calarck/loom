@@ -54,6 +54,7 @@ private:
     };
 
     void populateAgents();
+    QString resolveExecutable(const QString& program) const;
     void startTask();
     void launchAgent(const QString& workingDirectory, bool allowRevert);
     void reviewChanges();
