@@ -34,6 +34,7 @@ private slots:
     void multiCursor();
     void closeLastTab();
     void dropFileOpensTab();
+    void largeFilePolicy();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -262,6 +263,41 @@ void TestEditorArea::dropFileOpensTab()
     area.dropEvent(&event);
 
     QCOMPARE(area.count(), 2);
+}
+
+void TestEditorArea::largeFilePolicy()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto write = [&dir](const QString& name, int size) {
+        QFile file(dir.filePath(name));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        return file.write(QByteArray(size, 'a')) == size;
+    };
+
+    QVERIFY(write(QStringLiteral("a.json"), 2048));
+    QVERIFY(write(QStringLiteral("b.json"), 2048));
+    QVERIFY(write(QStringLiteral("huge.json"), 8192));
+
+    EditorArea area;
+    area.setLargeFileLimitsForTests(1024, 4096);
+
+    CodeEditor* first = area.openFile(dir.filePath(QStringLiteral("a.json")));
+    QVERIFY(first != nullptr);
+    QVERIFY(first->isLargeFileMode());
+    QCOMPARE(area.count(), 1);
+
+    CodeEditor* second = area.openFile(dir.filePath(QStringLiteral("b.json")));
+    QVERIFY(second != nullptr);
+    QCOMPARE(area.count(), 1);
+    QVERIFY(area.currentIsLargeFile());
+
+    QString error;
+    QVERIFY(area.openFile(dir.filePath(QStringLiteral("huge.json")), &error) == nullptr);
+    QVERIFY(!error.isEmpty());
 }
 
 QTEST_MAIN(TestEditorArea)

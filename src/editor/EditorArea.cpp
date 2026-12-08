@@ -28,6 +28,10 @@
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 
+#if defined(__linux__)
+#include <malloc.h>
+#endif
+
 namespace {
 
 struct DecodedFile
@@ -205,6 +209,12 @@ void EditorArea::setCurrentEncoding(const QString& encoding, bool bom)
     emit statusMessage(tr("Encoding set to %1").arg(currentEncoding()));
 }
 
+void EditorArea::setLargeFileLimitsForTests(qint64 largeThreshold, qint64 maxFileSize)
+{
+    m_largeFileThreshold = largeThreshold;
+    m_maxFileSize = maxFileSize;
+}
+
 CodeEditor* EditorArea::newDocument()
 {
     if (CodeEditor* editor = currentEditor()) {
@@ -231,18 +241,26 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
 
     QString error;
     const QFileInfo fileInfo(absolutePath);
-    constexpr qint64 kLargeFileThreshold = 20LL * 1024 * 1024;
-    constexpr qint64 kMaxFileSize = 200LL * 1024 * 1024;
 
-    if (fileInfo.size() > kMaxFileSize) {
+    if (fileInfo.size() > m_maxFileSize) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("File is too large to open: %1").arg(absolutePath);
         }
         return nullptr;
     }
-    const bool largeFile = fileInfo.size() > kLargeFileThreshold;
+    const bool largeFile = fileInfo.size() > m_largeFileThreshold;
 
-    const QByteArray data = readFileBytes(absolutePath, &error);
+    if (largeFile) {
+        const QList<CodeEditor*> editors = m_documents.keys();
+        for (CodeEditor* openEditor : editors) {
+            const OpenDocument* doc = documentFor(openEditor);
+            if (doc && doc->largeFile) {
+                closeTab(indexOf(openEditor));
+            }
+        }
+    }
+
+    QByteArray data = readFileBytes(absolutePath, &error);
     if (!error.isEmpty()) {
         if (errorMessage) {
             *errorMessage = error;
@@ -250,13 +268,18 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
         return nullptr;
     }
 
-    const DecodedFile decoded = decodeFile(data);
     const QString lineEnding = data.contains("\r\n") ? QStringLiteral("CRLF") : QStringLiteral("LF");
+    const QByteArray diskHash = hashBytes(data);
+    DecodedFile decoded = decodeFile(data);
+    data.clear();
+    data.squeeze();
+
     CodeEditor* editor =
         createEditor(decoded.text, absolutePath, lineEnding, QFileInfo(absolutePath).fileName(), largeFile);
+    decoded.text.clear();
 
     if (OpenDocument* doc = documentFor(editor)) {
-        doc->diskHash = hashBytes(data);
+        doc->diskHash = diskHash;
         doc->encoding = decoded.encoding;
         doc->bom = decoded.bom;
         doc->diskModified = fileInfo.lastModified().toMSecsSinceEpoch();
@@ -453,9 +476,21 @@ void EditorArea::closeTab(int index)
     }
 
     const OpenDocument* doc = documentFor(editor);
+    const bool largeFile = doc && doc->largeFile;
     if (doc && !doc->path.isEmpty()) {
         m_watcher->removePath(doc->path);
         emit documentClosed(doc->path);
+    }
+
+    if (largeFile) {
+        // Release the huge text document before the widget is deleted. A
+        // virtualised large-file viewer is the long-term fix.
+        editor->clear();
+        QTimer::singleShot(0, [] {
+#if defined(__GLIBC__)
+            malloc_trim(0);
+#endif
+        });
     }
 
     removeTab(index);

@@ -51,6 +51,7 @@ public:
     bool currentIsLargeFile() const;
     QString currentEncoding() const;
     void setCurrentEncoding(const QString& encoding, bool bom);
+    void setLargeFileLimitsForTests(qint64 largeThreshold, qint64 maxFileSize);
 
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
@@ -108,6 +109,8 @@ private:
     QTimer* m_watchTimer = nullptr;
     QSet<QString> m_pendingWatchedPaths;
     int m_untitledCounter = 0;
+    qint64 m_largeFileThreshold = 20LL * 1024 * 1024;
+    qint64 m_maxFileSize = 200LL * 1024 * 1024;
 };
 
 } // namespace loom
