@@ -7,6 +7,7 @@
 #include "notifications/NotificationService.h"
 #include "plugin/PluginManager.h"
 #include "settings/Settings.h"
+#include "update/UpdateChecker.h"
 #include "workbench/Theme.h"
 
 #include <QAction>
@@ -33,6 +34,10 @@ TEST_CASE("settings survive a TOML round trip")
     settings.editorFontSize = 14;
     settings.tabSize = 2;
     settings.keyOverrides.insert(QStringLiteral("edit.find"), QStringLiteral("Ctrl+Shift+F"));
+    settings.lspServerOverrides.insert(QStringLiteral("python"), QStringLiteral("/opt/pyright"));
+    settings.mcpEnabled = false;
+    settings.mcpPort = 30000;
+    settings.updateUrl = QStringLiteral("https://example.com/latest.json");
     settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
@@ -50,6 +55,10 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.editorFontSize == 14);
     REQUIRE(loaded.tabSize == 2);
     REQUIRE(loaded.keyOverrides.value(QStringLiteral("edit.find")) == QStringLiteral("Ctrl+Shift+F"));
+    REQUIRE(loaded.lspServerOverrides.value(QStringLiteral("python")) == QStringLiteral("/opt/pyright"));
+    REQUIRE(!loaded.mcpEnabled);
+    REQUIRE(loaded.mcpPort == 30000);
+    REQUIRE(loaded.updateUrl == QStringLiteral("https://example.com/latest.json"));
     REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
 
@@ -61,6 +70,14 @@ TEST_CASE("shortcut lists serialize")
     const QList<QKeySequence> shortcuts{QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)};
     const QString text = ActionRegistry::shortcutsToString(shortcuts);
     REQUIRE(ActionRegistry::shortcutsFromString(text) == shortcuts);
+}
+
+TEST_CASE("update version comparison")
+{
+    REQUIRE(UpdateChecker::isNewerVersion(QStringLiteral("0.1.0"), QStringLiteral("0.2.0")));
+    REQUIRE(!UpdateChecker::isNewerVersion(QStringLiteral("0.2.0"), QStringLiteral("0.2.0")));
+    REQUIRE(!UpdateChecker::isNewerVersion(QStringLiteral("0.3.0"), QStringLiteral("0.2.9")));
+    REQUIRE(UpdateChecker::isNewerVersion(QStringLiteral("1.0.0"), QStringLiteral("1.0.1")));
 }
 
 TEST_CASE("theme variants include high contrast")

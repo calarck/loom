@@ -21,6 +21,7 @@
 #include "search/SearchPanel.h"
 #include "settings/Settings.h"
 #include "terminal/TerminalPanel.h"
+#include "update/UpdateChecker.h"
 #include "vcs/GitPanel.h"
 #include "workbench/SettingsDialog.h"
 #include "workbench/Theme.h"
@@ -31,6 +32,7 @@
 #include <QButtonGroup>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -372,6 +374,9 @@ void MainWindow::createActions()
         }
     });
 
+    m_checkUpdatesAction = new QAction(tr("Check for &Updates..."), this);
+    connect(m_checkUpdatesAction, &QAction::triggered, this, &MainWindow::checkForUpdates);
+
     m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
     m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
     connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
@@ -426,6 +431,7 @@ void MainWindow::createActions()
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+\\"))});
     m_actionRegistry->registerAction(QStringLiteral("view.closeSplit"), m_closeSplitAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+Shift+F4"))});
+    m_actionRegistry->registerAction(QStringLiteral("help.checkUpdates"), m_checkUpdatesAction, tr("Help"), {});
 }
 
 void MainWindow::createMenus()
@@ -528,6 +534,8 @@ void MainWindow::createMenus()
     runMenu->addAction(m_stopDebugAction);
 
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
+    helpMenu->addAction(m_checkUpdatesAction);
+    helpMenu->addSeparator();
     addAction(helpMenu, tr("About &Qt"), QKeySequence(), this, [this] { QMessageBox::aboutQt(this); });
     addAction(helpMenu, tr("&About Loom"), QKeySequence(), this, &MainWindow::showAbout);
 }
@@ -924,6 +932,46 @@ void MainWindow::openSettings()
     if (settings.language != oldLanguage) {
         QMessageBox::information(this, tr("Language"), tr("Restart Loom to apply the language change."));
     }
+}
+
+void MainWindow::checkForUpdates()
+{
+    const QString url = qEnvironmentVariable("LOOM_UPDATE_URL", SettingsService::instance().settings().updateUrl);
+    if (url.isEmpty()) {
+        QMessageBox::information(this, tr("Updates"),
+                                 tr("No update server is configured. Set a manifest URL in Settings > Updates."));
+        return;
+    }
+
+    if (!m_updateChecker) {
+        m_updateChecker = new UpdateChecker(this);
+        connect(m_updateChecker, &UpdateChecker::checked, this,
+                [this](bool success, const UpdateInfo& info, const QString& error) {
+                    if (m_checkUpdatesAction) {
+                        m_checkUpdatesAction->setEnabled(true);
+                    }
+                    if (!success) {
+                        QMessageBox::warning(this, tr("Updates"), error);
+                        return;
+                    }
+                    if (!UpdateChecker::isNewerVersion(QCoreApplication::applicationVersion(), info.version)) {
+                        QMessageBox::information(this, tr("Updates"), tr("Loom is up to date."));
+                        return;
+                    }
+                    const QMessageBox::StandardButton answer = QMessageBox::question(
+                        this, tr("Update Available"),
+                        tr("Loom %1 is available.\n\n%2\n\nOpen the download page?").arg(info.version, info.notes),
+                        QMessageBox::Yes | QMessageBox::No);
+                    if (answer == QMessageBox::Yes && !info.url.isEmpty()) {
+                        QDesktopServices::openUrl(QUrl(info.url));
+                    }
+                });
+    }
+
+    if (m_checkUpdatesAction) {
+        m_checkUpdatesAction->setEnabled(false);
+    }
+    m_updateChecker->check(QUrl(url));
 }
 
 void MainWindow::applyEditorSettings()

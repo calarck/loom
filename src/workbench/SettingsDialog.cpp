@@ -44,6 +44,7 @@ SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginMa
     m_categories->addItem(tr("Languages"));
     m_categories->addItem(tr("Agents"));
     m_categories->addItem(tr("MCP"));
+    m_categories->addItem(tr("Updates"));
     m_categories->addItem(tr("Keymap"));
     m_categories->addItem(tr("Plugins"));
     body->addWidget(m_categories);
@@ -55,6 +56,7 @@ SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginMa
     m_pages->addWidget(buildLanguagesPage());
     m_pages->addWidget(buildAgentsPage());
     m_pages->addWidget(buildMcpPage());
+    m_pages->addWidget(buildUpdatesPage());
     m_pages->addWidget(buildKeymapPage());
     m_pages->addWidget(buildPluginsPage());
     body->addWidget(m_pages, 1);
@@ -184,6 +186,25 @@ QWidget* SettingsDialog::buildMcpPage()
     layout->addRow(tr("Port"), m_mcpPort);
 
     auto* hint = new QLabel(tr("Restart Loom to apply MCP changes."), page);
+    hint->setWordWrap(true);
+    layout->addRow(QString(), hint);
+
+    return page;
+}
+
+QWidget* SettingsDialog::buildUpdatesPage()
+{
+    auto* page = new QWidget(this);
+    auto* layout = new QFormLayout(page);
+
+    m_updateUrl = new QLineEdit(page);
+    m_updateUrl->setPlaceholderText(QStringLiteral("https://example.com/loom/latest.json"));
+    m_updateUrl->setText(m_originalSettings.updateUrl);
+    layout->addRow(tr("Update manifest URL"), m_updateUrl);
+
+    auto* hint = new QLabel(tr("Used by Help > Check for Updates. The manifest is a JSON object with "
+                               "version, url and notes fields."),
+                            page);
     hint->setWordWrap(true);
     layout->addRow(QString(), hint);
 
@@ -361,6 +382,7 @@ void SettingsDialog::accept()
     settings.agentUseWorktree = m_agentWorktree->isChecked();
     settings.mcpEnabled = m_mcpEnabled->isChecked();
     settings.mcpPort = m_mcpPort->value();
+    settings.updateUrl = m_updateUrl->text().trimmed();
     settings.keymap = m_keymapPreset->currentData().toString();
     settings.keyOverrides = m_overrides;
 

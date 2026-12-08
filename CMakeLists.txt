@@ -163,6 +163,8 @@ add_library(loom_lib STATIC
     src/terminal/TerminalView.h
     src/terminal/VtScreen.cpp
     src/terminal/VtScreen.h
+    src/update/UpdateChecker.cpp
+    src/update/UpdateChecker.h
     src/vcs/GitPanel.cpp
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp

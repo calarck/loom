@@ -37,6 +37,7 @@ class PluginManager;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
+class UpdateChecker;
 
 class MainWindow : public QMainWindow
 {
@@ -70,6 +71,7 @@ private:
     void openSettings();
     void applyEditorSettings();
     void openSearchEverywhere();
+    void checkForUpdates();
     void setupMcpServer();
     void registerIdeTools();
     void refreshPluginContributions();
@@ -154,6 +156,8 @@ private:
     QAction* m_stopAction = nullptr;
     QAction* m_settingsAction = nullptr;
     QAction* m_searchEverywhereAction = nullptr;
+    QAction* m_checkUpdatesAction = nullptr;
+    UpdateChecker* m_updateChecker = nullptr;
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;
     QAction* m_stopDebugAction = nullptr;

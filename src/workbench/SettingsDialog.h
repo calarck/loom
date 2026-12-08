@@ -40,6 +40,7 @@ private:
     QWidget* buildLanguagesPage();
     QWidget* buildAgentsPage();
     QWidget* buildMcpPage();
+    QWidget* buildUpdatesPage();
     QWidget* buildKeymapPage();
     QWidget* buildPluginsPage();
     void refreshShortcutTree();
@@ -63,6 +64,7 @@ private:
     QCheckBox* m_agentWorktree = nullptr;
     QCheckBox* m_mcpEnabled = nullptr;
     QSpinBox* m_mcpPort = nullptr;
+    QLineEdit* m_updateUrl = nullptr;
     QComboBox* m_keymapPreset = nullptr;
     QTreeWidget* m_shortcutTree = nullptr;
     QListWidget* m_pluginList = nullptr;

@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:
@@ -25,13 +32,18 @@ jobs:
           environment-file: environment.yml
           activate-environment: loom
           auto-activate-base: false
+          cache-environment: true
 
       - name: Set up MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Configure
-        run: cmake --preset dev -DCMAKE_PREFIX_PATH="$CONDA_PREFIX"
+        run: >
+          cmake --preset dev
+          -DCMAKE_PREFIX_PATH="$CONDA_PREFIX"
+          -DLOOM_DEPLOY_QT=ON
+          -DLOOM_NATIVE_PACKAGING=ON
 
       - name: Build
         run: cmake --build --preset dev
@@ -41,11 +53,65 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
 
+      - name: Sign Windows binary
+        if: runner.os == 'Windows'
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$WINDOWS_CERTIFICATE" ]; then
+            echo "No Windows certificate configured; skipping signing."
+            exit 0
+          fi
+          echo "$WINDOWS_CERTIFICATE" | base64 --decode > certificate.pfx
+          signtool sign /f certificate.pfx /p "$WINDOWS_CERTIFICATE_PASSWORD" \
+            /tr http://timestamp.digicert.com /td sha256 build/dev/loom.exe
+
+      - name: Sign macOS app
+        if: runner.os == 'macOS'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "No macOS certificate configured; skipping signing."
+            exit 0
+          fi
+          echo "$MACOS_CERTIFICATE" | base64 --decode > certificate.p12
+          security create-keychain -p actions build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import certificate.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions build.keychain
+          codesign --force --deep --sign "$MACOS_SIGNING_IDENTITY" build/dev/loom.app
+
       - name: Package
-        run: cpack --config build/dev/CPackConfig.cmake -G TGZ
+        run: cpack --config build/dev/CPackConfig.cmake
+
+      - name: Notarize macOS package
+        if: runner.os == 'macOS'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_ID" ]; then
+            echo "No Apple ID configured; skipping notarization."
+            exit 0
+          fi
+          for package in build/dev/packages/*.dmg; do
+            [ -e "$package" ] || continue
+            xcrun notarytool submit "$package" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$package"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: loom-${{ matrix.os }}
-          path: build/dev/packages/loom-*.tar.gz
+          path: build/dev/packages/*
           if-no-files-found: error

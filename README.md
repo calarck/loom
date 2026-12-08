@@ -37,6 +37,12 @@
 - [x] 通知中心、高对比度主题、崩溃日志
 - [x] CPack 打包与三平台 CI 配置
 - [x] 插件代码 API（进程外）、图标/语言包、WASM 宿主（Wasmer）
+- [x] 插件工具窗口扩展点
+- [x] 分割编辑
+- [x] 完整设置页（终端、语言服务器、Agent、MCP、更新）
+- [x] 更新检查（打开下载页）
+- [ ] 自动下载/安装更新
+- [ ] 三平台 CI 实机验证与签名/公证
 - [ ] 远程开发
 
 规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。
@@ -91,6 +97,23 @@ cpack --config build/dev/CPackConfig.cmake
 ```
 
 生成 NSIS（Windows）、DragNDrop（macOS）或 DEB（Linux）。
+
+## 签名、公证与更新
+
+- `LOOM_DEPLOY_QT=ON` 会在 Windows/macOS 上运行 `windeployqt` / `macdeployqt`。
+- `LOOM_NATIVE_PACKAGING=ON` 启用平台原生 CPack 生成器。
+- macOS 签名/公证由 `.github/workflows/ci.yml` 中的条件步骤完成，需要的 secrets：
+  `MACOS_CERTIFICATE`、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_SIGNING_IDENTITY`、
+  `APPLE_ID`、`APPLE_APP_PASSWORD`、`APPLE_TEAM_ID`。
+- Windows 签名需要 `WINDOWS_CERTIFICATE` 与 `WINDOWS_CERTIFICATE_PASSWORD`。
+- 更新检查使用 Settings › Updates 中的 manifest URL（或 `LOOM_UPDATE_URL` 环境变量）。
+  manifest 格式：
+
+```json
+{"version": "0.2.0", "url": "https://example.com/download", "notes": "Changes"}
+```
+
+当前更新流程只检查版本并打开下载页；自动下载/安装仍是后续工作。
 
 ## CI
 

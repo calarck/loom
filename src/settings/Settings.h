@@ -30,6 +30,7 @@ struct Settings
     bool agentUseWorktree = true;
     bool mcpEnabled = true;
     int mcpPort = 26371;
+    QString updateUrl;
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;

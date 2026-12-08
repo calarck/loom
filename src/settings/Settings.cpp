@@ -75,6 +75,9 @@ void SettingsService::load()
         if (auto value = table["mcp"]["port"].value<int64_t>()) {
             m_settings.mcpPort = int(*value);
         }
+        if (auto value = table["updates"]["url"].value<std::string>()) {
+            m_settings.updateUrl = QString::fromStdString(*value);
+        }
         if (auto value = table["keymap"]["preset"].value<std::string>()) {
             m_settings.keymap = QString::fromStdString(*value);
         }
@@ -203,6 +206,10 @@ void SettingsService::save()
          toml::table{
              {QStringLiteral("enabled").toStdString(), m_settings.mcpEnabled},
              {QStringLiteral("port").toStdString(), m_settings.mcpPort},
+         }},
+        {QStringLiteral("updates").toStdString(),
+         toml::table{
+             {QStringLiteral("url").toStdString(), m_settings.updateUrl.toStdString()},
          }},
         {QStringLiteral("keymap").toStdString(),
          toml::table{
