@@ -379,3 +379,32 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
 - [ ] 对齐测试与现有 13 个测试套件全部通过。
 - [ ] 偏差清单无未解释项。
 - [ ] 未复制 OpenIDEA/JetBrains 品牌资产。
+
+---
+
+## 11. 执行进展
+
+### 2026-12-08
+
+已完成：
+
+- **Phase 0**：截图与 token 基线工具。
+  - `--dump-theme-tokens`
+  - `--screenshot-dir`（3 主题 × 3 尺寸）
+  - `LOOM_CONFIG_DIR` 隔离配置
+- **Phase 1（部分）**：`ThemeTokens` 扩展到 57 个语义 UI token，`SyntaxColors` 扩展到 39 个语法 token；导出字段共 96 个。
+  - 覆盖 bg / fg / border / accent / status / VCS / diff / syn 的主要分组。
+  - 剩余：OpenIDEA 490 个变量中的功能专属调色板（项目色、火焰图、数据库、覆盖率、图表、启动画面、窗口按钮等）。
+- **Phase 2（部分）**：`ThemeMetrics` 固定尺寸契约 + Qt Test 断言。
+- **Phase 3（部分）**：六锚点结构。
+  - left / left-split：Project / Structure
+  - bottom / bottom-split：问题/搜索/引用/通知 与 终端/运行/Git/调试
+  - right-split / right：MCP / AI Assistant
+  - 条纹按钮可切换和隐藏各区域。
+
+待继续：
+
+- 工具窗口移动、最大化、浮动、命名布局保存。
+- 组件原语与标题栏。
+- 对话框、欢迎页、无障碍与截图审查。
+- 参考截图（需要可运行 OpenIDEA 的机器）。

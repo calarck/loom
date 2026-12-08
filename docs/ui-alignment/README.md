@@ -1,6 +1,8 @@
 # UI Alignment Workspace
 
-Status: **Phase 0 complete, Phase 1 in progress** (see `docs/UI_ALIGNMENT_PLAN.md`).
+Status: **Phase 0 complete, Phase 1 in progress**. Loom now exports 96 token fields
+(57 workbench + 39 syntax), has a metrics contract with Qt Test assertions, and a
+six-anchor tool-window layout. See `docs/UI_ALIGNMENT_PLAN.md`.
 
 Reference: OpenIDEA 0.1.58 (`/home/catkic/Documents/projects/qt/openidea-main`, Apache-2.0).
 Target: Loom's Qt workbench.

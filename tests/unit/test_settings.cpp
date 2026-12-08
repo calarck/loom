@@ -134,6 +134,22 @@ TEST_CASE("update version comparison")
     REQUIRE(UpdateChecker::isNewerVersion(QStringLiteral("1.0.0"), QStringLiteral("1.0.1")));
 }
 
+TEST_CASE("theme metrics match the design contract")
+{
+    const ThemeMetrics metrics = Theme::metrics();
+    REQUIRE(metrics.islandGap == 6);
+    REQUIRE(metrics.islandRadius == 10);
+    REQUIRE(metrics.stripeWidth == 58);
+    REQUIRE(metrics.titleBarHeight == 40);
+    REQUIRE(metrics.statusBarHeight == 32);
+    REQUIRE(metrics.rowHeight == 24);
+    REQUIRE(metrics.controlHeight == 28);
+    REQUIRE(metrics.tabHeight == 28);
+    REQUIRE(metrics.tabBarHeight == 38);
+    REQUIRE(metrics.fontSizeUi == 13);
+    REQUIRE(metrics.fontSizeCode == 13);
+}
+
 TEST_CASE("theme variants include high contrast")
 {
     const ThemeTokens highContrast = Theme::tokens(Theme::Variant::HighContrast);

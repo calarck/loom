@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QMimeData>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QStringConverter>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -45,6 +46,7 @@ private slots:
     void toolWindowStripes();
     void lastProjectRestored();
     void acpRestrictedState();
+    void fixedMetrics();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -314,28 +316,42 @@ void TestEditorArea::toolWindowStripes()
 {
     MainWindow window(false);
 
-    auto* leftStack = window.findChild<QStackedWidget*>(QStringLiteral("leftToolStack"));
+    auto* leftTop = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
+    auto* leftBottom = window.findChild<QStackedWidget*>(QStringLiteral("leftSplitToolArea"));
+    auto* rightTop = window.findChild<QStackedWidget*>(QStringLiteral("rightToolArea"));
+    auto* rightBottom = window.findChild<QStackedWidget*>(QStringLiteral("rightSplitToolArea"));
     auto* projectButton = window.findChild<QToolButton*>(QStringLiteral("projectStripeButton"));
     auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
-    QVERIFY(leftStack != nullptr);
+    auto* aiButton = window.findChild<QToolButton*>(QStringLiteral("aiStripeButton"));
+    auto* mcpButton = window.findChild<QToolButton*>(QStringLiteral("mcpStripeButton"));
+    QVERIFY(leftTop != nullptr);
+    QVERIFY(leftBottom != nullptr);
+    QVERIFY(rightTop != nullptr);
+    QVERIFY(rightBottom != nullptr);
     QVERIFY(projectButton != nullptr);
     QVERIFY(structureButton != nullptr);
+    QVERIFY(aiButton != nullptr);
+    QVERIFY(mcpButton != nullptr);
 
-    QVERIFY(!leftStack->isHidden());
+    QVERIFY(!leftTop->isHidden());
     projectButton->click();
-    QVERIFY(leftStack->isHidden());
+    QVERIFY(leftTop->isHidden());
     projectButton->click();
-    QVERIFY(!leftStack->isHidden());
+    QVERIFY(!leftTop->isHidden());
 
     structureButton->click();
-    QCOMPARE(leftStack->currentWidget()->objectName(), QStringLiteral("structurePanel"));
+    QVERIFY(!leftBottom->isHidden());
+    QCOMPARE(leftBottom->currentWidget()->objectName(), QStringLiteral("structurePanel"));
 
-    auto* rightStack = window.findChild<QStackedWidget*>(QStringLiteral("rightToolStack"));
-    auto* mcpButton = window.findChild<QToolButton*>(QStringLiteral("mcpStripeButton"));
-    QVERIFY(rightStack != nullptr);
-    QVERIFY(mcpButton != nullptr);
     mcpButton->click();
-    QCOMPARE(rightStack->currentWidget()->objectName(), QStringLiteral("mcpPanel"));
+    QVERIFY(!rightBottom->isHidden());
+    QCOMPARE(rightBottom->currentWidget()->objectName(), QStringLiteral("mcpPanel"));
+
+    aiButton->click();
+    QVERIFY(rightTop->isHidden());
+    aiButton->click();
+    QVERIFY(!rightTop->isHidden());
+    QCOMPARE(rightTop->currentWidget()->objectName(), QStringLiteral("assistantPanel"));
 
     QTest::qWait(100);
 }
@@ -386,6 +402,24 @@ void TestEditorArea::acpRestrictedState()
 
     panel.setRestricted(false);
     QVERIFY(newTask->isEnabled());
+}
+
+void TestEditorArea::fixedMetrics()
+{
+    MainWindow window(false);
+
+    auto* leftStripe = window.findChild<QWidget*>(QStringLiteral("leftStripe"));
+    auto* rightStripe = window.findChild<QWidget*>(QStringLiteral("rightStripe"));
+    auto* toolbar = window.findChild<QWidget*>(QStringLiteral("mainToolbarIsland"));
+    QVERIFY(leftStripe != nullptr);
+    QVERIFY(rightStripe != nullptr);
+    QVERIFY(toolbar != nullptr);
+
+    const ThemeMetrics metrics = Theme::metrics();
+    QCOMPARE(leftStripe->width(), metrics.stripeWidth);
+    QCOMPARE(rightStripe->width(), metrics.stripeWidth);
+    QCOMPARE(toolbar->height(), metrics.titleBarHeight);
+    QCOMPARE(window.statusBar()->height(), metrics.statusBarHeight);
 }
 
 QTEST_MAIN(TestEditorArea)

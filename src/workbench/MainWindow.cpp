@@ -410,7 +410,7 @@ void MainWindow::createActions()
         if (path.isEmpty()) {
             return;
         }
-        m_toolWindowTabs->setCurrentWidget(m_gitPanel);
+        showToolWindow(m_gitPanel);
         m_gitPanel->showBlame(path);
     });
 
@@ -601,7 +601,8 @@ void MainWindow::createCentralArea()
     root->setSpacing(6);
 
     auto* toolbarIsland = makeIsland();
-    toolbarIsland->setFixedHeight(40);
+    toolbarIsland->setObjectName(QStringLiteral("mainToolbarIsland"));
+    toolbarIsland->setFixedHeight(Theme::metrics().titleBarHeight);
     auto* toolbarLayout = new QHBoxLayout(toolbarIsland);
     toolbarLayout->setContentsMargins(4, 2, 4, 2);
     toolbarLayout->setSpacing(2);
@@ -639,7 +640,7 @@ void MainWindow::createCentralArea()
     leftLayout->setSpacing(6);
 
     auto* leftStripe = new QFrame(left);
-    leftStripe->setObjectName(QStringLiteral("Stripe"));
+    leftStripe->setObjectName(QStringLiteral("leftStripe"));
     leftStripe->setFixedWidth(58);
     auto* leftStripeLayout = new QVBoxLayout(leftStripe);
     leftStripeLayout->setContentsMargins(4, 4, 4, 4);
@@ -657,8 +658,12 @@ void MainWindow::createCentralArea()
     leftStripeLayout->addStretch(1);
     leftLayout->addWidget(leftStripe);
 
-    m_leftStack = new QStackedWidget(left);
-    m_leftStack->setObjectName(QStringLiteral("leftToolStack"));
+    auto* leftSplitter = new QSplitter(Qt::Vertical, left);
+    leftSplitter->setHandleWidth(6);
+    leftSplitter->setChildrenCollapsible(true);
+
+    m_leftTopArea = new QStackedWidget(leftSplitter);
+    m_leftTopArea->setObjectName(QStringLiteral("leftToolArea"));
 
     auto* projectIsland = makeIsland();
     auto* projectLayout = new QVBoxLayout(projectIsland);
@@ -686,9 +691,12 @@ void MainWindow::createCentralArea()
         m_projectTree->hideColumn(column);
     }
     projectLayout->addWidget(m_projectTree, 1);
-    m_leftStack->addWidget(projectIsland);
+    m_leftTopArea->addWidget(projectIsland);
     m_projectPanel = projectIsland;
     m_projectPanel->setObjectName(QStringLiteral("projectPanel"));
+
+    m_leftBottomArea = new QStackedWidget(leftSplitter);
+    m_leftBottomArea->setObjectName(QStringLiteral("leftSplitToolArea"));
 
     auto* structureIsland = makeIsland();
     auto* structureLayout = new QVBoxLayout(structureIsland);
@@ -708,11 +716,15 @@ void MainWindow::createCentralArea()
                      item->data(0, Qt::UserRole + 2).toInt());
     });
     structureLayout->addWidget(m_structureTree, 1);
-    m_leftStack->addWidget(structureIsland);
+    m_leftBottomArea->addWidget(structureIsland);
     m_structurePanel = structureIsland;
     m_structurePanel->setObjectName(QStringLiteral("structurePanel"));
 
-    leftLayout->addWidget(m_leftStack, 1);
+    leftSplitter->addWidget(m_leftTopArea);
+    leftSplitter->addWidget(m_leftBottomArea);
+    leftSplitter->setSizes({400, 300});
+    m_leftBottomArea->hide();
+    leftLayout->addWidget(leftSplitter, 1);
     mainSplitter->addWidget(left);
 
     // Center: editor tabs over a bottom tool window.
@@ -731,10 +743,16 @@ void MainWindow::createCentralArea()
     connect(m_editorArea, &EditorAreaContainer::statusMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 3000); });
 
-    m_toolWindowTabs = new QTabWidget(centerSplitter);
+    m_bottomSplitter = new QSplitter(Qt::Horizontal, centerSplitter);
+    m_bottomSplitter->setHandleWidth(6);
+
+    m_bottomLeftTabs = new QTabWidget(m_bottomSplitter);
+    m_bottomLeftTabs->setDocumentMode(true);
+
+    m_toolWindowTabs = new QTabWidget(m_bottomSplitter);
     m_toolWindowTabs->setDocumentMode(true);
 
-    m_problemsTree = new QTreeWidget(m_toolWindowTabs);
+    m_problemsTree = new QTreeWidget(m_bottomLeftTabs);
     m_problemsTree->setColumnCount(2);
     m_problemsTree->setHeaderLabels({tr("Problem"), tr("Location")});
     m_problemsTree->setRootIsDecorated(true);
@@ -754,25 +772,25 @@ void MainWindow::createCentralArea()
 
     m_runPanel = new RunPanel(m_toolWindowTabs);
 
-    m_toolWindowTabs->addTab(m_problemsTree, tr("Problems"));
+    m_bottomLeftTabs->addTab(m_problemsTree, tr("Problems"));
 
-    m_referencesList = new QListWidget(m_toolWindowTabs);
+    m_referencesList = new QListWidget(m_bottomLeftTabs);
     connect(m_referencesList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         const QString path = item->data(Qt::UserRole).toString();
         if (!path.isEmpty()) {
             openLocation(path, item->data(Qt::UserRole + 1).toInt(), item->data(Qt::UserRole + 2).toInt());
         }
     });
-    m_toolWindowTabs->addTab(m_referencesList, tr("References"));
+    m_bottomLeftTabs->addTab(m_referencesList, tr("References"));
 
-    m_searchPanel = new SearchPanel(m_toolWindowTabs);
+    m_searchPanel = new SearchPanel(m_bottomLeftTabs);
     connect(m_searchPanel, &SearchPanel::openRequested, this, &MainWindow::openLocation);
     connect(m_searchPanel, &SearchPanel::applyEditsRequested, this, [this](const WorkspaceEdit& edit) {
         if (m_editorArea) {
             m_editorArea->applyWorkspaceEdit(edit);
         }
     });
-    m_toolWindowTabs->addTab(m_searchPanel, tr("Search"));
+    m_bottomLeftTabs->addTab(m_searchPanel, tr("Search"));
 
     m_toolWindowTabs->addTab(terminal, tr("Terminal"));
     m_toolWindowTabs->addTab(m_runPanel, tr("Run"));
@@ -784,12 +802,15 @@ void MainWindow::createCentralArea()
     m_debugPanel = new DebugPanel(m_toolWindowTabs);
     m_toolWindowTabs->addTab(m_debugPanel, tr("Debug"));
 
-    m_notificationsPanel = new NotificationsPanel(m_toolWindowTabs);
-    m_toolWindowTabs->addTab(m_notificationsPanel, tr("Notifications"));
+    m_notificationsPanel = new NotificationsPanel(m_bottomLeftTabs);
+    m_bottomLeftTabs->addTab(m_notificationsPanel, tr("Notifications"));
     rebuildProblems();
 
     centerSplitter->addWidget(m_editorArea);
-    centerSplitter->addWidget(m_toolWindowTabs);
+    m_bottomSplitter->addWidget(m_bottomLeftTabs);
+    m_bottomSplitter->addWidget(m_toolWindowTabs);
+    m_bottomSplitter->setSizes({500, 700});
+    centerSplitter->addWidget(m_bottomSplitter);
     centerSplitter->setStretchFactor(0, 4);
     centerSplitter->setStretchFactor(1, 1);
     mainSplitter->addWidget(centerSplitter);
@@ -800,8 +821,12 @@ void MainWindow::createCentralArea()
     rightLayout->setContentsMargins(0, 0, 0, 0);
     rightLayout->setSpacing(6);
 
-    m_rightStack = new QStackedWidget(right);
-    m_rightStack->setObjectName(QStringLiteral("rightToolStack"));
+    auto* rightSplitter = new QSplitter(Qt::Vertical, right);
+    rightSplitter->setHandleWidth(6);
+    rightSplitter->setChildrenCollapsible(true);
+
+    m_rightTopArea = new QStackedWidget(rightSplitter);
+    m_rightTopArea->setObjectName(QStringLiteral("rightToolArea"));
 
     auto* assistantIsland = makeIsland();
     auto* assistantLayout = new QVBoxLayout(assistantIsland);
@@ -811,9 +836,12 @@ void MainWindow::createCentralArea()
 
     m_acpPanel = new AcpPanel(assistantIsland);
     assistantLayout->addWidget(m_acpPanel, 1);
-    m_rightStack->addWidget(assistantIsland);
+    m_rightTopArea->addWidget(assistantIsland);
     m_assistantPanel = assistantIsland;
     m_assistantPanel->setObjectName(QStringLiteral("assistantPanel"));
+
+    m_rightBottomArea = new QStackedWidget(rightSplitter);
+    m_rightBottomArea->setObjectName(QStringLiteral("rightSplitToolArea"));
 
     auto* mcpIsland = makeIsland();
     auto* mcpLayout = new QVBoxLayout(mcpIsland);
@@ -841,14 +869,18 @@ void MainWindow::createCentralArea()
     });
     mcpLayout->addWidget(copyConfigButton);
     mcpLayout->addStretch(1);
-    m_rightStack->addWidget(mcpIsland);
+    m_rightBottomArea->addWidget(mcpIsland);
     m_mcpPanel = mcpIsland;
     m_mcpPanel->setObjectName(QStringLiteral("mcpPanel"));
 
-    rightLayout->addWidget(m_rightStack, 1);
+    rightSplitter->addWidget(m_rightTopArea);
+    rightSplitter->addWidget(m_rightBottomArea);
+    rightSplitter->setSizes({500, 300});
+    m_rightBottomArea->hide();
+    rightLayout->addWidget(rightSplitter, 1);
 
     auto* rightStripe = new QFrame(right);
-    rightStripe->setObjectName(QStringLiteral("Stripe"));
+    rightStripe->setObjectName(QStringLiteral("rightStripe"));
     rightStripe->setFixedWidth(58);
     auto* rightStripeLayout = new QVBoxLayout(rightStripe);
     rightStripeLayout->setContentsMargins(4, 4, 4, 4);
@@ -889,15 +921,14 @@ void MainWindow::createCentralArea()
     root->addWidget(toolbarIsland);
     root->addWidget(mainSplitter, 1);
 
-    connect(m_projectStripeButton, &QToolButton::clicked, this, [this] { toggleLeftPanel(m_projectPanel); });
-    connect(m_structureStripeButton, &QToolButton::clicked, this, [this] { toggleLeftPanel(m_structurePanel); });
-    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] {
-        m_toolWindowTabs->setCurrentWidget(m_gitPanel);
-        updateStripeState();
-    });
-    connect(m_aiStripeButton, &QToolButton::clicked, this, [this] { toggleRightPanel(m_assistantPanel); });
-    connect(m_mcpStripeButton, &QToolButton::clicked, this, [this] { toggleRightPanel(m_mcpPanel); });
+    connect(m_projectStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_leftTopArea, m_projectPanel); });
+    connect(m_structureStripeButton, &QToolButton::clicked, this,
+            [this] { toggleArea(m_leftBottomArea, m_structurePanel); });
+    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
+    connect(m_aiStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_rightTopArea, m_assistantPanel); });
+    connect(m_mcpStripeButton, &QToolButton::clicked, this, [this] { toggleArea(m_rightBottomArea, m_mcpPanel); });
     connect(m_toolWindowTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
+    connect(m_bottomLeftTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
     updateStripeState();
 
     setCentralWidget(central);
@@ -906,6 +937,7 @@ void MainWindow::createCentralArea()
 void MainWindow::createStatusBar()
 {
     QStatusBar* bar = statusBar();
+    bar->setFixedHeight(Theme::metrics().statusBarHeight);
     bar->setSizeGripEnabled(true);
 
     m_positionLabel = new QLabel(bar);
@@ -1595,10 +1627,8 @@ void MainWindow::onDocumentSymbolsReady(const QString& path, const QVector<Docum
         };
     add(nullptr, symbols);
     m_structureTree->expandAll();
-    if (m_leftStack && m_structurePanel) {
-        m_leftStack->setCurrentWidget(m_structurePanel);
-        m_leftStack->show();
-        updateStripeState();
+    if (m_structurePanel) {
+        showToolWindow(m_structurePanel);
     }
 }
 
@@ -1621,7 +1651,7 @@ void MainWindow::onWorkspaceSymbolsReady(const QVector<WorkspaceSymbol>& symbols
         item->setData(Qt::UserRole + 2, symbol.location.column);
     }
 
-    m_toolWindowTabs->setCurrentWidget(m_referencesList);
+    showToolWindow(m_referencesList);
     statusBar()->showMessage(tr("%1 symbols").arg(symbols.size()), 3000);
 }
 
@@ -1836,7 +1866,7 @@ void MainWindow::onReferencesReady(const QString& path, const QVector<SourceLoca
         item->setData(Qt::UserRole + 2, location.column);
     }
 
-    m_toolWindowTabs->setCurrentWidget(m_referencesList);
+    showToolWindow(m_referencesList);
 
     if (locations.isEmpty()) {
         statusBar()->showMessage(tr("No references found for %1").arg(QFileInfo(path).fileName()), 3000);
@@ -2024,57 +2054,78 @@ QToolButton* MainWindow::createStripeButton(const QString& text, QWidget* parent
     return button;
 }
 
-void MainWindow::toggleLeftPanel(QWidget* panel)
+void MainWindow::toggleArea(QStackedWidget* area, QWidget* panel)
 {
-    if (!m_leftStack) {
+    if (!area || !panel) {
         return;
     }
 
-    if (!m_leftStack->isHidden() && m_leftStack->currentWidget() == panel) {
-        m_leftStack->hide();
+    if (!area->isHidden() && area->currentWidget() == panel) {
+        area->hide();
     } else {
-        m_leftStack->setCurrentWidget(panel);
-        m_leftStack->show();
+        area->setCurrentWidget(panel);
+        area->show();
     }
     updateStripeState();
 }
 
-void MainWindow::toggleRightPanel(QWidget* panel)
+void MainWindow::showToolWindow(QWidget* page)
 {
-    if (!m_rightStack) {
+    if (!page) {
         return;
     }
 
-    if (!m_rightStack->isHidden() && m_rightStack->currentWidget() == panel) {
-        m_rightStack->hide();
-    } else {
-        m_rightStack->setCurrentWidget(panel);
-        m_rightStack->show();
+    for (QTabWidget* tabs : {m_bottomLeftTabs, m_toolWindowTabs}) {
+        if (!tabs) {
+            continue;
+        }
+        const int index = tabs->indexOf(page);
+        if (index >= 0) {
+            tabs->setCurrentIndex(index);
+            tabs->show();
+            updateStripeState();
+            return;
+        }
     }
-    updateStripeState();
+
+    for (QStackedWidget* area : {m_leftTopArea, m_leftBottomArea, m_rightTopArea, m_rightBottomArea}) {
+        if (!area) {
+            continue;
+        }
+        const int index = area->indexOf(page);
+        if (index >= 0) {
+            area->setCurrentWidget(page);
+            area->show();
+            updateStripeState();
+            return;
+        }
+    }
 }
 
 void MainWindow::updateStripeState()
 {
-    if (!m_leftStack || !m_rightStack) {
+    if (!m_leftTopArea || !m_leftBottomArea || !m_rightTopArea || !m_rightBottomArea) {
         return;
     }
 
     if (m_projectStripeButton) {
-        m_projectStripeButton->setChecked(!m_leftStack->isHidden() && m_leftStack->currentWidget() == m_projectPanel);
+        m_projectStripeButton->setChecked(!m_leftTopArea->isHidden() &&
+                                          m_leftTopArea->currentWidget() == m_projectPanel);
     }
     if (m_structureStripeButton) {
-        m_structureStripeButton->setChecked(!m_leftStack->isHidden() &&
-                                            m_leftStack->currentWidget() == m_structurePanel);
+        m_structureStripeButton->setChecked(!m_leftBottomArea->isHidden() &&
+                                            m_leftBottomArea->currentWidget() == m_structurePanel);
     }
     if (m_gitStripeButton) {
         m_gitStripeButton->setChecked(m_toolWindowTabs && m_toolWindowTabs->currentWidget() == m_gitPanel);
     }
     if (m_aiStripeButton) {
-        m_aiStripeButton->setChecked(!m_rightStack->isHidden() && m_rightStack->currentWidget() == m_assistantPanel);
+        m_aiStripeButton->setChecked(!m_rightTopArea->isHidden() &&
+                                     m_rightTopArea->currentWidget() == m_assistantPanel);
     }
     if (m_mcpStripeButton) {
-        m_mcpStripeButton->setChecked(!m_rightStack->isHidden() && m_rightStack->currentWidget() == m_mcpPanel);
+        m_mcpStripeButton->setChecked(!m_rightBottomArea->isHidden() &&
+                                      m_rightBottomArea->currentWidget() == m_mcpPanel);
     }
 }
 

@@ -10,7 +10,7 @@ Generated from:
 | Metric | Count |
 |---|---|
 | OpenIDEA CSS variables | 490 |
-| Loom exported token fields | 27 |
+| Loom exported token fields | 96 |
 | Reference groups | 59 |
 
 ## OpenIDEA token groups
@@ -81,33 +81,102 @@ Generated from:
 
 | Loom token | Value | Closest OpenIDEA reference |
 |---|---|---|
+| `syntax.annotation` | `#ffbbc529` | `--syn-annotation`, `--syn-python-annotation`, `--git-annotations-last-commit` |
+| `syntax.attribute` | `#ffbababa` | `--syn-attribute`, `--syn-python-class-attribute`, `--syn-python-instance-attribute` |
+| `syntax.boolean` | `#ffcc7832` | — |
 | `syntax.builtin` | `#ff2aacb8` | `--syn-builtin`, `--syn-python-builtin` |
+| `syntax.className` | `#ff56a8f5` | — |
 | `syntax.comment` | `#ff7a7e85` | `--syn-comment`, `--palette-comment`, `--syn-doc-comment` |
 | `syntax.constant` | `#ff9876aa` | `--syn-constant`, `--syn-python-constant` |
+| `syntax.decorator` | `#ffbbc529` | `--syn-decorator` |
+| `syntax.docComment` | `#ff7a7e85` | — |
+| `syntax.docCommentTag` | `#ffcf8e6d` | — |
+| `syntax.docMarkup` | `#ff6aab73` | — |
+| `syntax.docstring` | `#ff6aab73` | `--syn-docstring`, `--syn-python-docstring-tag`, `--syn-python-docstring-keyword` |
+| `syntax.escape` | `#ffd19a66` | `--syn-escape` |
 | `syntax.function` | `#ffffc66d` | `--syn-function`, `--syn-function-call`, `--syn-php-function-call` |
+| `syntax.functionCall` | `#ff56a8f5` | — |
+| `syntax.global` | `#ffc8ccd4` | `--syn-global`, `--syn-python-global-variable` |
+| `syntax.invalid` | `#fff14c4c` | `--syn-invalid` |
 | `syntax.keyword` | `#ffcf8e6d` | `--syn-keyword`, `--palette-keyword`, `--syn-keyword-arg` |
+| `syntax.keywordArg` | `#ffc8ccd4` | — |
 | `syntax.label` | `#ffb5b6e3` | `--fg-stripe-label`, `--fs-stripe-label` |
+| `syntax.link` | `#ff56a8f5` | `--link`, `--syn-link`, `--link-hover` |
+| `syntax.markupCode` | `#ff6aab73` | — |
+| `syntax.markupHeading` | `#ffffc66d` | — |
 | `syntax.namespace` | `#ffa9b7c6` | `--syn-namespace` |
 | `syntax.number` | `#ff2aacb8` | `--syn-number`, `--fg-line-number`, `--palette-number` |
 | `syntax.operator` | `#ffa9b7c6` | — |
+| `syntax.parameter` | `#ffa9b7c6` | `--syn-python-type-parameter` |
+| `syntax.predefined` | `#ff2aacb8` | `--syn-predefined`, `--syn-python-predefined-usage`, `--syn-python-predefined-definition` |
 | `syntax.preprocessor` | `#ffcc7832` | — |
 | `syntax.property` | `#ff9876aa` | `--syn-property`, `--palette-property`, `--syn-python-property` |
 | `syntax.punctuation` | `#ffa9b7c6` | — |
+| `syntax.regexp` | `#ff6aab73` | `--syn-regexp` |
+| `syntax.self` | `#ff9876aa` | `--syn-self` |
 | `syntax.string` | `#ff6aab73` | `--syn-string`, `--syn-docstring`, `--syn-python-fstring` |
+| `syntax.tag` | `#ffcf8e6d` | `--syn-tag`, `--git-head-tags`, `--bg-matched-tag` |
+| `syntax.todo` | `#ff56a8f5` | `--syn-todo` |
 | `syntax.type` | `#ff56a8f5` | `--syn-type`, `--flame-type`, `--syn-go-type` |
+| `syntax.typeParameter` | `#ff56a8f5` | — |
 | `syntax.variable` | `#ffc8ccd4` | `--syn-variable`, `--palette-variable`, `--syn-php-variable` |
 | `ui.accent` | `#ff3871e1` | `--accent`, `--accent-soft`, `--accent-hover` |
-| `ui.border` | `#ff40434a` | `--border`, `--border-popup`, `--border-button` |
+| `ui.accentHover` | `#ff4f84ea` | — |
+| `ui.accentSoft` | `#ff2a4371` | — |
+| `ui.active` | `#ff2e2f30` | `--bg-active`, `--bg-tab-selected-inactive`, `--bg-stripe-selected-active` |
+| `ui.border` | `#ff26282c` | `--border`, `--border-popup`, `--border-button` |
+| `ui.borderPopup` | `#ff33353b` | — |
+| `ui.borderStrong` | `#ff40434a` | — |
+| `ui.borderWindow` | `#ff40434a` | — |
+| `ui.controlOff` | `#ff5f6269` | — |
+| `ui.danger` | `#fff57e84` | `--danger` |
+| `ui.diffAdded` | `#ff2f4a34` | — |
+| `ui.diffConflict` | `#ff5a3a1f` | — |
+| `ui.diffDeleted` | `#ff5a2b2b` | — |
 | `ui.editorBackground` | `#ff191a1c` | `--bg-app` |
 | `ui.editorCurrentLine` | `#ff1f2024` | `--bg-current-line` |
 | `ui.editorGutter` | `#ff1b1c1f` | `--fg-gutter` |
 | `ui.editorText` | `#ffd1d3d9` | `--fg` |
 | `ui.elevated` | `#ff212326` | `--bg-elev` |
+| `ui.floatingToolbar` | `#ff33353b` | — |
 | `ui.frame` | `#ff26282c` | `--bg-frame` |
+| `ui.hover` | `#ff2e2f30` | `--bg-hover`, `--link-hover`, `--accent-hover` |
+| `ui.info` | `#ff548af7` | `--info`, `--bg-feedback-info`, `--border-feedback-info` |
+| `ui.inlay` | `#ff2b2d30` | `--bg-inlay`, `--fg-inlay` |
+| `ui.input` | `#ff191a1c` | `--bg-input`, `--fs-input-large` |
 | `ui.island` | `#ff191a1c` | `--bg-island`, `--island-gap`, `--island-edge` |
+| `ui.link` | `#ff71a1fe` | `--link`, `--syn-link`, `--link-hover` |
+| `ui.matchedBrace` | `#ff3a4a5a` | — |
+| `ui.popup` | `#ff26282c` | `--z-popup`, `--bg-popup`, `--border-popup` |
+| `ui.searchMatch` | `#ff32593d` | — |
+| `ui.searchMatchCurrent` | `#ff5a7a2a` | — |
 | `ui.selection` | `#ff2a4371` | `--radius-selection`, `--palette-selection`, `--bg-editor-selection` |
+| `ui.selectionStrong` | `#ff2e4d89` | — |
+| `ui.stripe` | `#ff26282c` | `--bg-stripe`, `--bg-stripe-hover`, `--fg-stripe-label` |
+| `ui.stripeHover` | `#ff2e2f30` | — |
+| `ui.stripeSelected` | `#ff2a4371` | — |
+| `ui.stripeSelectedActive` | `#ff3871e1` | — |
+| `ui.success` | `#ff6db083` | `--success`, `--bg-feedback-success`, `--border-feedback-success` |
+| `ui.tabHover` | `#ff2e2f30` | — |
+| `ui.tabSelected` | `#ff212326` | — |
+| `ui.tabSelectedInactive` | `#ff1f2024` | — |
 | `ui.text` | `#ffd1d3d9` | `--bg-text-search-result`, `--bg-text-search-result-current` |
+| `ui.textFaint` | `#ff5f6269` | — |
+| `ui.textGutter` | `#ff4b5059` | — |
+| `ui.textIcon` | `#ffced0d6` | — |
 | `ui.textMuted` | `#ff8c8f95` | `--fg-muted` |
+| `ui.textOnAccent` | `#ffffffff` | — |
+| `ui.textSecondary` | `#ff9fa2a8` | — |
+| `ui.textStrong` | `#ffdfe1e5` | — |
+| `ui.toolbarHover` | `#ff2e2f30` | — |
+| `ui.toolbarPressed` | `#ff33353b` | — |
+| `ui.toolbarSelected` | `#ff2a4371` | — |
+| `ui.vcsAdded` | `#ff73bd79` | — |
+| `ui.vcsConflict` | `#ffde6a66` | — |
+| `ui.vcsDeleted` | `#ff6f737a` | — |
+| `ui.vcsModified` | `#ff70aeff` | — |
+| `ui.vcsUntracked` | `#ffe88f89` | — |
+| `ui.warning` | `#ffd59637` | `--warning`, `--wave-warning`, `--fg-weak-warning` |
 
 ## Suggested Phase 1 batches
 
