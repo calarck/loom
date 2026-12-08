@@ -798,6 +798,70 @@ QFrame#RestrictedBanner {
 QLabel#RestrictedText {
     color: {text};
 }
+QPushButton#LoomButton {
+    border-radius: 4px;
+    padding: 4px 12px;
+    min-height: 20px;
+}
+QPushButton#LoomButton[loomVariant="primary"] {
+    background: {accent};
+    color: {textOnAccent};
+    border: 1px solid {accent};
+}
+QPushButton#LoomButton[loomVariant="primary"]:hover {
+    background: {accentHover};
+    border-color: {accentHover};
+}
+QPushButton#LoomButton[loomVariant="secondary"] {
+    background: {island};
+    color: {text};
+    border: 1px solid {borderStrong};
+}
+QPushButton#LoomButton[loomVariant="secondary"]:hover {
+    background: {hover};
+}
+QPushButton#LoomButton[loomVariant="ghost"] {
+    background: transparent;
+    color: {textSecondary};
+    border: 1px solid transparent;
+}
+QPushButton#LoomButton[loomVariant="ghost"]:hover {
+    background: {hover};
+    color: {text};
+}
+QPushButton#LoomButton:disabled {
+    color: {textFaint};
+    background: transparent;
+    border-color: {border};
+}
+QLineEdit#LoomLineEdit {
+    background: {island};
+    color: {text};
+    border: 1px solid {borderStrong};
+    border-radius: 4px;
+    padding: 4px 8px;
+}
+QLineEdit#LoomLineEdit:focus {
+    border: 1px solid {accent};
+}
+QTreeWidget#LoomTree {
+    background: {island};
+    color: {text};
+    border: none;
+    outline: 0;
+}
+QListWidget#LoomList {
+    background: {island};
+    color: {text};
+    border: none;
+    outline: 0;
+}
+QMenu#LoomMenu {
+    background: {popup};
+    color: {text};
+    border: 1px solid {borderPopup};
+    padding: 4px;
+}
 QStatusBar {
     background: {frame};
     color: {textMuted};
@@ -828,6 +892,10 @@ QToolTip {
     substitute("{borderStrong}", t.borderStrong);
     substitute("{controlOff}", t.controlOff);
     substitute("{hover}", t.hover);
+    substitute("{accentHover}", t.accentHover);
+    substitute("{textSecondary}", t.textSecondary);
+    substitute("{textFaint}", t.textFaint);
+    substitute("{popup}", t.popup);
     substitute("{tabHover}", t.tabHover);
     substitute("{tabSelected}", t.tabSelected);
     substitute("{textOnAccent}", t.textOnAccent);

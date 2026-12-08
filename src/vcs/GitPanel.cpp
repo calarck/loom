@@ -3,6 +3,8 @@
 
 #include "vcs/GitPanel.h"
 
+#include "workbench/components/Ui.h"
+
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
 #include "notifications/NotificationService.h"
@@ -139,8 +141,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     commitRow->setContentsMargins(0, 0, 0, 0);
     commitRow->setSpacing(4);
 
-    m_commitMessage = new QLineEdit(this);
-    m_commitMessage->setPlaceholderText(tr("Commit message"));
+    m_commitMessage = ui::lineEdit(tr("Commit message"), this);
     commitRow->addWidget(m_commitMessage, 1);
 
     auto* commitButton = new QToolButton(this);

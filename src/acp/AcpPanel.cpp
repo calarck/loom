@@ -3,6 +3,8 @@
 
 #include "acp/AcpPanel.h"
 
+#include "workbench/components/Ui.h"
+
 #include "acp/AcpClient.h"
 #include "acp/AgentTaskStore.h"
 #include "settings/Settings.h"
@@ -132,9 +134,8 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     inputRow->setContentsMargins(0, 0, 0, 0);
     inputRow->setSpacing(4);
 
-    m_input = new QLineEdit(this);
+    m_input = ui::lineEdit(tr("Ask the agent..."), this);
     m_input->setObjectName(QStringLiteral("acpInput"));
-    m_input->setPlaceholderText(tr("Ask the agent..."));
     m_input->setEnabled(false);
     inputRow->addWidget(m_input, 1);
 

@@ -9,6 +9,8 @@
 #include "keymap/ActionRegistry.h"
 #include "settings/Settings.h"
 #include "workbench/MainWindow.h"
+#include "workbench/ToolWindowStripe.h"
+#include "workbench/components/Ui.h"
 
 #include <QAction>
 #include <QDropEvent>
@@ -16,6 +18,7 @@
 #include <QFileSystemModel>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPushButton>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -24,6 +27,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QtTest/QtTest>
 
@@ -55,6 +59,8 @@ private slots:
     void toolWindowMove();
     void namedLayouts();
     void stripeWidths();
+    void stripeDrop();
+    void componentPrimitives();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -600,6 +606,51 @@ void TestEditorArea::stripeWidths()
     QTest::qWait(100);
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
+}
+
+void TestEditorArea::stripeDrop()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    auto* rightStripe = window.findChild<ToolWindowStripe*>(QStringLiteral("rightStripe"));
+    QVERIFY(rightStripe != nullptr);
+    rightStripe->dropToolWindow(QStringLiteral("structure"), QPoint(10, 10));
+
+    auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+    QVERIFY(structureButton != nullptr);
+    QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("rightStripe"));
+
+    QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::componentPrimitives()
+{
+    auto* primary = ui::button(QStringLiteral("Primary"), ui::ButtonVariant::Primary);
+    QCOMPARE(primary->objectName(), QStringLiteral("LoomButton"));
+    QCOMPARE(primary->property("loomVariant").toString(), QStringLiteral("primary"));
+
+    auto* ghost = ui::button(QStringLiteral("Ghost"), ui::ButtonVariant::Ghost);
+    QCOMPARE(ghost->property("loomVariant").toString(), QStringLiteral("ghost"));
+
+    auto* edit = ui::lineEdit(QStringLiteral("Search"));
+    QCOMPARE(edit->objectName(), QStringLiteral("LoomLineEdit"));
+    QCOMPARE(edit->placeholderText(), QStringLiteral("Search"));
+
+    auto* tree = ui::tree({QStringLiteral("A"), QStringLiteral("B")});
+    QCOMPARE(tree->objectName(), QStringLiteral("LoomTree"));
+    QCOMPARE(tree->columnCount(), 2);
+
+    delete primary;
+    delete ghost;
+    delete edit;
+    delete tree;
 }
 
 QTEST_MAIN(TestEditorArea)

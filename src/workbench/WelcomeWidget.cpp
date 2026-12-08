@@ -3,6 +3,8 @@
 
 #include "workbench/WelcomeWidget.h"
 
+#include "workbench/components/Ui.h"
+
 #include <QDir>
 #include <QFont>
 #include <QHBoxLayout>
@@ -53,8 +55,8 @@ WelcomeWidget::WelcomeWidget(const QStringList& recentProjects, QWidget* parent)
     buttons->setContentsMargins(0, 0, 0, 0);
     buttons->setSpacing(6);
 
-    auto* openFolder = new QPushButton(tr("Open Folder..."), this);
-    auto* newFile = new QPushButton(tr("New File"), this);
+    auto* openFolder = ui::button(tr("Open Folder..."), ui::ButtonVariant::Primary, this);
+    auto* newFile = ui::button(tr("New File"), ui::ButtonVariant::Secondary, this);
     buttons->addWidget(openFolder);
     buttons->addWidget(newFile);
     buttons->addStretch(1);

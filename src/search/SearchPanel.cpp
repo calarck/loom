@@ -3,6 +3,8 @@
 
 #include "search/SearchPanel.h"
 
+#include "workbench/components/Ui.h"
+
 #include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -25,9 +27,7 @@ SearchPanel::SearchPanel(QWidget* parent) : QWidget(parent), m_service(new Searc
     queryRow->setContentsMargins(0, 0, 0, 0);
     queryRow->setSpacing(4);
 
-    m_query = new QLineEdit(this);
-    m_query->setPlaceholderText(tr("Search in project"));
-    m_query->setClearButtonEnabled(true);
+    m_query = ui::lineEdit(tr("Search in project"), this);
     queryRow->addWidget(m_query, 1);
 
     m_caseButton = new QToolButton(this);
@@ -62,8 +62,7 @@ SearchPanel::SearchPanel(QWidget* parent) : QWidget(parent), m_service(new Searc
     replaceRow->setContentsMargins(0, 0, 0, 0);
     replaceRow->setSpacing(4);
 
-    m_replace = new QLineEdit(this);
-    m_replace->setPlaceholderText(tr("Replace with"));
+    m_replace = ui::lineEdit(tr("Replace with"), this);
     replaceRow->addWidget(m_replace, 1);
 
     auto* replaceAllButton = new QToolButton(this);

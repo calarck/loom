@@ -5,6 +5,7 @@
 
 #include "keymap/ActionRegistry.h"
 #include "plugin/PluginManager.h"
+#include "workbench/components/Ui.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -141,12 +142,12 @@ QWidget* SettingsDialog::buildLanguagesPage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_pythonServer = new QLineEdit(page);
+    m_pythonServer = ui::lineEdit({}, page);
     m_pythonServer->setPlaceholderText(tr("auto (basedpyright-langserver)"));
     m_pythonServer->setText(m_originalSettings.lspServerOverrides.value(QStringLiteral("python")));
     layout->addRow(tr("Python server"), m_pythonServer);
 
-    m_nodeServer = new QLineEdit(page);
+    m_nodeServer = ui::lineEdit({}, page);
     m_nodeServer->setPlaceholderText(tr("auto (vtsls)"));
     m_nodeServer->setText(m_originalSettings.lspServerOverrides.value(QStringLiteral("javascript")));
     layout->addRow(tr("JavaScript/TypeScript server"), m_nodeServer);
@@ -170,7 +171,7 @@ QWidget* SettingsDialog::buildAgentsPage()
     auto* customLabel = new QLabel(tr("Custom ACP agent command:"), page);
     layout->addWidget(customLabel);
 
-    m_customAgent = new QLineEdit(page);
+    m_customAgent = ui::lineEdit({}, page);
     m_customAgent->setPlaceholderText(QStringLiteral("opencode acp"));
     m_customAgent->setText(m_originalSettings.customAgentCommand);
     layout->addWidget(m_customAgent);
@@ -210,7 +211,7 @@ QWidget* SettingsDialog::buildUpdatesPage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_updateUrl = new QLineEdit(page);
+    m_updateUrl = ui::lineEdit({}, page);
     m_updateUrl->setPlaceholderText(QStringLiteral("https://example.com/loom/latest.json"));
     m_updateUrl->setText(m_originalSettings.updateUrl);
     layout->addRow(tr("Update manifest URL"), m_updateUrl);
@@ -251,9 +252,7 @@ QWidget* SettingsDialog::buildKeymapPage()
 
     layout->addLayout(top);
 
-    m_shortcutTree = new QTreeWidget(page);
-    m_shortcutTree->setColumnCount(2);
-    m_shortcutTree->setHeaderLabels({tr("Action"), tr("Shortcut")});
+    m_shortcutTree = ui::tree({tr("Action"), tr("Shortcut")}, page);
     m_shortcutTree->setRootIsDecorated(true);
     m_shortcutTree->setUniformRowHeights(true);
     layout->addWidget(m_shortcutTree, 1);
@@ -287,7 +286,7 @@ QWidget* SettingsDialog::buildPluginsPage()
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
-    m_pluginList = new QListWidget(page);
+    m_pluginList = ui::list(page);
     if (m_pluginManager) {
         for (const PluginInfo& plugin : m_pluginManager->plugins()) {
             QString text = QStringLiteral("%1 %2\n%3").arg(plugin.name, plugin.version, plugin.description);

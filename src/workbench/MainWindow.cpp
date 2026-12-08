@@ -25,8 +25,10 @@
 #include "update/UpdateChecker.h"
 #include "vcs/GitPanel.h"
 #include "workbench/SettingsDialog.h"
+#include "workbench/StripeButton.h"
 #include "workbench/Theme.h"
 #include "workbench/ToolWindowHeader.h"
+#include "workbench/ToolWindowStripe.h"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -667,19 +669,14 @@ void MainWindow::createCentralArea()
     leftLayout->setContentsMargins(0, 0, 0, 0);
     leftLayout->setSpacing(6);
 
-    auto* leftStripe = new QFrame(left);
-    leftStripe->setObjectName(QStringLiteral("leftStripe"));
-    leftStripe->setMinimumWidth(44);
-    leftStripe->setMaximumWidth(96);
-    auto* leftStripeLayout = new QVBoxLayout(leftStripe);
-    leftStripeLayout->setContentsMargins(4, 4, 4, 4);
-    leftStripeLayout->setSpacing(2);
+    auto* leftStripe = new ToolWindowStripe(QStringLiteral("left"), left);
+    auto* leftStripeLayout = leftStripe->buttonLayout();
 
-    m_projectStripeButton = createStripeButton(tr("Project"), leftStripe);
+    m_projectStripeButton = createStripeButton(QStringLiteral("project"), tr("Project"), leftStripe);
     m_projectStripeButton->setObjectName(QStringLiteral("projectStripeButton"));
-    m_structureStripeButton = createStripeButton(tr("Structure"), leftStripe);
+    m_structureStripeButton = createStripeButton(QStringLiteral("structure"), tr("Structure"), leftStripe);
     m_structureStripeButton->setObjectName(QStringLiteral("structureStripeButton"));
-    m_gitStripeButton = createStripeButton(tr("Git"), leftStripe);
+    m_gitStripeButton = createStripeButton(QStringLiteral("git"), tr("Git"), leftStripe);
     m_gitStripeButton->setObjectName(QStringLiteral("gitStripeButton"));
     leftStripeLayout->addWidget(m_projectStripeButton);
     leftStripeLayout->addWidget(m_structureStripeButton);
@@ -979,17 +976,12 @@ void MainWindow::createCentralArea()
     m_rightBottomArea->hide();
     rightLayout->addWidget(rightSplitter, 1);
 
-    auto* rightStripe = new QFrame(right);
-    rightStripe->setObjectName(QStringLiteral("rightStripe"));
-    rightStripe->setMinimumWidth(44);
-    rightStripe->setMaximumWidth(96);
-    auto* rightStripeLayout = new QVBoxLayout(rightStripe);
-    rightStripeLayout->setContentsMargins(4, 4, 4, 4);
-    rightStripeLayout->setSpacing(2);
+    auto* rightStripe = new ToolWindowStripe(QStringLiteral("right"), right);
+    auto* rightStripeLayout = rightStripe->buttonLayout();
 
-    m_aiStripeButton = createStripeButton(tr("AI"), rightStripe);
+    m_aiStripeButton = createStripeButton(QStringLiteral("assistant"), tr("AI"), rightStripe);
     m_aiStripeButton->setObjectName(QStringLiteral("aiStripeButton"));
-    m_mcpStripeButton = createStripeButton(tr("MCP"), rightStripe);
+    m_mcpStripeButton = createStripeButton(QStringLiteral("mcp"), tr("MCP"), rightStripe);
     m_mcpStripeButton->setObjectName(QStringLiteral("mcpStripeButton"));
     rightStripeLayout->addWidget(m_aiStripeButton);
     rightStripeLayout->addWidget(m_mcpStripeButton);
@@ -1060,6 +1052,10 @@ void MainWindow::createCentralArea()
     root->addWidget(m_mainSplitter, 1);
 
     setupSideToolWindows();
+    connect(leftStripe, &ToolWindowStripe::toolWindowDropped, this,
+            [this](const QString& id, const QString& anchor) { moveToolWindow(id, anchor); });
+    connect(rightStripe, &ToolWindowStripe::toolWindowDropped, this,
+            [this](const QString& id, const QString& anchor) { moveToolWindow(id, anchor); });
     connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
     connect(m_toolWindowTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
     connect(m_bottomLeftTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
@@ -2176,9 +2172,9 @@ void MainWindow::rebuildRecentProjectsMenu()
     }
 }
 
-QToolButton* MainWindow::createStripeButton(const QString& text, QWidget* parent)
+QToolButton* MainWindow::createStripeButton(const QString& id, const QString& text, QWidget* parent)
 {
-    auto* button = new QToolButton(parent);
+    auto* button = new StripeButton(id, parent);
     button->setText(text);
     button->setToolTip(text);
     button->setCheckable(true);

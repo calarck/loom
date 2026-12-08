@@ -185,10 +185,17 @@ add_library(loom_lib STATIC
     src/workbench/SettingsDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
+    src/workbench/StripeButton.cpp
+    src/workbench/StripeButton.h
     src/workbench/ToolWindowHeader.cpp
     src/workbench/ToolWindowHeader.h
+    src/workbench/ToolWindowMime.h
+    src/workbench/ToolWindowStripe.cpp
+    src/workbench/ToolWindowStripe.h
     src/workbench/WelcomeWidget.cpp
     src/workbench/WelcomeWidget.h
+    src/workbench/components/Ui.cpp
+    src/workbench/components/Ui.h
 )
 
 target_include_directories(loom_lib PUBLIC src)

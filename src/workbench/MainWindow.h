@@ -96,7 +96,7 @@ private:
     void refreshPluginContributions();
     void applyProjectTrust();
     void promptForTrust(const QString& path);
-    QToolButton* createStripeButton(const QString& text, QWidget* parent);
+    QToolButton* createStripeButton(const QString& id, const QString& text, QWidget* parent);
     void setupSideToolWindows();
     void toggleToolWindow(const QString& id);
     void moveToolWindow(const QString& id, const QString& anchor);
