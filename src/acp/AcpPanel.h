@@ -19,6 +19,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QTimer;
 class QToolButton;
 
 namespace loom {
@@ -37,7 +38,12 @@ public:
 
     void setProjectRoot(const QString& root);
     void setUseWorktreeDefault(bool enabled);
+    void setRestricted(bool restricted);
+    void reloadAgents();
     void stop();
+
+signals:
+    void trustRequested();
 
 private:
     struct AgentEntry
@@ -82,6 +88,9 @@ private:
     QToolButton* m_deleteTaskButton = nullptr;
     QToolButton* m_sendButton = nullptr;
     QToolButton* m_stopButton = nullptr;
+    QTimer* m_readyTimer = nullptr;
+    QLabel* m_restrictedLabel = nullptr;
+    QToolButton* m_trustButton = nullptr;
     QVector<AgentEntry> m_entries;
     QString m_projectRoot;
     QString m_worktreePath;
@@ -92,6 +101,7 @@ private:
     bool m_allowRevert = false;
     bool m_turnRunning = false;
     bool m_showingHistory = false;
+    bool m_restricted = false;
 };
 
 } // namespace loom

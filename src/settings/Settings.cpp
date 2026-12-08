@@ -78,6 +78,15 @@ void SettingsService::load()
         if (auto value = table["updates"]["url"].value<std::string>()) {
             m_settings.updateUrl = QString::fromStdString(*value);
         }
+        if (auto value = table["workspace"]["last_project"].value<std::string>()) {
+            m_settings.lastProject = QString::fromStdString(*value);
+        }
+        if (auto value = table["workspace"]["last_file"].value<std::string>()) {
+            m_settings.lastFile = QString::fromStdString(*value);
+        }
+        if (auto value = table["agents"]["custom_command"].value<std::string>()) {
+            m_settings.customAgentCommand = QString::fromStdString(*value);
+        }
         if (auto value = table["keymap"]["preset"].value<std::string>()) {
             m_settings.keymap = QString::fromStdString(*value);
         }
@@ -201,6 +210,7 @@ void SettingsService::save()
         {QStringLiteral("agents").toStdString(),
          toml::table{
              {QStringLiteral("use_worktree").toStdString(), m_settings.agentUseWorktree},
+             {QStringLiteral("custom_command").toStdString(), m_settings.customAgentCommand.toStdString()},
          }},
         {QStringLiteral("mcp").toStdString(),
          toml::table{
@@ -210,6 +220,11 @@ void SettingsService::save()
         {QStringLiteral("updates").toStdString(),
          toml::table{
              {QStringLiteral("url").toStdString(), m_settings.updateUrl.toStdString()},
+         }},
+        {QStringLiteral("workspace").toStdString(),
+         toml::table{
+             {QStringLiteral("last_project").toStdString(), m_settings.lastProject.toStdString()},
+             {QStringLiteral("last_file").toStdString(), m_settings.lastFile.toStdString()},
          }},
         {QStringLiteral("keymap").toStdString(),
          toml::table{

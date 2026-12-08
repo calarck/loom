@@ -97,6 +97,10 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     setMinimumSize(800, 500);
 
     m_projectRoot = QDir::currentPath();
+    const Settings& startupSettings = SettingsService::instance().settings();
+    if (!startupSettings.lastProject.isEmpty() && QFileInfo(startupSettings.lastProject).isDir()) {
+        m_projectRoot = startupSettings.lastProject;
+    }
     m_actionRegistry = new ActionRegistry(this);
 
     m_themeVariant = Theme::fromName(SettingsService::instance().settings().theme);
@@ -169,6 +173,7 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
+    connect(m_acpPanel, &AcpPanel::trustRequested, this, [this] { promptForTrust(m_projectRoot); });
 
     connect(m_pluginManager, &PluginManager::pluginsChanged, this, &MainWindow::refreshPluginContributions);
     connect(m_pluginManager, &PluginManager::commandOutput, this,
@@ -186,7 +191,22 @@ MainWindow::MainWindow(bool sessionEnabled, QWidget* parent) : QMainWindow(paren
         applyProjectTrust();
         setupMcpServer();
 
-        if (m_sessionEnabled && restoreSession()) {
+        if (m_sessionEnabled) {
+            if (m_editorArea) {
+                restoreSession();
+            }
+
+            const QString lastFile = SettingsService::instance().settings().lastFile;
+            if (!lastFile.isEmpty() && QFileInfo::exists(lastFile)) {
+                if (!m_editorArea || !m_editorArea->activatePath(lastFile)) {
+                    openPath(lastFile);
+                }
+                return;
+            }
+
+            if (m_editorArea && m_editorArea->openPaths().isEmpty()) {
+                m_editorArea->showWelcome(SettingsService::instance().settings().recentProjects);
+            }
             return;
         }
 
@@ -643,6 +663,7 @@ void MainWindow::createCentralArea()
     m_projectModel->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
 
     m_projectTree = new QTreeView(projectIsland);
+    m_projectTree->setObjectName(QStringLiteral("projectTree"));
     m_projectTree->setModel(m_projectModel);
     m_projectTree->setRootIndex(m_projectModel->index(m_projectRoot));
     m_projectTree->setHeaderHidden(true);
@@ -943,7 +964,13 @@ void MainWindow::openPath(const QString& path)
     QString error;
     if (!m_editorArea->openFile(path, &error) && !error.isEmpty()) {
         statusBar()->showMessage(error, 5000);
+        return;
     }
+
+    Settings settings = SettingsService::instance().settings();
+    settings.lastFile = path;
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
 }
 
 void MainWindow::openProjectIndex(const QModelIndex& index)
@@ -968,6 +995,12 @@ void MainWindow::openFolderPath(const QString& dir)
     if (m_sessionEnabled) {
         saveSession();
     }
+
+    Settings workspaceSettings = SettingsService::instance().settings();
+    workspaceSettings.lastProject = dir;
+    workspaceSettings.lastFile.clear();
+    SettingsService::instance().setSettings(workspaceSettings);
+    SettingsService::instance().save();
 
     m_projectRoot = dir;
     m_projectModel->setRootPath(dir);
@@ -1155,6 +1188,7 @@ void MainWindow::applyEditorSettings()
     }
     if (m_acpPanel) {
         m_acpPanel->setUseWorktreeDefault(settings.agentUseWorktree);
+        m_acpPanel->reloadAgents();
     }
 }
 
@@ -1833,10 +1867,10 @@ void MainWindow::applyProjectTrust()
     }
 
     if (m_acpPanel) {
-        m_acpPanel->setEnabled(!m_restrictedMode);
         if (m_restrictedMode) {
             m_acpPanel->stop();
         }
+        m_acpPanel->setRestricted(m_restrictedMode);
     }
     if (m_terminal) {
         m_terminal->setEnabled(!m_restrictedMode);
@@ -1922,6 +1956,8 @@ void MainWindow::saveSession()
     session.openFiles = m_editorArea->openPaths();
     session.activeFile = m_editorArea->currentPath();
     settings.projectSessions.insert(QFileInfo(m_projectRoot).canonicalFilePath(), session);
+    settings.lastProject = m_projectRoot;
+    settings.lastFile = session.activeFile;
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();
 }

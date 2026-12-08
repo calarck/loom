@@ -18,7 +18,12 @@ AcpClient::AcpClient(QObject* parent) : QObject(parent), m_transport(new JsonRpc
 
     connect(m_transport, &JsonRpcTransport::started, this, &AcpClient::onStarted);
     connect(m_transport, &JsonRpcTransport::messageReceived, this, &AcpClient::onMessage);
-    connect(m_transport, &JsonRpcTransport::errorOccurred, this, &AcpClient::logMessage);
+    connect(m_transport, &JsonRpcTransport::errorOccurred, this, [this](const QString& message) {
+        emit logMessage(message);
+        if (!m_ready && !m_transport->isRunning()) {
+            emit stateChanged(QStringLiteral("error"));
+        }
+    });
     connect(m_transport, &JsonRpcTransport::finished, this, [this] {
         m_ready = false;
         emit stateChanged(QStringLiteral("stopped"));

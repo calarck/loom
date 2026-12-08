@@ -40,6 +40,9 @@ TEST_CASE("settings survive a TOML round trip")
     settings.mcpEnabled = false;
     settings.mcpPort = 30000;
     settings.updateUrl = QStringLiteral("https://example.com/latest.json");
+    settings.lastProject = QStringLiteral("/tmp/project");
+    settings.lastFile = QStringLiteral("/tmp/project/a.py");
+    settings.customAgentCommand = QStringLiteral("opencode acp");
     settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
@@ -61,6 +64,9 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(!loaded.mcpEnabled);
     REQUIRE(loaded.mcpPort == 30000);
     REQUIRE(loaded.updateUrl == QStringLiteral("https://example.com/latest.json"));
+    REQUIRE(loaded.lastProject == QStringLiteral("/tmp/project"));
+    REQUIRE(loaded.lastFile == QStringLiteral("/tmp/project/a.py"));
+    REQUIRE(loaded.customAgentCommand == QStringLiteral("opencode acp"));
     REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
 

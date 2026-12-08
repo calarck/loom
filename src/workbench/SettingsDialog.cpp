@@ -166,6 +166,19 @@ QWidget* SettingsDialog::buildAgentsPage()
     m_agentWorktree = new QCheckBox(tr("Use a Git worktree for new agent tasks by default"), page);
     m_agentWorktree->setChecked(m_originalSettings.agentUseWorktree);
     layout->addWidget(m_agentWorktree);
+
+    auto* customLabel = new QLabel(tr("Custom ACP agent command:"), page);
+    layout->addWidget(customLabel);
+
+    m_customAgent = new QLineEdit(page);
+    m_customAgent->setPlaceholderText(QStringLiteral("opencode acp"));
+    m_customAgent->setText(m_originalSettings.customAgentCommand);
+    layout->addWidget(m_customAgent);
+
+    auto* hint = new QLabel(tr("Example: opencode acp, gemini --experimental-acp, goose acp."), page);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
     layout->addStretch(1);
 
     return page;
@@ -380,6 +393,7 @@ void SettingsDialog::accept()
         settings.lspServerOverrides.insert(QStringLiteral("javascript"), m_nodeServer->text().trimmed());
     }
     settings.agentUseWorktree = m_agentWorktree->isChecked();
+    settings.customAgentCommand = m_customAgent->text().trimmed();
     settings.mcpEnabled = m_mcpEnabled->isChecked();
     settings.mcpPort = m_mcpPort->value();
     settings.updateUrl = m_updateUrl->text().trimmed();

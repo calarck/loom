@@ -23,6 +23,8 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QToolButton>
 #include <QUuid>
 #include <QVBoxLayout>
@@ -48,7 +50,10 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
     m_stopButton = new QToolButton(this);
     m_stopButton->setText(tr("Stop"));
+    m_stopButton->setObjectName(QStringLiteral("acpStopButton"));
     topRow->addWidget(m_stopButton);
+
+    m_newTaskButton->setObjectName(QStringLiteral("acpNewTaskButton"));
 
     root->addLayout(topRow);
 
@@ -77,6 +82,25 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     secondRow->addStretch(1);
 
     root->addLayout(secondRow);
+
+    auto* restrictedRow = new QHBoxLayout;
+    restrictedRow->setContentsMargins(0, 0, 0, 0);
+    restrictedRow->setSpacing(4);
+
+    m_restrictedLabel = new QLabel(tr("Project is restricted. Trust it to use AI agents."), this);
+    m_restrictedLabel->setObjectName(QStringLiteral("PanelHint"));
+    m_restrictedLabel->setWordWrap(true);
+    restrictedRow->addWidget(m_restrictedLabel, 1);
+
+    m_trustButton = new QToolButton(this);
+    m_trustButton->setObjectName(QStringLiteral("acpTrustButton"));
+    m_trustButton->setText(tr("Trust Project"));
+    connect(m_trustButton, &QToolButton::clicked, this, &AcpPanel::trustRequested);
+    restrictedRow->addWidget(m_trustButton);
+
+    m_restrictedLabel->hide();
+    m_trustButton->hide();
+    root->addLayout(restrictedRow);
 
     m_tasks = new QComboBox(this);
     root->addWidget(m_tasks);
@@ -109,16 +133,28 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     inputRow->setSpacing(4);
 
     m_input = new QLineEdit(this);
+    m_input->setObjectName(QStringLiteral("acpInput"));
     m_input->setPlaceholderText(tr("Ask the agent..."));
     m_input->setEnabled(false);
     inputRow->addWidget(m_input, 1);
 
     m_sendButton = new QToolButton(this);
+    m_sendButton->setObjectName(QStringLiteral("acpSendButton"));
     m_sendButton->setText(tr("Send"));
     m_sendButton->setEnabled(false);
     inputRow->addWidget(m_sendButton);
 
     root->addLayout(inputRow);
+
+    m_readyTimer = new QTimer(this);
+    m_readyTimer->setSingleShot(true);
+    m_readyTimer->setInterval(15000);
+    connect(m_readyTimer, &QTimer::timeout, this, [this] {
+        if (m_client && !m_client->isReady()) {
+            appendLine(tr("Agent did not become ready. Check that it is installed and signed in."));
+            m_status->setText(tr("ACP: no response"));
+        }
+    });
 
     populateAgents();
 
@@ -197,6 +233,43 @@ void AcpPanel::setUseWorktreeDefault(bool enabled)
     }
 }
 
+void AcpPanel::setRestricted(bool restricted)
+{
+    m_restricted = restricted;
+
+    if (m_restrictedLabel) {
+        m_restrictedLabel->setVisible(restricted);
+    }
+    if (m_trustButton) {
+        m_trustButton->setVisible(restricted);
+    }
+    if (m_newTaskButton) {
+        m_newTaskButton->setEnabled(!restricted);
+    }
+    if (m_agents) {
+        m_agents->setEnabled(!restricted);
+    }
+
+    if (restricted) {
+        m_input->setEnabled(false);
+        m_sendButton->setEnabled(false);
+        m_resumeButton->setEnabled(false);
+        m_models->setEnabled(false);
+        m_modes->setEnabled(false);
+        m_status->setText(tr("ACP: restricted"));
+    }
+}
+
+void AcpPanel::reloadAgents()
+{
+    const QString current = m_agents->currentText();
+    populateAgents();
+    const int index = m_agents->findText(current);
+    if (index >= 0) {
+        m_agents->setCurrentIndex(index);
+    }
+}
+
 void AcpPanel::stop()
 {
     if (m_client) {
@@ -227,11 +300,14 @@ void AcpPanel::populateAgents()
         {QStringLiteral("Kimi CLI"), QStringLiteral("kimi"), {QStringLiteral("acp")}},
     };
 
-    const QString custom = qEnvironmentVariable("LOOM_ACP_AGENT");
+    QString custom = SettingsService::instance().settings().customAgentCommand;
+    if (custom.isEmpty()) {
+        custom = qEnvironmentVariable("LOOM_ACP_AGENT");
+    }
     if (!custom.isEmpty()) {
         const QStringList parts = QProcess::splitCommand(custom);
         if (!parts.isEmpty()) {
-            m_entries.append(AgentEntry{QStringLiteral("Custom (LOOM_ACP_AGENT)"), parts.first(), parts.mid(1)});
+            m_entries.append(AgentEntry{QStringLiteral("Custom"), parts.first(), parts.mid(1)});
         }
     }
 
@@ -243,6 +319,10 @@ void AcpPanel::populateAgents()
 
 void AcpPanel::startTask()
 {
+    if (m_restricted) {
+        return;
+    }
+
     if (m_client) {
         m_client->stop();
         m_client->deleteLater();
@@ -321,6 +401,12 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     }
 
     const AgentEntry entry = m_entries.at(index);
+    if (QStandardPaths::findExecutable(entry.program).isEmpty() && !QFileInfo(entry.program).isExecutable()) {
+        appendLine(tr("Agent executable not found: %1").arg(entry.program));
+        m_status->setText(tr("ACP: agent not found"));
+        return;
+    }
+
     appendLine(tr("Starting %1...").arg(entry.name));
 
     const bool resuming = !m_resumeSessionId.isEmpty();
@@ -328,6 +414,9 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     m_client->setResumeSessionId(m_resumeSessionId);
     connect(m_client, &AcpClient::ready, this, [this, resuming](const QString& sessionId) {
         m_status->setText(tr("ACP: ready"));
+        if (m_readyTimer) {
+            m_readyTimer->stop();
+        }
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
         appendLine(resuming ? tr("[resumed session %1]").arg(sessionId) : tr("[session %1]").arg(sessionId));
@@ -388,6 +477,9 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     connect(m_client, &AcpClient::stateChanged, this, [this](const QString& state) {
         m_status->setText(tr("ACP: %1").arg(state));
         if (state == QStringLiteral("error") || state == QStringLiteral("stopped")) {
+            if (m_readyTimer) {
+                m_readyTimer->stop();
+            }
             m_currentTask.status = state;
             saveTask();
         }
@@ -411,6 +503,8 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     QString error;
     if (!m_client->start(config, &error)) {
         appendLine(tr("Failed to start: %1").arg(error));
+    } else if (m_readyTimer) {
+        m_readyTimer->start();
     }
 }
 

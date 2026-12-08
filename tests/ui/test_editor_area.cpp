@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The Loom IDE contributors
 
+#include "acp/AcpPanel.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
 #include "editor/EditorAreaContainer.h"
 #include "keymap/ActionRegistry.h"
+#include "settings/Settings.h"
 #include "workbench/MainWindow.h"
 
 #include <QAction>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileSystemModel>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QStackedWidget>
 #include <QStringConverter>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QTreeView>
 #include <QUrl>
 #include <QtTest/QtTest>
 
@@ -39,6 +43,8 @@ private slots:
     void dropFileOpensTab();
     void largeFilePolicy();
     void toolWindowStripes();
+    void lastProjectRestored();
+    void acpRestrictedState();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -332,6 +338,54 @@ void TestEditorArea::toolWindowStripes()
     QCOMPARE(rightStack->currentWidget()->objectName(), QStringLiteral("mcpPanel"));
 
     QTest::qWait(100);
+}
+
+void TestEditorArea::lastProjectRestored()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(dir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = dir.path();
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("projectTree"));
+    QVERIFY(tree != nullptr);
+    auto* model = qobject_cast<QFileSystemModel*>(tree->model());
+    QVERIFY(model != nullptr);
+    QCOMPARE(QFileInfo(model->filePath(tree->rootIndex())).canonicalFilePath(),
+             QFileInfo(dir.path()).canonicalFilePath());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::acpRestrictedState()
+{
+    AcpPanel panel;
+    panel.setProjectRoot(QDir::tempPath());
+    panel.setRestricted(true);
+
+    auto* newTask = panel.findChild<QToolButton*>(QStringLiteral("acpNewTaskButton"));
+    auto* send = panel.findChild<QToolButton*>(QStringLiteral("acpSendButton"));
+    auto* trust = panel.findChild<QToolButton*>(QStringLiteral("acpTrustButton"));
+    QVERIFY(newTask != nullptr);
+    QVERIFY(send != nullptr);
+    QVERIFY(trust != nullptr);
+
+    QVERIFY(!newTask->isEnabled());
+    QVERIFY(!send->isEnabled());
+    QVERIFY(!trust->isHidden());
+
+    QSignalSpy spy(&panel, &AcpPanel::trustRequested);
+    trust->click();
+    QCOMPARE(spy.count(), 1);
+
+    panel.setRestricted(false);
+    QVERIFY(newTask->isEnabled());
 }
 
 QTEST_MAIN(TestEditorArea)

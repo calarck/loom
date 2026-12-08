@@ -62,6 +62,7 @@ private:
     QLineEdit* m_pythonServer = nullptr;
     QLineEdit* m_nodeServer = nullptr;
     QCheckBox* m_agentWorktree = nullptr;
+    QLineEdit* m_customAgent = nullptr;
     QCheckBox* m_mcpEnabled = nullptr;
     QSpinBox* m_mcpPort = nullptr;
     QLineEdit* m_updateUrl = nullptr;

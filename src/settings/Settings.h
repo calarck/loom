@@ -31,6 +31,9 @@ struct Settings
     bool mcpEnabled = true;
     int mcpPort = 26371;
     QString updateUrl;
+    QString lastProject;
+    QString lastFile;
+    QString customAgentCommand;
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;
