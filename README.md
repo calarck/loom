@@ -26,7 +26,7 @@
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
 - [x] ACP diff 审查与 worktree 隔离
-- [ ] Node.js 调试适配器
+- [x] Node.js 调试适配器（需 Node.js 22+）
 - [ ] 插件系统、远程开发
 
 规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。

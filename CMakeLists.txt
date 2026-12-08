@@ -182,6 +182,15 @@ add_executable(loom_git_tests
 target_link_libraries(loom_git_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_git_tests COMMAND loom_git_tests)
 
+add_executable(loom_node_debug_tests
+    tests/ui/test_node_debug.cpp
+)
+target_link_libraries(loom_node_debug_tests PRIVATE loom_lib Qt6::Test)
+target_compile_definitions(loom_node_debug_tests PRIVATE
+    TEST_RESOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/resources"
+)
+add_test(NAME loom_node_debug_tests COMMAND loom_node_debug_tests)
+
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp
     resources/resources.qrc

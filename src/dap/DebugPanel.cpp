@@ -3,6 +3,9 @@
 
 #include "dap/DebugPanel.h"
 
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -10,6 +13,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QTextCursor>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -23,6 +27,32 @@ namespace loom {
 namespace {
 constexpr int kReferenceRole = Qt::UserRole;
 constexpr int kLoadedRole = Qt::UserRole + 1;
+
+QString nodeAdapterPath()
+{
+    QFile resource(QStringLiteral(":/tools/node-dap-adapter.js"));
+    if (!resource.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+
+    const QByteArray contents = resource.readAll();
+    const QString directory = QStandardPaths::writableLocation(QStandardPaths::TempLocation) + QStringLiteral("/loom");
+    if (!QDir().mkpath(directory)) {
+        return {};
+    }
+
+    const QString hash =
+        QString::fromLatin1(QCryptographicHash::hash(contents, QCryptographicHash::Sha256).toHex().left(12));
+    const QString path = directory + QStringLiteral("/node-dap-adapter-%1.js").arg(hash);
+
+    QFile output(path);
+    if (!output.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        return {};
+    }
+    output.write(contents);
+    return path;
+}
+
 } // namespace
 
 DebugPanel::DebugPanel(QWidget* parent) : QWidget(parent)
@@ -169,8 +199,23 @@ void DebugPanel::startDebugging(const QString& path)
         return;
     }
 
-    if (!path.endsWith(QStringLiteral(".py"))) {
-        appendConsole(tr("[only Python debugging is supported for now]\n"));
+    QString adapterProgram;
+    QStringList adapterArguments;
+
+    if (path.endsWith(QStringLiteral(".py"))) {
+        adapterProgram = QStringLiteral("python3");
+        adapterArguments = {QStringLiteral("-m"), QStringLiteral("debugpy.adapter")};
+    } else if (path.endsWith(QStringLiteral(".js")) || path.endsWith(QStringLiteral(".mjs")) ||
+               path.endsWith(QStringLiteral(".cjs"))) {
+        const QString adapter = nodeAdapterPath();
+        if (adapter.isEmpty()) {
+            appendConsole(tr("[could not extract the Node debug adapter]\n"));
+            return;
+        }
+        adapterProgram = QStringLiteral("node");
+        adapterArguments = {adapter};
+    } else {
+        appendConsole(tr("[no debug adapter for this file type]\n"));
         return;
     }
 
@@ -196,8 +241,7 @@ void DebugPanel::startDebugging(const QString& path)
     });
 
     QString error;
-    if (!m_client->start(QStringLiteral("python3"), {QStringLiteral("-m"), QStringLiteral("debugpy.adapter")},
-                         m_projectRoot, &error)) {
+    if (!m_client->start(adapterProgram, adapterArguments, m_projectRoot, &error)) {
         appendConsole(tr("[failed to start debugger: %1]\n").arg(error));
         return;
     }

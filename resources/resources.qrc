@@ -4,4 +4,7 @@
         <file alias="python/highlights.scm">syntax/python/highlights.scm</file>
         <file alias="javascript/highlights.scm">syntax/javascript/highlights.scm</file>
     </qresource>
+    <qresource prefix="/tools">
+        <file alias="node-dap-adapter.js">node-dap-adapter.js</file>
+    </qresource>
 </RCC>
