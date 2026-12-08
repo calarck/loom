@@ -67,6 +67,8 @@ public:
 protected:
     void closeEvent(QCloseEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     struct SideToolWindowEntry;
@@ -107,6 +109,9 @@ private:
     void rebuildLayoutsMenu();
     void rebuildStripeMoreMenu(QMenu* menu, const QString& side);
     void applySavedStripeWidths();
+    void setupWindowChrome();
+    void updateWindowControls();
+    Qt::Edges resizeEdgesAt(const QPoint& position) const;
     void showToolWindow(QWidget* page);
     void updateStripeState();
     void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
@@ -192,6 +197,13 @@ private:
     QSplitter* m_leftDockSplitter = nullptr;
     QSplitter* m_rightDockSplitter = nullptr;
     bool m_stripeWidthsApplied = false;
+    QWidget* m_titleBar = nullptr;
+    QLabel* m_titleLabel = nullptr;
+    QToolButton* m_minimizeButton = nullptr;
+    QToolButton* m_maximizeButton = nullptr;
+    QToolButton* m_closeButton = nullptr;
+    bool m_draggingWindow = false;
+    QPoint m_windowDragOffset;
     QSplitter* m_bottomSplitter = nullptr;
     QTabWidget* m_bottomLeftTabs = nullptr;
     QWidget* m_projectPanel = nullptr;

@@ -950,6 +950,49 @@ QDialog {
 QDialog#LoomDialog {
     background: {island};
 }
+QPushButton#LoomButton:focus {
+    border: 1px solid {accent};
+}
+QCheckBox#LoomCheckBox:disabled, QRadioButton#LoomRadioButton:disabled {
+    color: {textFaint};
+}
+QCheckBox#LoomCheckBox::indicator:disabled, QRadioButton#LoomRadioButton::indicator:disabled {
+    border-color: {border};
+    background: {elevated};
+}
+QComboBox#LoomComboBox:focus, QSpinBox#LoomSpinBox:focus {
+    border-color: {accent};
+}
+QComboBox#LoomComboBox:disabled, QSpinBox#LoomSpinBox:disabled, QLineEdit#LoomLineEdit:disabled {
+    color: {textFaint};
+    border-color: {border};
+    background: {elevated};
+}
+QTreeWidget#LoomTree::item:hover, QListWidget#LoomList::item:hover {
+    background: {hover};
+}
+QTreeWidget#LoomTree::item:selected, QListWidget#LoomList::item:selected {
+    background: {selection};
+    color: {text};
+}
+QMenu#LoomMenu::item:disabled {
+    color: {textFaint};
+}
+QToolButton#windowMinimize, QToolButton#windowMaximize, QToolButton#windowClose {
+    padding: 0;
+    border-radius: 4px;
+}
+QToolButton#windowMinimize:hover, QToolButton#windowMaximize:hover {
+    background: {hover};
+}
+QToolButton#windowClose:hover {
+    background: {danger};
+}
+QLabel#projectTitle {
+    color: {textMuted};
+    font-size: 12px;
+    padding: 0 8px;
+}
 QStatusBar {
     background: {frame};
     color: {textMuted};
@@ -984,6 +1027,7 @@ QToolTip {
     substitute("{textSecondary}", t.textSecondary);
     substitute("{textFaint}", t.textFaint);
     substitute("{popup}", t.popup);
+    substitute("{danger}", t.danger);
     substitute("{tabHover}", t.tabHover);
     substitute("{tabSelected}", t.tabSelected);
     substitute("{textOnAccent}", t.textOnAccent);

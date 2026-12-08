@@ -71,6 +71,7 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWindow>
 
 #include <functional>
 
@@ -93,6 +94,11 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     setWindowTitle(tr("Loom"));
     resize(1440, 900);
     setMinimumSize(800, 500);
+
+#ifndef Q_OS_MACOS
+    setWindowFlag(Qt::FramelessWindowHint, true);
+#endif
+    qApp->installEventFilter(this);
 
     m_projectRoot = QDir::currentPath();
     const Settings& startupSettings = SettingsService::instance().settings();
@@ -221,7 +227,106 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     });
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() { qApp->removeEventFilter(this); }
+
+void MainWindow::setupWindowChrome()
+{
+    if (m_titleBar) {
+        m_titleBar->installEventFilter(this);
+    }
+    updateWindowControls();
+}
+
+void MainWindow::updateWindowControls()
+{
+    if (!m_maximizeButton) {
+        return;
+    }
+    m_maximizeButton->setIcon(
+        style()->standardIcon(isMaximized() ? QStyle::SP_TitleBarNormalButton : QStyle::SP_TitleBarMaxButton));
+    m_maximizeButton->setToolTip(isMaximized() ? tr("Restore") : tr("Maximize"));
+}
+
+Qt::Edges MainWindow::resizeEdgesAt(const QPoint& position) const
+{
+    constexpr int margin = 6;
+    Qt::Edges edges;
+    if (position.x() < margin) {
+        edges |= Qt::LeftEdge;
+    }
+    if (position.x() > width() - margin) {
+        edges |= Qt::RightEdge;
+    }
+    if (position.y() < margin) {
+        edges |= Qt::TopEdge;
+    }
+    if (position.y() > height() - margin) {
+        edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+void MainWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) {
+        updateWindowControls();
+    }
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    auto* widget = qobject_cast<QWidget*>(watched);
+
+    if (widget && (widget == this || isAncestorOf(widget)) && event->type() == QEvent::MouseButtonPress &&
+        !isMaximized() && !isFullScreen()) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            const Qt::Edges edges = resizeEdgesAt(mapFromGlobal(mouse->globalPosition().toPoint()));
+            if (edges && windowHandle() && windowHandle()->startSystemResize(edges)) {
+                return true;
+            }
+        }
+    }
+
+    if (watched == m_titleBar) {
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                QWidget* child = m_titleBar->childAt(mouse->position().toPoint());
+                bool onControl = false;
+                for (QWidget* current = child; current && current != m_titleBar; current = current->parentWidget()) {
+                    if (qobject_cast<QAbstractButton*>(current)) {
+                        onControl = true;
+                        break;
+                    }
+                }
+
+                if (!onControl) {
+                    if (windowHandle() && windowHandle()->startSystemMove()) {
+                        return true;
+                    }
+                    m_draggingWindow = true;
+                    m_windowDragOffset = mouse->globalPosition().toPoint() - frameGeometry().topLeft();
+                    return true;
+                }
+            }
+        } else if (event->type() == QEvent::MouseMove && m_draggingWindow) {
+            auto* mouse = static_cast<QMouseEvent*>(event);
+            if (mouse->buttons() & Qt::LeftButton) {
+                move(mouse->globalPosition().toPoint() - m_windowDragOffset);
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            m_draggingWindow = false;
+        } else if (event->type() == QEvent::MouseButtonDblClick) {
+            isMaximized() ? showNormal() : showMaximized();
+            return true;
+        }
+    }
+
+    return QMainWindow::eventFilter(watched, event);
+}
 
 void MainWindow::showEvent(QShowEvent* event)
 {
@@ -651,11 +756,52 @@ void MainWindow::createCentralArea()
     toolbar->addSeparator();
     toolbar->addAction(m_runAction);
     toolbarLayout->addWidget(toolbar);
+
+    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), toolbarIsland);
+    m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
+    toolbarLayout->addWidget(m_titleLabel);
     toolbarLayout->addStretch(1);
 
     auto* themeButton = new QToolButton(toolbarIsland);
     themeButton->setDefaultAction(m_toggleThemeAction);
     toolbarLayout->addWidget(themeButton);
+
+#ifndef Q_OS_MACOS
+    auto* windowControls = new QWidget(toolbarIsland);
+    auto* controlsLayout = new QHBoxLayout(windowControls);
+    controlsLayout->setContentsMargins(6, 0, 0, 0);
+    controlsLayout->setSpacing(2);
+
+    m_minimizeButton = new QToolButton(windowControls);
+    m_minimizeButton->setObjectName(QStringLiteral("windowMinimize"));
+    m_minimizeButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarMinButton));
+    m_minimizeButton->setFixedSize(28, 24);
+    m_minimizeButton->setAutoRaise(true);
+    controlsLayout->addWidget(m_minimizeButton);
+
+    m_maximizeButton = new QToolButton(windowControls);
+    m_maximizeButton->setObjectName(QStringLiteral("windowMaximize"));
+    m_maximizeButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarMaxButton));
+    m_maximizeButton->setFixedSize(28, 24);
+    m_maximizeButton->setAutoRaise(true);
+    controlsLayout->addWidget(m_maximizeButton);
+
+    m_closeButton = new QToolButton(windowControls);
+    m_closeButton->setObjectName(QStringLiteral("windowClose"));
+    m_closeButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    m_closeButton->setFixedSize(28, 24);
+    m_closeButton->setAutoRaise(true);
+    controlsLayout->addWidget(m_closeButton);
+
+    toolbarLayout->addWidget(windowControls);
+
+    connect(m_minimizeButton, &QToolButton::clicked, this, &QWidget::showMinimized);
+    connect(m_maximizeButton, &QToolButton::clicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
+    connect(m_closeButton, &QToolButton::clicked, this, &QWidget::close);
+#endif
+
+    m_titleBar = toolbarIsland;
+    setupWindowChrome();
 
     m_mainSplitter = new QSplitter(Qt::Horizontal, central);
     m_mainSplitter->setObjectName(QStringLiteral("mainSplitter"));
@@ -1172,6 +1318,9 @@ void MainWindow::openFolderPath(const QString& dir)
     SettingsService::instance().save();
 
     m_projectRoot = dir;
+    if (m_titleLabel) {
+        m_titleLabel->setText(QFileInfo(dir).fileName());
+    }
     m_projectModel->setRootPath(dir);
     m_projectTree->setRootIndex(m_projectModel->index(dir));
     if (m_lspManager) {

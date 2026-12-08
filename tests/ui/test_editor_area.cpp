@@ -69,6 +69,7 @@ private slots:
     void stripeWidths();
     void stripeDrop();
     void componentPrimitives();
+    void windowChrome();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -686,6 +687,20 @@ void TestEditorArea::componentPrimitives()
     delete spin;
     delete progress;
     delete title;
+}
+
+void TestEditorArea::windowChrome()
+{
+    MainWindow window(false);
+
+#ifndef Q_OS_MACOS
+    QVERIFY(window.windowFlags() & Qt::FramelessWindowHint);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("windowMinimize")) != nullptr);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("windowMaximize")) != nullptr);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("windowClose")) != nullptr);
+#endif
+
+    QVERIFY(window.findChild<QLabel*>(QStringLiteral("projectTitle")) != nullptr);
 }
 
 QTEST_MAIN(TestEditorArea)
