@@ -7,17 +7,21 @@
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
 
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QFrame>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QTextBlock>
 #include <QTextBrowser>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -785,6 +789,57 @@ void CodeEditor::mousePressEvent(QMouseEvent* event)
     }
 
     QPlainTextEdit::mousePressEvent(event);
+}
+
+void CodeEditor::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QPlainTextEdit::dragEnterEvent(event);
+}
+
+void CodeEditor::dropEvent(QDropEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        QStringList paths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                paths.append(url.toLocalFile());
+            }
+        }
+        if (!paths.isEmpty()) {
+            emit filesDropped(paths);
+            event->acceptProposedAction();
+            return;
+        }
+    }
+    QPlainTextEdit::dropEvent(event);
+}
+
+bool CodeEditor::viewportEvent(QEvent* event)
+{
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop) {
+        auto* dropEvent = static_cast<QDropEvent*>(event);
+        if (dropEvent->mimeData()->hasUrls()) {
+            if (event->type() == QEvent::Drop) {
+                QStringList paths;
+                for (const QUrl& url : dropEvent->mimeData()->urls()) {
+                    if (url.isLocalFile()) {
+                        paths.append(url.toLocalFile());
+                    }
+                }
+                if (!paths.isEmpty()) {
+                    emit filesDropped(paths);
+                }
+            }
+            dropEvent->acceptProposedAction();
+            return true;
+        }
+    }
+
+    return QPlainTextEdit::viewportEvent(event);
 }
 
 void CodeEditor::addCursor(int position)

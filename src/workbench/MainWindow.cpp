@@ -654,6 +654,12 @@ void MainWindow::createCentralArea()
     m_projectTree->setRootIndex(m_projectModel->index(m_projectRoot));
     m_projectTree->setHeaderHidden(true);
     m_projectTree->setAnimated(true);
+    m_projectTree->setDragEnabled(true);
+    m_projectTree->setDragDropMode(QAbstractItemView::DragOnly);
+    m_projectTree->setDefaultDropAction(Qt::CopyAction);
+    connect(m_projectTree, &QTreeView::clicked, this, &MainWindow::openProjectIndex);
+    connect(m_projectTree, &QTreeView::doubleClicked, this, &MainWindow::openProjectIndex);
+    connect(m_projectTree, &QTreeView::activated, this, &MainWindow::openProjectIndex);
     for (int column = 1; column < m_projectModel->columnCount(); ++column) {
         m_projectTree->hideColumn(column);
     }
@@ -667,7 +673,6 @@ void MainWindow::createCentralArea()
     centerSplitter->setHandleWidth(6);
 
     m_editorArea = new EditorAreaContainer(centerSplitter);
-    m_editorArea->newDocument();
 
     connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
         updateWindowTitle();
@@ -871,6 +876,14 @@ void MainWindow::openPath(const QString& path)
     if (!m_editorArea->openFile(path, &error) && !error.isEmpty()) {
         statusBar()->showMessage(error, 5000);
     }
+}
+
+void MainWindow::openProjectIndex(const QModelIndex& index)
+{
+    if (!index.isValid() || !m_projectModel || m_projectModel->isDir(index)) {
+        return;
+    }
+    openPath(m_projectModel->filePath(index));
 }
 
 void MainWindow::openFolder()
@@ -1291,6 +1304,12 @@ void MainWindow::updateStatusBar()
 
     CodeEditor* editor = m_editorArea->currentEditor();
     if (!editor) {
+        m_positionLabel->clear();
+        m_encodingLabel->clear();
+        m_lineEndingLabel->clear();
+        m_languageLabel->clear();
+        m_lspLabel->setText(tr("LSP: off"));
+        m_agentLabel->setText(tr("ACP: idle"));
         return;
     }
 

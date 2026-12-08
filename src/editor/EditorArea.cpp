@@ -9,12 +9,15 @@
 #include <QAbstractButton>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFutureWatcher>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStringConverter>
@@ -22,6 +25,7 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTimer>
+#include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace {
@@ -119,6 +123,7 @@ EditorArea::EditorArea(QWidget* parent)
     setDocumentMode(true);
     setMovable(true);
     setTabsClosable(true);
+    setAcceptDrops(true);
 
     m_watchTimer->setSingleShot(true);
     m_watchTimer->setInterval(200);
@@ -432,7 +437,7 @@ void EditorArea::closeTab(int index)
         m_welcome->deleteLater();
         m_welcome = nullptr;
         if (count() == 0) {
-            newDocument();
+            m_untitledCounter = 0;
         }
         emit currentDocumentChanged();
         return;
@@ -458,7 +463,7 @@ void EditorArea::closeTab(int index)
     editor->deleteLater();
 
     if (count() == 0) {
-        newDocument();
+        m_untitledCounter = 0;
     }
 
     emit currentDocumentChanged();
@@ -554,6 +559,11 @@ void EditorArea::connectEditor(CodeEditor* editor)
         const OpenDocument* doc = documentFor(editor);
         if (doc && !doc->path.isEmpty()) {
             emit breakpointToggled(doc->path, line, enabled);
+        }
+    });
+    connect(editor, &CodeEditor::filesDropped, this, [this](const QStringList& paths) {
+        for (const QString& path : paths) {
+            openFile(path);
         }
     });
 }
@@ -775,6 +785,29 @@ QByteArray EditorArea::readFileBytes(const QString& path, QString* errorMessage)
 QByteArray EditorArea::hashBytes(const QByteArray& data)
 {
     return QCryptographicHash::hash(data, QCryptographicHash::Sha256);
+}
+
+void EditorArea::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QTabWidget::dragEnterEvent(event);
+}
+
+void EditorArea::dropEvent(QDropEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                openFile(url.toLocalFile());
+            }
+        }
+        event->acceptProposedAction();
+        return;
+    }
+    QTabWidget::dropEvent(event);
 }
 
 } // namespace loom

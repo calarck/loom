@@ -7,7 +7,10 @@
 
 #include <QPlainTextEdit>
 #include <QSet>
+#include <QStringList>
 
+class QDragEnterEvent;
+class QDropEvent;
 class QFrame;
 class QListWidget;
 class QTextBrowser;
@@ -53,11 +56,15 @@ public:
 
 signals:
     void breakpointToggled(int line, bool enabled);
+    void filesDropped(const QStringList& paths);
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    bool viewportEvent(QEvent* event) override;
 
 private slots:
     void updateLineNumberAreaWidth(int newBlockCount);

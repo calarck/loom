@@ -7,10 +7,13 @@
 #include "keymap/ActionRegistry.h"
 
 #include <QAction>
+#include <QDropEvent>
 #include <QFile>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QStringConverter>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest/QtTest>
 
 using namespace loom;
@@ -29,6 +32,14 @@ private slots:
     void encodingRoundTrip();
     void folding();
     void multiCursor();
+    void closeLastTab();
+    void dropFileOpensTab();
+};
+
+class TestableEditorArea : public loom::EditorArea
+{
+public:
+    using loom::EditorArea::dropEvent;
 };
 
 void TestEditorArea::openFileCreatesOneTab()
@@ -214,6 +225,43 @@ void TestEditorArea::multiCursor()
     QTest::keyClicks(editor, QStringLiteral("X"));
     QCOMPARE(editor->toPlainText(), QStringLiteral("Xabc\nXdef"));
     editor->clearExtraCursors();
+}
+
+void TestEditorArea::closeLastTab()
+{
+    EditorArea area;
+    area.newDocument();
+    QCOMPARE(area.count(), 1);
+    QCOMPARE(area.tabText(0), QStringLiteral("Untitled 1"));
+
+    area.closeTab(0);
+    QCOMPARE(area.count(), 0);
+
+    CodeEditor* next = area.newDocument();
+    QVERIFY(next != nullptr);
+    QCOMPARE(area.tabText(0), QStringLiteral("Untitled 1"));
+}
+
+void TestEditorArea::dropFileOpensTab()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("dropped.txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("dropped");
+    file.close();
+
+    TestableEditorArea area;
+    area.newDocument();
+
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(path)});
+    QDropEvent event(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    area.dropEvent(&event);
+
+    QCOMPARE(area.count(), 2);
 }
 
 QTEST_MAIN(TestEditorArea)

@@ -13,6 +13,8 @@
 
 class QFileSystemWatcher;
 class QTimer;
+class QDragEnterEvent;
+class QDropEvent;
 
 namespace loom {
 
@@ -66,6 +68,10 @@ public:
 
 public slots:
     void closeTab(int index);
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 signals:
     void currentDocumentChanged();

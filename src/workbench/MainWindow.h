@@ -17,6 +17,7 @@ class QFrame;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QModelIndex;
 class QTabWidget;
 class QTreeView;
 class QTreeWidget;
@@ -48,6 +49,7 @@ public:
     ~MainWindow() override;
     void openPath(const QString& path);
     void openFolderPath(const QString& path);
+    void openProjectIndex(const QModelIndex& index);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
