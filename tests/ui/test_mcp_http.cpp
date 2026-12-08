@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 The Loom IDE contributors
+
+#include "mcp/McpHttpServer.h"
+#include "mcp/McpServer.h"
+
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <QElapsedTimer>
+
+using namespace loom;
+
+class TestMcpHttp : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void httpRoundTrip();
+};
+
+namespace {
+
+QByteArray httpPost(quint16 port, const QByteArray& body, const QByteArray& token)
+{
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, port);
+    if (!socket.waitForConnected(2000)) {
+        return {};
+    }
+
+    QByteArray request =
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nConnection: close\r\n";
+    if (!token.isEmpty()) {
+        request += "Authorization: Bearer " + token + "\r\n";
+    }
+    request += "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body;
+
+    socket.write(request);
+    socket.waitForBytesWritten(2000);
+
+    QByteArray response;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 3000) {
+        QCoreApplication::processEvents();
+        if (socket.waitForReadyRead(50)) {
+            response += socket.readAll();
+        }
+        if (socket.state() == QAbstractSocket::UnconnectedState) {
+            response += socket.readAll();
+            break;
+        }
+    }
+
+    return response;
+}
+
+QJsonObject responseBody(const QByteArray& response)
+{
+    const int separator = response.indexOf("\r\n\r\n");
+    if (separator < 0) {
+        return {};
+    }
+    return QJsonDocument::fromJson(response.mid(separator + 4)).object();
+}
+
+} // namespace
+
+void TestMcpHttp::httpRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    McpServer mcp;
+    mcp.setWorkspaceRoot(dir.path());
+    mcp.registerTool(QStringLiteral("ide_ping"), QStringLiteral("Ping"),
+                     QJsonObject{{QStringLiteral("type"), QStringLiteral("object")}},
+                     [](const QJsonObject&, bool* isError) {
+                         *isError = false;
+                         return QStringLiteral("pong");
+                     });
+
+    McpHttpServer server(&mcp);
+    server.setToken(QByteArrayLiteral("test-token"));
+
+    QString error;
+    QVERIFY2(server.listen(QHostAddress::LocalHost, 0, &error), qPrintable(error));
+
+    const QJsonObject initialize{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), 1},
+        {QStringLiteral("method"), QStringLiteral("initialize")},
+        {QStringLiteral("params"), QJsonObject{}},
+    };
+
+    const QByteArray unauthorized =
+        httpPost(server.port(), QJsonDocument(initialize).toJson(QJsonDocument::Compact), {});
+    QVERIFY(unauthorized.startsWith("HTTP/1.1 401"));
+
+    const QByteArray authorized = httpPost(server.port(), QJsonDocument(initialize).toJson(QJsonDocument::Compact),
+                                           QByteArrayLiteral("test-token"));
+    QVERIFY(authorized.startsWith("HTTP/1.1 200"));
+    QCOMPARE(responseBody(authorized)
+                 .value(QStringLiteral("result"))
+                 .toObject()
+                 .value(QStringLiteral("serverInfo"))
+                 .toObject()
+                 .value(QStringLiteral("name"))
+                 .toString(),
+             QStringLiteral("loom"));
+
+    const QJsonObject list{
+        {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+        {QStringLiteral("id"), 2},
+        {QStringLiteral("method"), QStringLiteral("tools/list")},
+    };
+    const QByteArray listResponse =
+        httpPost(server.port(), QJsonDocument(list).toJson(QJsonDocument::Compact), QByteArrayLiteral("test-token"));
+    bool found = false;
+    for (const QJsonValue& value : responseBody(listResponse)
+                                       .value(QStringLiteral("result"))
+                                       .toObject()
+                                       .value(QStringLiteral("tools"))
+                                       .toArray()) {
+        if (value.toObject().value(QStringLiteral("name")).toString() == QStringLiteral("ide_ping")) {
+            found = true;
+        }
+    }
+    QVERIFY(found);
+
+    server.close();
+}
+
+QTEST_GUILESS_MAIN(TestMcpHttp)
+
+#include "test_mcp_http.moc"

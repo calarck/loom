@@ -22,17 +22,18 @@
 - [x] LSP 代码操作、格式化、查找引用、重命名
 - [x] ACP Agent 任务（客户端、权限请求、对话面板）
 - [x] ACP 任务持久化、消息队列、模型/模式选择
+- [x] ACP 会话恢复（session/load）与子 Agent 事件
 - [x] ACP diff 审查与 worktree 隔离
 - [x] 内置终端（VT 仿真、PTY、滚动缓冲、选择复制）
 - [x] Git 面板（状态、diff、提交、分支、日志）
 - [x] 运行配置与控制台
 - [x] DAP 调试框架（Python / debugpy）
 - [x] Node.js 调试适配器（需 Node.js 22+）
-- [x] MCP Server（stdio，文件/搜索/Git 工具）
+- [x] MCP Server（stdio + HTTP，文件/搜索/Git + IDE 工具）
 - [x] 全项目搜索 + Search Everywhere
 - [x] 设置、键位预设、中文翻译
 - [x] CPack 打包与三平台 CI 配置
-- [x] 插件骨架（声明式主题包）
+- [x] 插件代码 API（进程外）、图标/语言包、WASM 宿主（Wasmer）
 - [ ] 远程开发
 
 规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。

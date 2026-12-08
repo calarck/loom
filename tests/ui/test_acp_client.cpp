@@ -17,6 +17,7 @@ class TestAcpClient : public QObject
 
 private slots:
     void promptPermissionAndFileRead();
+    void resumeSession();
 };
 
 void TestAcpClient::promptPermissionAndFileRead()
@@ -68,8 +69,15 @@ void TestAcpClient::promptPermissionAndFileRead()
                 }
             });
 
+    QVector<QJsonObject> subagentUpdates;
+    connect(&client, &AcpClient::subagentUpdate, this,
+            [&subagentUpdates](const QJsonObject& update) { subagentUpdates.append(update); });
+
     client.sendPrompt(QStringLiteral("hello"));
     QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 0, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(subagentUpdates.size() >= 3, 10000);
+    QCOMPARE(subagentUpdates.first().value(QStringLiteral("sessionUpdate")).toString(),
+             QStringLiteral("subagent_started"));
     QTRY_VERIFY_WITH_TIMEOUT(!permissionRequestId.isUndefined(), 10000);
     QCOMPARE(permissionOption, QStringLiteral("allow_once"));
 
@@ -80,6 +88,31 @@ void TestAcpClient::promptPermissionAndFileRead()
     QTRY_VERIFY_WITH_TIMEOUT(promptFinished.count() > 0, 10000);
     QCOMPARE(promptFinished.at(0).at(0).toString(), QStringLiteral("end_turn"));
     QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 1, 10000);
+
+    client.stop();
+}
+
+void TestAcpClient::resumeSession()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral("python3");
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    client.setResumeSessionId(QStringLiteral("mock-session"));
+
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() > 0, 10000);
+    QCOMPARE(client.sessionId(), QStringLiteral("mock-session"));
+    QVERIFY(client.canLoadSession());
 
     client.stop();
 }

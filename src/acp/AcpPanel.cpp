@@ -65,6 +65,11 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     m_reviewButton->setEnabled(false);
     secondRow->addWidget(m_reviewButton);
 
+    m_resumeButton = new QToolButton(this);
+    m_resumeButton->setText(tr("Resume"));
+    m_resumeButton->setEnabled(false);
+    secondRow->addWidget(m_resumeButton);
+
     m_deleteTaskButton = new QToolButton(this);
     m_deleteTaskButton->setText(tr("Delete"));
     secondRow->addWidget(m_deleteTaskButton);
@@ -118,6 +123,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
     connect(m_newTaskButton, &QToolButton::clicked, this, &AcpPanel::startTask);
     connect(m_reviewButton, &QToolButton::clicked, this, &AcpPanel::reviewChanges);
+    connect(m_resumeButton, &QToolButton::clicked, this, &AcpPanel::resumeTask);
     connect(m_deleteTaskButton, &QToolButton::clicked, this, &AcpPanel::deleteSelectedTask);
     connect(m_stopButton, &QToolButton::clicked, this, &AcpPanel::stop);
     connect(m_sendButton, &QToolButton::clicked, this, &AcpPanel::sendMessage);
@@ -238,6 +244,7 @@ void AcpPanel::startTask()
     m_turnRunning = false;
     m_queue.clear();
     m_agentTextBuffer.clear();
+    m_resumeSessionId.clear();
     m_showingHistory = false;
     m_transcript->clear();
     m_input->setEnabled(false);
@@ -259,6 +266,7 @@ void AcpPanel::startTask()
     reloadTasks(m_currentTask.id);
 
     m_reviewButton->setEnabled(false);
+    m_resumeButton->setEnabled(false);
     m_worktreePath.clear();
 
     const bool useWorktree =
@@ -307,12 +315,15 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     const AgentEntry entry = m_entries.at(index);
     appendLine(tr("Starting %1...").arg(entry.name));
 
+    const bool resuming = !m_resumeSessionId.isEmpty();
     m_client = new AcpClient(this);
-    connect(m_client, &AcpClient::ready, this, [this](const QString& sessionId) {
+    m_client->setResumeSessionId(m_resumeSessionId);
+    connect(m_client, &AcpClient::ready, this, [this, resuming](const QString& sessionId) {
         m_status->setText(tr("ACP: ready"));
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
-        appendLine(tr("[session %1]").arg(sessionId));
+        appendLine(resuming ? tr("[resumed session %1]").arg(sessionId) : tr("[session %1]").arg(sessionId));
+        m_resumeSessionId.clear();
 
         m_currentTask.sessionId = sessionId;
         m_currentTask.status = QStringLiteral("ready");
@@ -332,6 +343,17 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
             });
     connect(m_client, &AcpClient::toolCallUpdated, this, [this](const QString& title, const QString& status) {
         appendLine(QStringLiteral("[tool] %1: %2").arg(title, status));
+    });
+    connect(m_client, &AcpClient::subagentUpdate, this, [this](const QJsonObject& update) {
+        const QString kind = update.value(QStringLiteral("sessionUpdate")).toString();
+        const QString id =
+            update.value(QStringLiteral("subagentId")).toString(update.value(QStringLiteral("id")).toString());
+        if (kind.endsWith(QStringLiteral("message_chunk"))) {
+            const QJsonObject content = update.value(QStringLiteral("content")).toObject();
+            appendChunk(QStringLiteral("\n[subagent %1] ").arg(id) + content.value(QStringLiteral("text")).toString());
+        } else {
+            appendLine(QStringLiteral("[subagent %1] %2").arg(id, kind));
+        }
     });
     connect(m_client, &AcpClient::permissionRequested, this, &AcpPanel::handlePermission);
     connect(m_client, &AcpClient::promptFinished, this, [this](const QString& reason) {
@@ -480,11 +502,53 @@ void AcpPanel::showTask(const AgentTask& task)
                                       message.text);
     }
 
+    bool agentAvailable = false;
+    for (const AgentEntry& entry : m_entries) {
+        if (entry.name == task.agentName) {
+            agentAvailable = true;
+        }
+    }
+
+    m_resumeButton->setEnabled(!task.sessionId.isEmpty() && agentAvailable);
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
     m_models->setEnabled(false);
     m_modes->setEnabled(false);
     m_status->setText(tr("ACP: history (%1)").arg(task.status));
+}
+
+void AcpPanel::resumeTask()
+{
+    if (m_currentTask.sessionId.isEmpty()) {
+        return;
+    }
+
+    int index = -1;
+    for (int i = 0; i < m_entries.size(); ++i) {
+        if (m_entries.at(i).name == m_currentTask.agentName) {
+            index = i;
+        }
+    }
+    if (index < 0) {
+        appendLine(tr("Agent is not available: %1").arg(m_currentTask.agentName));
+        return;
+    }
+
+    if (m_client) {
+        m_client->stop();
+        m_client->deleteLater();
+        m_client = nullptr;
+    }
+
+    m_agents->setCurrentIndex(index);
+    m_resumeSessionId = m_currentTask.sessionId;
+    m_showingHistory = false;
+    m_turnRunning = false;
+    m_queue.clear();
+
+    const QString directory =
+        QFileInfo(m_currentTask.workingDirectory).isDir() ? m_currentTask.workingDirectory : m_projectRoot;
+    launchAgent(directory, m_allowRevert);
 }
 
 void AcpPanel::saveTask()

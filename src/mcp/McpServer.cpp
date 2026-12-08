@@ -28,6 +28,18 @@ McpServer::~McpServer()
 
 void McpServer::setWorkspaceRoot(const QString& root) { m_workspace.setRoot(root); }
 
+void McpServer::registerTool(const QString& name, const QString& description, const QJsonObject& inputSchema,
+                             ToolHandler handler)
+{
+    if (name.isEmpty()) {
+        return;
+    }
+    if (!m_customTools.contains(name)) {
+        m_customToolOrder.append(name);
+    }
+    m_customTools.insert(name, CustomTool{description, inputSchema, std::move(handler)});
+}
+
 void McpServer::serveStdio()
 {
     m_readerThread = QThread::create([this] {
@@ -66,11 +78,24 @@ QJsonObject McpServer::handleMessage(const QJsonObject& message, bool* hasRespon
     } else if (method == QStringLiteral("notifications/initialized")) {
         return {};
     } else if (method == QStringLiteral("tools/list")) {
-        result = QJsonObject{{QStringLiteral("tools"), m_workspace.toolDefinitions()}};
+        QJsonArray tools = m_workspace.toolDefinitions();
+        for (const QString& name : m_customToolOrder) {
+            const CustomTool& tool = m_customTools[name];
+            tools.append(QJsonObject{{QStringLiteral("name"), name},
+                                     {QStringLiteral("description"), tool.description},
+                                     {QStringLiteral("inputSchema"), tool.inputSchema}});
+        }
+        result = QJsonObject{{QStringLiteral("tools"), tools}};
     } else if (method == QStringLiteral("tools/call")) {
+        const QString name = params.value(QStringLiteral("name")).toString();
+        const QJsonObject arguments = params.value(QStringLiteral("arguments")).toObject();
         bool isError = false;
-        result = m_workspace.callTool(params.value(QStringLiteral("name")).toString(),
-                                      params.value(QStringLiteral("arguments")).toObject(), &isError);
+        if (m_customTools.contains(name)) {
+            const QString text = m_customTools.value(name).handler(arguments, &isError);
+            result = toolResult(text, isError);
+        } else {
+            result = m_workspace.callTool(name, arguments, &isError);
+        }
     } else if (method == QStringLiteral("ping") || method == QStringLiteral("logging/setLevel")) {
         result = {};
     } else if (method == QStringLiteral("resources/list")) {
@@ -98,6 +123,18 @@ QJsonObject McpServer::handleMessage(const QJsonObject& message, bool* hasRespon
 
     *hasResponse = true;
     return response;
+}
+
+QJsonObject McpServer::toolResult(const QString& text, bool isError) const
+{
+    QJsonObject result{
+        {QStringLiteral("content"),
+         QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), text}}}},
+    };
+    if (isError) {
+        result.insert(QStringLiteral("isError"), true);
+    }
+    return result;
 }
 
 void McpServer::processLine(const QByteArray& line)

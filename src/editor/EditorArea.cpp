@@ -55,6 +55,18 @@ QString EditorArea::currentLineEnding() const
     return doc ? doc->lineEnding : QStringLiteral("LF");
 }
 
+QStringList EditorArea::openPaths() const
+{
+    QStringList paths;
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        if (!it->path.isEmpty()) {
+            paths.append(it->path);
+        }
+    }
+    paths.sort();
+    return paths;
+}
+
 CodeEditor* EditorArea::newDocument()
 {
     if (CodeEditor* editor = currentEditor()) {
@@ -233,6 +245,13 @@ void EditorArea::applyEditorSettings(const QString& fontFamily, int fontSize, in
     for (CodeEditor* editor : m_documents.keys()) {
         editor->setEditorFont(fontFamily, fontSize);
         editor->setTabSize(tabSize);
+    }
+}
+
+void EditorArea::refreshLanguageModes()
+{
+    for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
+        it->editor->setLanguageForPath(it->path);
     }
 }
 

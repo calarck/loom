@@ -7,6 +7,7 @@
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
 #include "mcp/McpServer.h"
+#include "mcp/McpStdioBridge.h"
 #include "settings/Settings.h"
 
 #include <QApplication>
@@ -35,6 +36,14 @@ int main(int argc, char* argv[])
                 if (arguments.at(j) == QStringLiteral("--project")) {
                     project = arguments.at(j + 1);
                 }
+            }
+
+            loom::McpStdioBridge bridge;
+            QString bridgeError;
+            if (bridge.connectToRunningInstance(&bridgeError)) {
+                QObject::connect(&bridge, &loom::McpStdioBridge::finished, &app, &QCoreApplication::quit);
+                bridge.start();
+                return app.exec();
             }
 
             loom::McpServer server;

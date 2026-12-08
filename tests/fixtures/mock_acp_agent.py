@@ -34,7 +34,13 @@ def main():
         request_id = message.get("id")
 
         if method == "initialize":
-            send({"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": 1, "agentCapabilities": {}}})
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}},
+                }
+            )
         elif method == "session/new":
             send(
                 {
@@ -61,9 +67,35 @@ def main():
             )
         elif method in ("session/set_model", "session/set_mode"):
             send({"jsonrpc": "2.0", "id": request_id, "result": {}})
+        elif method == "session/load":
+            session_id = message["params"]["sessionId"]
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "sessionId": session_id,
+                        "models": {
+                            "availableModels": [{"modelId": "mock-model", "name": "Mock Model"}],
+                            "currentModelId": "mock-model",
+                        },
+                        "modes": {
+                            "availableModes": [{"modeId": "mock-mode", "name": "Mock Mode"}],
+                            "currentModeId": "mock-mode",
+                        },
+                    },
+                }
+            )
         elif method == "session/prompt":
             pending_prompt = request_id
             update("agent_message_chunk", content={"type": "text", "text": "hello from mock"})
+            update("subagent_started", subagentId="sub-1", name="helper")
+            update(
+                "subagent_message_chunk",
+                subagentId="sub-1",
+                content={"type": "text", "text": "sub hello"},
+            )
+            update("subagent_finished", subagentId="sub-1")
             send(
                 {
                     "jsonrpc": "2.0",

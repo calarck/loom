@@ -38,6 +38,7 @@ public:
     CodeEditor* currentEditor() const;
     QString currentPath() const;
     QString currentLineEnding() const;
+    QStringList openPaths() const;
 
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
@@ -50,6 +51,7 @@ public:
     void applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics);
     bool applyWorkspaceEdit(const WorkspaceEdit& edit);
     void applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize);
+    void refreshLanguageModes();
 
 public slots:
     void closeTab(int index);

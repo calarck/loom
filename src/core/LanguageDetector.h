@@ -17,4 +17,9 @@ QString lspLanguageIdForPath(const QString& path);
 // Human-readable language name for the status bar.
 QString languageNameForPath(const QString& path);
 
+// Declarative language-pack contributions.
+void registerExtraLanguage(const QString& extension, const QString& languageId, const QString& displayName,
+                           const QString& syntaxId = {});
+void clearExtraLanguages();
+
 } // namespace loom

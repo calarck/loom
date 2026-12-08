@@ -50,6 +50,7 @@ private:
     void startTask();
     void launchAgent(const QString& workingDirectory, bool allowRevert);
     void reviewChanges();
+    void resumeTask();
     void sendMessage();
     void appendLine(const QString& text);
     void appendChunk(const QString& text);
@@ -76,6 +77,7 @@ private:
     QLabel* m_status = nullptr;
     QToolButton* m_newTaskButton = nullptr;
     QToolButton* m_reviewButton = nullptr;
+    QToolButton* m_resumeButton = nullptr;
     QToolButton* m_deleteTaskButton = nullptr;
     QToolButton* m_sendButton = nullptr;
     QToolButton* m_stopButton = nullptr;
@@ -84,6 +86,7 @@ private:
     QString m_worktreePath;
     QString m_activeTaskDirectory;
     QString m_agentTextBuffer;
+    QString m_resumeSessionId;
     QStringList m_queue;
     bool m_allowRevert = false;
     bool m_turnRunning = false;

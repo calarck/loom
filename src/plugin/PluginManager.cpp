@@ -3,12 +3,19 @@
 
 #include "plugin/PluginManager.h"
 
+#include "core/LanguageDetector.h"
+#include "plugin/PluginHost.h"
+#include "plugin/WasmPluginHost.h"
 #include "settings/Settings.h"
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QIcon>
+#include <QJsonDocument>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <toml++/toml.hpp>
 
@@ -74,6 +81,74 @@ void PluginManager::reload()
                     }
                 }
 
+                if (const toml::table* icons = table["icons"].as_table()) {
+                    for (const auto& [key, value] : *icons) {
+                        if (auto text = value.value<std::string>()) {
+                            info.icons.insert(QString::fromStdString(std::string(key.str())),
+                                              QDir(entry.absoluteFilePath()).filePath(QString::fromStdString(*text)));
+                        }
+                    }
+                }
+
+                if (const toml::array* languages = table["languages"].as_array()) {
+                    for (const auto& node : *languages) {
+                        const toml::table* language = node.as_table();
+                        if (!language) {
+                            continue;
+                        }
+                        PluginLanguage contribution;
+                        contribution.id = QString::fromStdString((*language)["id"].value<std::string>().value_or(""));
+                        contribution.name =
+                            QString::fromStdString((*language)["name"].value<std::string>().value_or(""));
+                        contribution.syntax =
+                            QString::fromStdString((*language)["syntax"].value<std::string>().value_or(""));
+                        if (const toml::array* extensions = (*language)["extensions"].as_array()) {
+                            for (const auto& extension : *extensions) {
+                                if (auto text = extension.value<std::string>()) {
+                                    contribution.extensions.append(QString::fromStdString(*text));
+                                }
+                            }
+                        }
+                        if (!contribution.extensions.isEmpty()) {
+                            info.languages.append(contribution);
+                        }
+                    }
+                }
+
+                if (const toml::table* runtime = table["runtime"].as_table()) {
+                    info.runtimeProgram =
+                        QString::fromStdString((*runtime)["program"].value<std::string>().value_or(""));
+                    if (const toml::array* arguments = (*runtime)["args"].as_array()) {
+                        for (const auto& argument : *arguments) {
+                            if (auto text = argument.value<std::string>()) {
+                                info.runtimeArguments.append(QString::fromStdString(*text));
+                            }
+                        }
+                    }
+                }
+
+                if (const toml::table* wasm = table["wasm"].as_table()) {
+                    const QString module = QString::fromStdString((*wasm)["module"].value<std::string>().value_or(""));
+                    if (!module.isEmpty()) {
+                        info.wasmModule = QDir(entry.absoluteFilePath()).filePath(module);
+                    }
+                }
+
+                if (const toml::array* commands = table["commands"].as_array()) {
+                    for (const auto& node : *commands) {
+                        const toml::table* command = node.as_table();
+                        if (!command) {
+                            continue;
+                        }
+                        const QString id = QString::fromStdString((*command)["id"].value<std::string>().value_or(""));
+                        const QString title =
+                            QString::fromStdString((*command)["title"].value<std::string>().value_or(""));
+                        if (!id.isEmpty()) {
+                            info.commands.append(PluginCommand{id, title});
+                        }
+                    }
+                }
+
                 byId.insert(info.id, info);
             } catch (const toml::parse_error&) {
                 continue;
@@ -91,6 +166,8 @@ void PluginManager::reload()
     std::sort(m_plugins.begin(), m_plugins.end(), [](const PluginInfo& left, const PluginInfo& right) {
         return left.name.localeAwareCompare(right.name) < 0;
     });
+
+    applyLanguageContributions();
 
     emit pluginsChanged();
 }
@@ -116,6 +193,8 @@ void PluginManager::setEnabled(const QString& id, bool enabled)
         }
     }
 
+    applyLanguageContributions();
+
     emit pluginsChanged();
     emit themeOverridesChanged(activeThemeOverrides());
 }
@@ -132,6 +211,97 @@ QHash<QString, QColor> PluginManager::activeThemeOverrides() const
         }
     }
     return overrides;
+}
+
+QIcon PluginManager::icon(const QString& name) const
+{
+    for (const PluginInfo& plugin : m_plugins) {
+        if (!plugin.enabled) {
+            continue;
+        }
+        const QString path = plugin.icons.value(name);
+        if (!path.isEmpty()) {
+            const QIcon icon(path);
+            if (!icon.isNull()) {
+                return icon;
+            }
+        }
+    }
+    return {};
+}
+
+void PluginManager::executeCommand(const QString& commandId, std::function<void(bool, const QString&)> callback)
+{
+    for (const PluginInfo& plugin : m_plugins) {
+        if (!plugin.enabled) {
+            continue;
+        }
+        for (const PluginCommand& command : plugin.commands) {
+            if (command.id != commandId) {
+                continue;
+            }
+            if (!plugin.wasmModule.isEmpty()) {
+                const QString wasmPath = plugin.wasmModule;
+                const QByteArray request = QJsonDocument(QJsonObject{{QStringLiteral("command"), command.id},
+                                                                     {QStringLiteral("arguments"), QJsonObject{}}})
+                                               .toJson(QJsonDocument::Compact);
+
+                auto* watcher = new QFutureWatcher<QPair<bool, QString>>(this);
+                connect(watcher, &QFutureWatcherBase::finished, this, [watcher, callback = std::move(callback)] {
+                    const auto result = watcher->result();
+                    watcher->deleteLater();
+                    callback(result.first, result.second);
+                });
+                watcher->setFuture(QtConcurrent::run([wasmPath, request]() -> QPair<bool, QString> {
+                    QString error;
+                    const QByteArray response = WasmPluginHost::execute(wasmPath, request, &error);
+                    if (!error.isEmpty()) {
+                        return {false, error};
+                    }
+                    return {true, QString::fromUtf8(response)};
+                }));
+                return;
+            }
+
+            if (plugin.runtimeProgram.isEmpty()) {
+                callback(false, tr("Plugin has no runtime"));
+                return;
+            }
+
+            PluginHost* host = m_hosts.value(plugin.id);
+            if (!host) {
+                host = new PluginHost(plugin.runtimeProgram, plugin.runtimeArguments, plugin.path, this);
+                connect(host, &PluginHost::message, this, &PluginManager::commandOutput);
+                QString error;
+                if (!host->start(plugin.id, &error)) {
+                    delete host;
+                    callback(false, error);
+                    return;
+                }
+                m_hosts.insert(plugin.id, host);
+            }
+
+            host->execute(command.id, std::move(callback));
+            return;
+        }
+    }
+
+    callback(false, tr("Unknown plugin command"));
+}
+
+void PluginManager::applyLanguageContributions()
+{
+    clearExtraLanguages();
+    for (const PluginInfo& plugin : m_plugins) {
+        if (!plugin.enabled) {
+            continue;
+        }
+        for (const PluginLanguage& language : plugin.languages) {
+            for (const QString& extension : language.extensions) {
+                registerExtraLanguage(extension, language.id, language.name, language.syntax);
+            }
+        }
+    }
 }
 
 QStringList PluginManager::defaultSearchPaths() const

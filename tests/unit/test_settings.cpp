@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The Loom IDE contributors
 
 #include "acp/AgentTaskStore.h"
+#include "core/LanguageDetector.h"
 #include "keymap/ActionRegistry.h"
 #include "plugin/PluginManager.h"
 #include "settings/Settings.h"
@@ -103,7 +104,16 @@ TEST_CASE("plugins load and contribute theme overrides")
                    "\n"
                    "[theme]\n"
                    "frame = \"#112233\"\n"
-                   "accent = \"#445566\"\n");
+                   "accent = \"#445566\"\n"
+                   "\n"
+                   "[icons]\n"
+                   "file = \"icons/file.svg\"\n"
+                   "\n"
+                   "[[languages]]\n"
+                   "extensions = [\"sample\"]\n"
+                   "id = \"sample\"\n"
+                   "name = \"Sample Lang\"\n"
+                   "syntax = \"python\"\n");
     manifest.close();
 
     SettingsService& service = SettingsService::instance();
@@ -119,10 +129,16 @@ TEST_CASE("plugins load and contribute theme overrides")
     const QHash<QString, QColor> overrides = manager.activeThemeOverrides();
     REQUIRE(overrides.value(QStringLiteral("frame")) == QColor(QStringLiteral("#112233")));
     REQUIRE(overrides.value(QStringLiteral("accent")) == QColor(QStringLiteral("#445566")));
+    REQUIRE(languageNameForPath(QStringLiteral("x.sample")) == QStringLiteral("Sample Lang"));
+    REQUIRE(syntaxLanguageIdForPath(QStringLiteral("x.sample")) == QStringLiteral("python"));
+    REQUIRE(manager.plugins().first().icons.value(QStringLiteral("file")).endsWith(QStringLiteral("file.svg")));
 
     PluginManager reloaded;
     reloaded.setSearchPaths({dir.filePath(QStringLiteral("plugins"))});
     REQUIRE(reloaded.plugins().first().enabled);
+
+    reloaded.setEnabled(QStringLiteral("sample.theme"), false);
+    REQUIRE(languageNameForPath(QStringLiteral("x.sample")) == QStringLiteral("Plain Text"));
 
     service.setConfigPathForTests({});
 }

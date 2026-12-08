@@ -4,8 +4,41 @@
 #include "core/LanguageDetector.h"
 
 #include <QFileInfo>
+#include <QHash>
 
 namespace loom {
+
+namespace {
+
+struct ExtraLanguage
+{
+    QString languageId;
+    QString displayName;
+    QString syntaxId;
+};
+
+QHash<QString, ExtraLanguage>& extraLanguages()
+{
+    static QHash<QString, ExtraLanguage> languages;
+    return languages;
+}
+
+} // namespace
+
+void registerExtraLanguage(const QString& extension, const QString& languageId, const QString& displayName,
+                           const QString& syntaxId)
+{
+    QString normalized = extension.trimmed().toLower();
+    while (normalized.startsWith(QLatin1Char('.'))) {
+        normalized.remove(0, 1);
+    }
+    if (normalized.isEmpty()) {
+        return;
+    }
+    extraLanguages().insert(normalized, ExtraLanguage{languageId, displayName, syntaxId});
+}
+
+void clearExtraLanguages() { extraLanguages().clear(); }
 
 QString syntaxLanguageIdForPath(const QString& path)
 {
@@ -22,6 +55,11 @@ QString syntaxLanguageIdForPath(const QString& path)
     if (suffix == QStringLiteral("js") || suffix == QStringLiteral("mjs") || suffix == QStringLiteral("cjs") ||
         suffix == QStringLiteral("jsx")) {
         return QStringLiteral("javascript");
+    }
+
+    const auto extra = extraLanguages().constFind(suffix);
+    if (extra != extraLanguages().cend() && !extra->syntaxId.isEmpty()) {
+        return extra->syntaxId;
     }
 
     return {};
@@ -85,6 +123,11 @@ QString languageNameForPath(const QString& path)
     }
     if (suffix == QStringLiteral("css")) {
         return QStringLiteral("CSS");
+    }
+
+    const auto extra = extraLanguages().constFind(suffix);
+    if (extra != extraLanguages().cend()) {
+        return extra->displayName;
     }
 
     return QStringLiteral("Plain Text");

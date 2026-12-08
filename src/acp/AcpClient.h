@@ -38,6 +38,8 @@ public:
 
     bool isReady() const;
     QString sessionId() const;
+    bool canLoadSession() const;
+    void setResumeSessionId(const QString& sessionId);
     QJsonArray availableModels() const;
     QJsonArray availableModes() const;
     QString currentModelId() const;
@@ -60,6 +62,8 @@ signals:
     void promptFinished(const QString& stopReason);
     void modelsChanged();
     void modesChanged();
+    void capabilitiesChanged();
+    void subagentUpdate(const QJsonObject& update);
     void stateChanged(const QString& state);
     void logMessage(const QString& message);
     void fileRead(const QString& path);
@@ -77,6 +81,9 @@ private:
     void replyToServer(const QJsonValue& id, const QJsonValue& result);
     void replyError(const QJsonValue& id, int code, const QString& message);
     bool pathAllowed(const QString& path) const;
+    void createSession();
+    void loadSessionInternal(const QString& sessionId);
+    void applySessionResult(const QJsonObject& sessionObject);
 
     JsonRpcTransport* m_transport = nullptr;
     AcpAgentConfig m_config;
@@ -87,6 +94,8 @@ private:
     QJsonArray m_availableModes;
     QString m_currentModelId;
     QString m_currentModeId;
+    QString m_resumeSessionId;
+    bool m_canLoadSession = false;
     bool m_ready = false;
 };
 

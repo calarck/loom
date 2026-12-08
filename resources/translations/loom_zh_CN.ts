@@ -3,28 +3,33 @@
 <context>
     <name>loom::AcpClient</name>
     <message>
-        <location filename="../../src/acp/AcpClient.cpp" line="105" />
+        <location filename="../../src/acp/AcpClient.cpp" line="108" />
         <source>Agent is not ready</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpClient.cpp" line="242" />
-        <location filename="../../src/acp/AcpClient.cpp" line="260" />
+        <location filename="../../src/acp/AcpClient.cpp" line="173" />
+        <source>Agent does not support session/load</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/acp/AcpClient.cpp" line="290" />
+        <location filename="../../src/acp/AcpClient.cpp" line="308" />
         <source>Path outside the workspace</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpClient.cpp" line="248" />
+        <location filename="../../src/acp/AcpClient.cpp" line="296" />
         <source>Cannot read file</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpClient.cpp" line="266" />
+        <location filename="../../src/acp/AcpClient.cpp" line="314" />
         <source>Cannot write file</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpClient.cpp" line="277" />
+        <location filename="../../src/acp/AcpClient.cpp" line="325" />
         <source>Terminal is not supported by this client</source>
         <translation type="unfinished" />
     </message>
@@ -58,147 +63,162 @@
     </message>
     <message>
         <location filename="../../src/acp/AcpPanel.cpp" line="69" />
+        <source>Resume</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/acp/AcpPanel.cpp" line="74" />
         <source>Delete</source>
         <translation>删除</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="92" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="97" />
         <source>ACP: idle</source>
         <translation>ACP: 空闲</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="98" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="103" />
         <source>Agent conversation will appear here.</source>
         <translation>Agent 对话将显示在这里。</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="106" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="111" />
         <source>Ask the agent...</source>
         <translation>询问 Agent...</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="111" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="116" />
         <source>Send</source>
         <translation>发送</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="141" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="146" />
         <source>Switch Task</source>
         <translation>切换任务</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="142" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="146" />
         <source>Stop the running agent and open this task?</source>
         <translation>停止正在运行的 Agent 并打开此任务？</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="199" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="202" />
         <source>ACP: stopped</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="255" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="259" />
         <source>Task %1</source>
         <translation>任务 %1</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="281" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="286" />
         <source>ACP: creating worktree...</source>
         <translation>ACP: 正在创建工作树...</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="288" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="293" />
         <source>Worktree failed: %1</source>
         <translation>工作树创建失败：%1</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="293" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="298" />
         <source>Worktree: %1 (%2)</source>
         <translation>工作树：%1（%2）</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="311" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="316" />
         <source>Starting %1...</source>
         <translation>正在启动 %1...</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="315" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="322" />
         <source>ACP: ready</source>
         <translation>ACP: 就绪</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="318" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="325" />
         <source>[session %1]</source>
         <translation>[会话 %1]</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="341" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="325" />
+        <source>[resumed session %1]</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/acp/AcpPanel.cpp" line="361" />
         <source>
 [turn finished: %1]</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="354" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="374" />
         <source>[sending queued message]</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="362" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="382" />
         <source>ACP: %1</source>
         <translation>ACP: %1</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="386" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="406" />
         <source>Failed to start: %1</source>
         <translation>启动失败：%1</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="411" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="431" />
         <source>[queued] %1</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="440" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="457" />
         <source>Agent Permission</source>
         <translation>Agent 权限请求</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="441" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="458" />
         <source>The agent wants to: %1</source>
         <translation>Agent 想要执行：%1</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="468" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="485" />
         <source>New task</source>
         <translation>新建任务</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="485" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="502" />
         <source>You: </source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="485" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="502" />
         <source>Agent: </source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="493" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="518" />
         <source>ACP: history (%1)</source>
         <translation>ACP: 历史（%1）</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="552" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="534" />
+        <source>Agent is not available: %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/acp/AcpPanel.cpp" line="612" />
         <source>Stop the agent before deleting its task</source>
         <translation>删除任务前请先停止 Agent</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="556" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="616" />
         <source>Delete Task</source>
         <translation>删除任务</translation>
     </message>
     <message>
-        <location filename="../../src/acp/AcpPanel.cpp" line="556" />
+        <location filename="../../src/acp/AcpPanel.cpp" line="616" />
         <source>Delete this task and its history?</source>
         <translation>删除此任务及其历史记录？</translation>
     </message>
@@ -401,104 +421,104 @@
 <context>
     <name>loom::EditorArea</name>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="68" />
+        <location filename="../../src/editor/EditorArea.cpp" line="80" />
         <source>Untitled %1</source>
         <translation>未命名 %1</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="124" />
-        <location filename="../../src/editor/EditorArea.cpp" line="380" />
+        <location filename="../../src/editor/EditorArea.cpp" line="136" />
+        <location filename="../../src/editor/EditorArea.cpp" line="399" />
         <source>Save File As</source>
         <translation>另存为</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="141" />
-        <location filename="../../src/editor/EditorArea.cpp" line="152" />
-        <location filename="../../src/editor/EditorArea.cpp" line="360" />
+        <location filename="../../src/editor/EditorArea.cpp" line="153" />
+        <location filename="../../src/editor/EditorArea.cpp" line="164" />
+        <location filename="../../src/editor/EditorArea.cpp" line="379" />
         <source>Loom</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="141" />
+        <location filename="../../src/editor/EditorArea.cpp" line="153" />
         <source>Cannot save file:
 %1</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="152" />
+        <location filename="../../src/editor/EditorArea.cpp" line="164" />
         <source>Failed while writing:
 %1</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="185" />
+        <location filename="../../src/editor/EditorArea.cpp" line="197" />
         <source>Saved %1</source>
         <translation>已保存 %1</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="344" />
+        <location filename="../../src/editor/EditorArea.cpp" line="363" />
         <source>Untitled</source>
         <translation>未命名</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="358" />
+        <location filename="../../src/editor/EditorArea.cpp" line="377" />
         <source>Document</source>
         <translation>文档</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="360" />
+        <location filename="../../src/editor/EditorArea.cpp" line="379" />
         <source>'%1' has unsaved changes.
 Save before closing?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="440" />
+        <location filename="../../src/editor/EditorArea.cpp" line="459" />
         <source>File Deleted</source>
         <translation>文件已删除</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="440" />
+        <location filename="../../src/editor/EditorArea.cpp" line="459" />
         <source>'%1' was deleted on disk.
 Close the tab?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="449" />
+        <location filename="../../src/editor/EditorArea.cpp" line="468" />
         <source>Deleted on disk: %1</source>
         <translation>磁盘上已删除：%1</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="469" />
+        <location filename="../../src/editor/EditorArea.cpp" line="488" />
         <source>File Changed on Disk</source>
         <translation>磁盘文件已更改</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="470" />
+        <location filename="../../src/editor/EditorArea.cpp" line="489" />
         <source>'%1' changed on disk while you have unsaved changes.</source>
         <translation>'%1' 在磁盘上已更改，而你还有未保存的修改。</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="471" />
+        <location filename="../../src/editor/EditorArea.cpp" line="490" />
         <source>Reload the disk version and lose your changes, or keep your version?</source>
         <translation>重新加载磁盘版本并丢失你的修改，还是保留你的版本？</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="472" />
+        <location filename="../../src/editor/EditorArea.cpp" line="491" />
         <source>Reload from Disk</source>
         <translation>从磁盘重新加载</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="473" />
+        <location filename="../../src/editor/EditorArea.cpp" line="492" />
         <source>Keep My Version</source>
         <translation>保留我的版本</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="483" />
+        <location filename="../../src/editor/EditorArea.cpp" line="502" />
         <source>Kept local version of %1</source>
         <translation>已保留 %1 的本地版本</translation>
     </message>
     <message>
-        <location filename="../../src/editor/EditorArea.cpp" line="515" />
+        <location filename="../../src/editor/EditorArea.cpp" line="534" />
         <source>Reloaded %1 from disk</source>
         <translation>已从磁盘重新加载 %1</translation>
     </message>
@@ -761,429 +781,462 @@ Close the tab?</source>
 <context>
     <name>loom::MainWindow</name>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="107" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="834" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="839" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="113" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1003" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1008" />
         <source>Loom</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="203" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="215" />
         <source>&amp;New</source>
         <translation>新建(&amp;N)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="207" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="219" />
         <source>&amp;Open File...</source>
         <translation>打开文件(&amp;O)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="211" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="223" />
         <source>Open &amp;Folder...</source>
         <translation>打开文件夹(&amp;F)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="215" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="227" />
         <source>&amp;Save</source>
         <translation>保存(&amp;S)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="219" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="231" />
         <source>&amp;Undo</source>
         <translation>撤销(&amp;U)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="227" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="239" />
         <source>&amp;Redo</source>
         <translation>重做(&amp;R)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="235" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="247" />
         <source>&amp;Find...</source>
         <translation>查找(&amp;F)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="239" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="251" />
         <source>Toggle &amp;Theme</source>
         <translation>切换主题(&amp;T)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="242" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="254" />
         <source>Code &amp;Completion</source>
         <translation>代码补全(&amp;C)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="246" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="258" />
         <source>Go to &amp;Definition</source>
         <translation>转到定义(&amp;D)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="250" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="262" />
         <source>Show Context &amp;Actions</source>
         <translation>显示上下文操作(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="254" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="266" />
         <source>Re&amp;format Code</source>
         <translation>格式化代码(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="258" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="270" />
         <source>Find &amp;References</source>
         <translation>查找引用(&amp;R)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="262" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="274" />
         <source>&amp;Rename...</source>
         <translation>重命名(&amp;R)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="266" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="449" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="278" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="461" />
         <source>&amp;Run</source>
         <translation>运行(&amp;R)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="274" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="286" />
         <source>Run Current &amp;File</source>
         <translation>运行当前文件(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="282" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="294" />
         <source>&amp;Stop</source>
         <translation>停止(&amp;S)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="290" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="302" />
         <source>Toggle &amp;Breakpoint</source>
         <translation>切换断点(&amp;B)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="298" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="310" />
         <source>Start &amp;Debugging</source>
         <translation>开始调试(&amp;D)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="306" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="318" />
         <source>Stop De&amp;bugging</source>
         <translation>停止调试(&amp;B)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="314" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="326" />
         <source>&amp;Settings...</source>
         <translation>设置(&amp;S)...</translation>
     </message>
     <message>
-        <location filename="../../src/app/main.cpp" line="74" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="322" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="324" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="326" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="328" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="388" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="392" />
-        <source>File</source>
-        <translation>文件</translation>
-    </message>
-    <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="318" />
-        <source>Search &amp;Everywhere</source>
-        <translation type="unfinished" />
-    </message>
-    <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="330" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="332" />
+        <location filename="../../src/app/main.cpp" line="84" />
         <location filename="../../src/workbench/MainWindow.cpp" line="334" />
         <location filename="../../src/workbench/MainWindow.cpp" line="336" />
         <location filename="../../src/workbench/MainWindow.cpp" line="338" />
         <location filename="../../src/workbench/MainWindow.cpp" line="340" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="400" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="404" />
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="330" />
+        <source>Search &amp;Everywhere</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
         <location filename="../../src/workbench/MainWindow.cpp" line="342" />
         <location filename="../../src/workbench/MainWindow.cpp" line="344" />
         <location filename="../../src/workbench/MainWindow.cpp" line="346" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="404" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="411" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="418" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="425" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="434" />
-        <source>Edit</source>
-        <translation>编辑</translation>
-    </message>
-    <message>
         <location filename="../../src/workbench/MainWindow.cpp" line="348" />
         <location filename="../../src/workbench/MainWindow.cpp" line="350" />
         <location filename="../../src/workbench/MainWindow.cpp" line="352" />
         <location filename="../../src/workbench/MainWindow.cpp" line="354" />
         <location filename="../../src/workbench/MainWindow.cpp" line="356" />
         <location filename="../../src/workbench/MainWindow.cpp" line="358" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="593" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="416" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="423" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="430" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="437" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="446" />
+        <source>Edit</source>
+        <translation>编辑</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="360" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="362" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="364" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="366" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="368" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="370" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="605" />
         <source>Run</source>
         <translation>运行</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="360" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="361" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="363" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="372" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="373" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="375" />
         <source>View</source>
         <translation>视图</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="380" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="392" />
         <source>&amp;File</source>
         <translation>文件(&amp;F)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="387" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="399" />
         <source>Save &amp;As...</source>
         <translation>另存为(&amp;A)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="391" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="403" />
         <source>&amp;Quit</source>
         <translation>退出(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="395" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="407" />
         <source>&amp;Edit</source>
         <translation>编辑(&amp;E)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="399" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="411" />
         <source>Cu&amp;t</source>
         <translation>剪切(&amp;T)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="406" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="418" />
         <source>&amp;Copy</source>
         <translation>复制(&amp;C)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="413" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="425" />
         <source>&amp;Paste</source>
         <translation>粘贴(&amp;P)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="420" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="432" />
         <source>Select &amp;All</source>
         <translation>全选(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="429" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="441" />
         <source>&amp;Replace...</source>
         <translation>替换(&amp;R)...</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="444" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="456" />
         <source>&amp;View</source>
         <translation>视图(&amp;V)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="458" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="470" />
         <source>&amp;Help</source>
         <translation>帮助(&amp;H)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="459" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="471" />
         <source>About &amp;Qt</source>
         <translation>关于 Qt(&amp;Q)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="460" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="472" />
         <source>&amp;About Loom</source>
         <translation>关于 Loom(&amp;A)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="509" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="515" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="521" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="527" />
         <source>Project</source>
         <translation>项目</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="509" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="597" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="521" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="609" />
         <source>Git</source>
         <translation>Git</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="509" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="521" />
         <source>Structure</source>
         <translation>结构</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="554" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="566" />
         <source>Problem</source>
         <translation>问题</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="554" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="566" />
         <source>Location</source>
         <translation>位置</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="572" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="584" />
         <source>Problems</source>
         <translation>问题</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="581" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="593" />
         <source>References</source>
         <translation>引用</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="590" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="602" />
         <source>Search</source>
         <translation>搜索</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="592" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="604" />
         <source>Terminal</source>
         <translation>终端</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="600" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="612" />
         <source>Debug</source>
         <translation>调试</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="619" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="631" />
         <source>AI Assistant</source>
         <translation>AI 助手</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="625" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="637" />
         <source>AI</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="625" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="637" />
         <source>MCP</source>
         <translation>MCP</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="685" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="697" />
         <source>Open File</source>
         <translation>打开文件</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="685" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="697" />
         <source>All Files (*)</source>
         <translation>所有文件 (*)</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="707" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="719" />
         <source>Open Folder</source>
         <translation>打开文件夹</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="794" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="809" />
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="794" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="809" />
         <source>Restart Loom to apply the language change.</source>
         <translation>重启 Loom 以应用语言更改。</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="823" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="992" />
         <source>About Loom</source>
         <translation>关于 Loom</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="824" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="993" />
         <source>&lt;b&gt;Loom IDE&lt;/b&gt; %1&lt;br&gt;&lt;br&gt;A native Qt/C++ IDE with an IDEA-style workbench.&lt;br&gt;No WebView, no JavaScript UI runtime.&lt;br&gt;&lt;br&gt;License: GPL-3.0-or-later</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="857" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1026" />
         <source>Ln %1, Col %2</source>
         <translation>行 %1, 列 %2</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="858" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1027" />
         <source>UTF-8</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="861" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1030" />
         <source>LSP: off</source>
         <translation>LSP: 关闭</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="862" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1031" />
         <source>ACP: idle</source>
         <translation>ACP: 空闲</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="961" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1130" />
         <source>Error</source>
         <translation>错误</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="965" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1134" />
         <source>Warning</source>
         <translation>警告</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="969" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1138" />
         <source>Info</source>
         <translation>信息</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="973" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1142" />
         <source>Hint</source>
         <translation>提示</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="993" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1162" />
         <source>No problems detected.</source>
         <translation>未检测到问题。</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1055" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="1156" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1224" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1325" />
         <source>Rename</source>
         <translation>重命名</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1055" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1224" />
         <source>New name:</source>
         <translation>新名称：</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1077" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1246" />
         <source>No context actions</source>
         <translation>没有可用的上下文操作</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1100" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="1114" />
-        <location filename="../../src/workbench/MainWindow.cpp" line="1163" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1269" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1283" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1332" />
         <source>Some edits could not be applied</source>
         <translation>部分编辑无法应用</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1109" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1278" />
         <source>No formatting changes</source>
         <translation>没有格式化更改</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1140" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1309" />
         <source>No references found for %1</source>
         <translation>未找到 %1 的引用</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1142" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1311" />
         <source>%1 references</source>
         <translation>%1 个引用</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1151" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1320" />
         <source>Rename produced no changes</source>
         <translation>重命名没有产生更改</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/MainWindow.cpp" line="1156" />
+        <location filename="../../src/workbench/MainWindow.cpp" line="1325" />
         <source>Apply rename across %1 file(s)?</source>
         <translation>在 %1 个文件中应用重命名？</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="1339" />
+        <source>&amp;Plugins</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="1353" />
+        <source>Plugin error: %1</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="1361" />
+        <source>No plugin commands</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="1366" />
+        <source>Manage Plugins...</source>
+        <translation type="unfinished" />
+    </message>
+</context>
+<context>
+    <name>loom::PluginManager</name>
+    <message>
+        <location filename="../../src/plugin/PluginManager.cpp" line="274" />
+        <source>Plugin has no runtime</source>
+        <translation type="unfinished" />
+    </message>
+    <message>
+        <location filename="../../src/plugin/PluginManager.cpp" line="296" />
+        <source>Unknown plugin command</source>
+        <translation type="unfinished" />
     </message>
 </context>
 <context>
@@ -1439,7 +1492,7 @@ Close the tab?</source>
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/SettingsDialog.cpp" line="242" />
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="240" />
         <source>Change Shortcut</source>
         <translation>更改快捷键</translation>
     </message>

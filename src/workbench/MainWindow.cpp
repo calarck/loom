@@ -10,6 +10,8 @@
 #include "editor/EditorArea.h"
 #include "keymap/ActionRegistry.h"
 #include "lsp/LspManager.h"
+#include "mcp/McpHttpServer.h"
+#include "mcp/McpServer.h"
 #include "plugin/PluginManager.h"
 #include "run/RunPanel.h"
 #include "search/SearchEverywhereDialog.h"
@@ -32,7 +34,10 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHostAddress>
+#include <QIcon>
 #include <QInputDialog>
+#include <QJsonArray>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
@@ -43,6 +48,7 @@
 #include <QPlainTextEdit>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTabWidget>
 #include <QTextCursor>
 #include <QToolBar>
@@ -176,6 +182,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         m_debugPanel->setProjectRoot(m_projectRoot);
         connect(m_editorArea, &EditorArea::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
     }
+
+    setupMcpServer();
+
+    connect(m_pluginManager, &PluginManager::pluginsChanged, this, &MainWindow::refreshPluginContributions);
+    connect(m_pluginManager, &PluginManager::commandOutput, this,
+            [this](const QString& text) { statusBar()->showMessage(text, 5000); });
+    refreshPluginContributions();
 
     const Settings& settings = SettingsService::instance().settings();
     m_themeVariant = settings.theme == QStringLiteral("light") ? Theme::Variant::Light : Theme::Variant::Dark;
@@ -477,7 +490,7 @@ void MainWindow::createCentralArea()
     auto* toolbar = new QToolBar(toolbarIsland);
     toolbar->setMovable(false);
     toolbar->setFloatable(false);
-    toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolbar->addAction(m_newAction);
     toolbar->addAction(m_openAction);
     toolbar->addAction(m_openFolderAction);
@@ -732,6 +745,9 @@ void MainWindow::openFolder()
     if (m_searchPanel) {
         m_searchPanel->setProjectRoot(dir);
     }
+    if (m_mcpServer) {
+        m_mcpServer->setWorkspaceRoot(dir);
+    }
     if (m_pluginManager) {
         m_pluginManager->setProjectRoot(dir);
         Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
@@ -815,6 +831,153 @@ void MainWindow::openSearchEverywhere()
     } else if (!dialog.selectedFile().isEmpty()) {
         openLocation(dialog.selectedFile(), 0, 0);
     }
+}
+
+void MainWindow::setupMcpServer()
+{
+    m_mcpServer = new McpServer(this);
+    m_mcpServer->setWorkspaceRoot(m_projectRoot);
+    registerIdeTools();
+
+    m_mcpHttpServer = new McpHttpServer(m_mcpServer, this);
+
+    QString error;
+    bool listening = false;
+    for (quint16 port = 26371; port < 26381 && !listening; ++port) {
+        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, port, &error);
+    }
+    if (!listening) {
+        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, 0, &error);
+    }
+    if (!listening) {
+        qWarning() << "MCP HTTP server failed:" << error;
+        return;
+    }
+
+    if (!m_mcpHttpServer->publishDiscovery(&error)) {
+        qWarning() << "MCP discovery failed:" << error;
+    }
+}
+
+void MainWindow::registerIdeTools()
+{
+    if (!m_mcpServer) {
+        return;
+    }
+
+    const auto property = [](const QString& type, const QString& description) {
+        return QJsonObject{{QStringLiteral("type"), type}, {QStringLiteral("description"), description}};
+    };
+    const auto schema = [](const QJsonObject& properties, QJsonArray required = {}) {
+        QJsonObject result{
+            {QStringLiteral("type"), QStringLiteral("object")},
+            {QStringLiteral("properties"), properties},
+        };
+        if (!required.isEmpty()) {
+            result.insert(QStringLiteral("required"), required);
+        }
+        return result;
+    };
+
+    const auto normalizePath = [this](const QString& path) {
+        QString result = path;
+        if (QFileInfo(result).isRelative()) {
+            result = m_projectRoot + QLatin1Char('/') + result;
+        }
+        return QDir::cleanPath(QFileInfo(result).absoluteFilePath());
+    };
+
+    const auto formatProblems = [](const QVector<Diagnostic>& diagnostics) {
+        if (diagnostics.isEmpty()) {
+            return QStringLiteral("No problems");
+        }
+        QStringList lines;
+        for (const Diagnostic& diagnostic : diagnostics) {
+            lines.append(
+                QStringLiteral("%1:%2:%3 %4%5")
+                    .arg(diagnostic.startLine + 1)
+                    .arg(diagnostic.startColumn + 1)
+                    .arg(diagnostic.message)
+                    .arg(diagnostic.source.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(diagnostic.source)));
+        }
+        return lines.join(QLatin1Char('\n'));
+    };
+
+    m_mcpServer->registerTool(
+        QStringLiteral("get_current_file"), QStringLiteral("Return the active editor path and optionally its text."),
+        schema(QJsonObject{{QStringLiteral("includeContent"),
+                            property(QStringLiteral("boolean"), QStringLiteral("Include the file text"))}}),
+        [this](const QJsonObject& arguments, bool* isError) {
+            CodeEditor* editor = currentEditor();
+            if (!editor || !m_editorArea) {
+                *isError = true;
+                return QStringLiteral("No active editor");
+            }
+            const QString path = m_editorArea->currentPath();
+            QString result = path.isEmpty() ? QStringLiteral("Untitled") : path;
+            if (arguments.value(QStringLiteral("includeContent")).toBool()) {
+                result += QStringLiteral("\n\n") + editor->toPlainText();
+            }
+            return result;
+        });
+
+    m_mcpServer->registerTool(QStringLiteral("get_all_open_file_paths"),
+                              QStringLiteral("List every file open in the editor."), schema({}),
+                              [this](const QJsonObject&, bool* isError) {
+                                  if (!m_editorArea) {
+                                      *isError = true;
+                                      return QStringLiteral("No editor area");
+                                  }
+                                  return m_editorArea->openPaths().join(QLatin1Char('\n'));
+                              });
+
+    m_mcpServer->registerTool(
+        QStringLiteral("open_file_in_editor"),
+        QStringLiteral("Open a file in the editor at a 1-based line and column."),
+        schema(
+            QJsonObject{
+                {QStringLiteral("path"), property(QStringLiteral("string"), QStringLiteral("File path"))},
+                {QStringLiteral("line"), property(QStringLiteral("integer"), QStringLiteral("1-based line"))},
+                {QStringLiteral("column"), property(QStringLiteral("integer"), QStringLiteral("1-based column"))},
+            },
+            QJsonArray{QStringLiteral("path")}),
+        [this, normalizePath](const QJsonObject& arguments, bool* isError) {
+            if (!m_editorArea) {
+                *isError = true;
+                return QStringLiteral("No editor area");
+            }
+            const QString path = normalizePath(arguments.value(QStringLiteral("path")).toString());
+            if (!QFileInfo::exists(path)) {
+                *isError = true;
+                return QStringLiteral("File not found: %1").arg(path);
+            }
+            openLocation(path, qMax(0, arguments.value(QStringLiteral("line")).toInt(1) - 1),
+                         qMax(0, arguments.value(QStringLiteral("column")).toInt(1) - 1));
+            return QStringLiteral("Opened %1").arg(path);
+        });
+
+    m_mcpServer->registerTool(
+        QStringLiteral("get_file_problems"), QStringLiteral("Return diagnostics for one file."),
+        schema(QJsonObject{{QStringLiteral("path"), property(QStringLiteral("string"), QStringLiteral("File path"))}},
+               QJsonArray{QStringLiteral("path")}),
+        [this, normalizePath, formatProblems](const QJsonObject& arguments, bool*) {
+            return formatProblems(
+                m_diagnostics.value(normalizePath(arguments.value(QStringLiteral("path")).toString())));
+        });
+
+    m_mcpServer->registerTool(QStringLiteral("get_project_problems"),
+                              QStringLiteral("Return diagnostics for every file."), schema({}),
+                              [this, formatProblems](const QJsonObject&, bool*) {
+                                  QStringList all;
+                                  for (auto it = m_diagnostics.cbegin(); it != m_diagnostics.cend(); ++it) {
+                                      if (it.value().isEmpty()) {
+                                          continue;
+                                      }
+                                      all.append(QStringLiteral("== %1 ==").arg(it.key()));
+                                      all.append(formatProblems(it.value()));
+                                  }
+                                  return all.isEmpty() ? QStringLiteral("No problems") : all.join(QLatin1Char('\n'));
+                              });
 }
 
 void MainWindow::showAbout()
@@ -1161,6 +1324,60 @@ void MainWindow::onRenameReady(const QString& path, const WorkspaceEdit& edit)
     if (!m_editorArea->applyWorkspaceEdit(edit)) {
         statusBar()->showMessage(tr("Some edits could not be applied"), 3000);
     }
+}
+
+void MainWindow::refreshPluginContributions()
+{
+    if (!m_pluginsMenu) {
+        m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
+    }
+    m_pluginsMenu->clear();
+
+    bool anyCommands = false;
+    for (const PluginInfo& plugin : m_pluginManager->plugins()) {
+        if (!plugin.enabled) {
+            continue;
+        }
+        for (const PluginCommand& command : plugin.commands) {
+            QAction* action = m_pluginsMenu->addAction(command.title.isEmpty() ? command.id : command.title);
+            connect(action, &QAction::triggered, this, [this, id = command.id] {
+                m_pluginManager->executeCommand(id, [this](bool success, const QString& text) {
+                    statusBar()->showMessage(success ? text : tr("Plugin error: %1").arg(text), 6000);
+                });
+            });
+            anyCommands = true;
+        }
+    }
+
+    if (!anyCommands) {
+        QAction* empty = m_pluginsMenu->addAction(tr("No plugin commands"));
+        empty->setEnabled(false);
+    }
+
+    m_pluginsMenu->addSeparator();
+    QAction* manage = m_pluginsMenu->addAction(tr("Manage Plugins..."));
+    connect(manage, &QAction::triggered, this, &MainWindow::openSettings);
+
+    const auto applyIcon = [this](const QString& name, QAction* action, QStyle::StandardPixmap fallback) {
+        QIcon icon = m_pluginManager->icon(name);
+        if (icon.isNull()) {
+            icon = style()->standardIcon(fallback);
+        }
+        action->setIcon(icon);
+    };
+
+    applyIcon(QStringLiteral("new"), m_newAction, QStyle::SP_FileIcon);
+    applyIcon(QStringLiteral("open"), m_openAction, QStyle::SP_DialogOpenButton);
+    applyIcon(QStringLiteral("save"), m_saveAction, QStyle::SP_DialogSaveButton);
+    applyIcon(QStringLiteral("find"), m_findAction, QStyle::SP_FileDialogContentsView);
+    applyIcon(QStringLiteral("run"), m_runAction, QStyle::SP_MediaPlay);
+    applyIcon(QStringLiteral("debug"), m_startDebugAction, QStyle::SP_ComputerIcon);
+    applyIcon(QStringLiteral("settings"), m_settingsAction, QStyle::SP_FileDialogDetailedView);
+
+    if (m_editorArea) {
+        m_editorArea->refreshLanguageModes();
+    }
+    updateStatusBar();
 }
 
 } // namespace loom

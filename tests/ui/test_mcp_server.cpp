@@ -51,6 +51,7 @@ private slots:
     void readAndSearch();
     void pathEscape();
     void createFile();
+    void customTool();
 
 private:
     QTemporaryDir m_dir;
@@ -155,6 +156,34 @@ void TestMcpServer::createFile()
                                        QJsonObject{{QStringLiteral("name"), QStringLiteral("create_new_file")},
                                                    {QStringLiteral("arguments"), arguments}});
     QVERIFY(second.value(QStringLiteral("result")).toObject().value(QStringLiteral("isError")).toBool());
+}
+
+void TestMcpServer::customTool()
+{
+    McpServer server;
+    server.setWorkspaceRoot(m_dir.path());
+    server.registerTool(QStringLiteral("ide_echo"), QStringLiteral("Echo text"),
+                        QJsonObject{{QStringLiteral("type"), QStringLiteral("object")}},
+                        [](const QJsonObject& arguments, bool* isError) {
+                            *isError = false;
+                            return arguments.value(QStringLiteral("text")).toString();
+                        });
+
+    const QJsonObject list = request(server, 8, QStringLiteral("tools/list"));
+    bool found = false;
+    for (const QJsonValue& value :
+         list.value(QStringLiteral("result")).toObject().value(QStringLiteral("tools")).toArray()) {
+        if (value.toObject().value(QStringLiteral("name")).toString() == QStringLiteral("ide_echo")) {
+            found = true;
+        }
+    }
+    QVERIFY(found);
+
+    const QJsonObject call = request(
+        server, 9, QStringLiteral("tools/call"),
+        QJsonObject{{QStringLiteral("name"), QStringLiteral("ide_echo")},
+                    {QStringLiteral("arguments"), QJsonObject{{QStringLiteral("text"), QStringLiteral("hi")}}}});
+    QCOMPARE(toolText(call), QStringLiteral("hi"));
 }
 
 QTEST_GUILESS_MAIN(TestMcpServer)

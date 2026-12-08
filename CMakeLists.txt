@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent LinguistTools Test Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent LinguistTools Network Test Widgets)
 find_package(Catch2 3 REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(PkgConfig QUIET)
@@ -123,10 +123,18 @@ add_library(loom_lib STATIC
     src/lsp/Uri.h
     src/mcp/McpServer.cpp
     src/mcp/McpServer.h
+    src/mcp/McpHttpServer.cpp
+    src/mcp/McpHttpServer.h
+    src/mcp/McpStdioBridge.cpp
+    src/mcp/McpStdioBridge.h
     src/mcp/McpWorkspace.cpp
     src/mcp/McpWorkspace.h
+    src/plugin/PluginHost.cpp
+    src/plugin/PluginHost.h
     src/plugin/PluginManager.cpp
     src/plugin/PluginManager.h
+    src/plugin/WasmPluginHost.cpp
+    src/plugin/WasmPluginHost.h
     src/run/RunPanel.cpp
     src/run/RunPanel.h
     src/run/RunService.cpp
@@ -165,6 +173,7 @@ target_include_directories(loom_lib PUBLIC src)
 target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
+    Qt6::Network
     ${LOOM_VTERM_TARGET}
     tomlplusplus::tomlplusplus
     tree-sitter
@@ -308,11 +317,26 @@ add_executable(loom_mcp_tests
 target_link_libraries(loom_mcp_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_mcp_tests COMMAND loom_mcp_tests)
 
+add_executable(loom_mcp_http_tests
+    tests/ui/test_mcp_http.cpp
+)
+target_link_libraries(loom_mcp_http_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_mcp_http_tests COMMAND loom_mcp_http_tests)
+
 add_executable(loom_search_tests
     tests/ui/test_search_service.cpp
 )
 target_link_libraries(loom_search_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_search_tests COMMAND loom_search_tests)
+
+add_executable(loom_plugin_tests
+    tests/ui/test_plugin_host.cpp
+)
+target_link_libraries(loom_plugin_tests PRIVATE loom_lib Qt6::Test)
+target_compile_definitions(loom_plugin_tests PRIVATE
+    TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+add_test(NAME loom_plugin_tests COMMAND loom_plugin_tests)
 
 add_executable(loom_editor_bench
     tests/bench/editor_bench.cpp
