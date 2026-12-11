@@ -40,9 +40,10 @@ TEST_CASE("detects node installations from version managers")
     makeExecutable(home, QStringLiteral(".nvm/versions/node/v20.11.1/bin/node"));
     makeExecutable(home, QStringLiteral(".fnm/node-versions/v22.2.0/installation/bin/node"));
 
+    const QString canonicalHome = QFileInfo(home).canonicalFilePath();
     QStringList versions;
     for (const NodeInstallation& installation : detectNodeInstallations(home)) {
-        if (installation.executable.startsWith(home)) {
+        if (installation.executable.startsWith(canonicalHome)) {
             versions.append(installation.version);
         }
     }

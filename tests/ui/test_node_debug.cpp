@@ -4,6 +4,7 @@
 #include "dap/DapClient.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -23,23 +24,27 @@ void TestNodeDebug::breakpointAndVariables()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
-    const QString sourcePath = dir.filePath(QStringLiteral("sample.js"));
-    QFile file(sourcePath);
+    QFile file(dir.filePath(QStringLiteral("sample.js")));
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write("function add(a, b) {\n  const sum = a + b;\n  return sum;\n}\nconsole.log(add(1, 2));\n");
     file.close();
 
+    // Resolve symlinks: on macOS /var/folders is a link to /private/var, and
+    // the debugger reports the real path.
+    const QString sourcePath = QFileInfo(file.fileName()).canonicalFilePath();
+    const QString workingDirectory = QFileInfo(dir.path()).canonicalFilePath();
+
     DapClient client;
     QString error;
     QVERIFY2(client.start(QStringLiteral("node"), {QStringLiteral(TEST_RESOURCE_DIR "/node-dap-adapter.js")},
-                          dir.path(), &error),
+                          workingDirectory, &error),
              qPrintable(error));
 
     QSignalSpy initialized(&client, &DapClient::initialized);
     QTRY_VERIFY_WITH_TIMEOUT(initialized.count() > 0, 15000);
 
     client.setBreakpoints(sourcePath, {3});
-    client.launch(sourcePath, {}, dir.path());
+    client.launch(sourcePath, {}, workingDirectory);
 
     QSignalSpy stopped(&client, &DapClient::stopped);
     QTRY_VERIFY_WITH_TIMEOUT(stopped.count() > 0, 20000);

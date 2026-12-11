@@ -454,10 +454,11 @@ TEST_CASE("project node executable must exist")
     file.close();
     REQUIRE(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
 
+    const QString projectRoot = QFileInfo(dir.path()).canonicalFilePath();
     Settings settings;
-    settings.projectNodeVersions.insert(dir.path(), node);
-    REQUIRE(projectNodeExecutable(settings, dir.path()) == node);
+    settings.projectNodeVersions.insert(projectRoot, node);
+    REQUIRE(projectNodeExecutable(settings, projectRoot) == node);
 
-    settings.projectNodeVersions.insert(dir.path(), dir.filePath(QStringLiteral("missing")));
-    REQUIRE(projectNodeExecutable(settings, dir.path()).isEmpty());
+    settings.projectNodeVersions.insert(projectRoot, dir.filePath(QStringLiteral("missing")));
+    REQUIRE(projectNodeExecutable(settings, projectRoot).isEmpty());
 }
