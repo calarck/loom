@@ -42,6 +42,7 @@ jobs:
       - name: Configure
         run: >
           cmake --preset dev
+          -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_PREFIX_PATH="${CONDA_PREFIX};${CONDA_PREFIX}/Library"
           -DLOOM_DEPLOY_QT=ON
           -DLOOM_NATIVE_PACKAGING=ON

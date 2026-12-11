@@ -7,6 +7,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTORCC ON)
 
+# conda-forge packages on Windows are built against the release CRT (/MD);
+# keep Debug builds compatible instead of mixing them with /MDd.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
+
 find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core5Compat LinguistTools Network Test Widgets)
 find_package(Catch2 3 REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
@@ -77,7 +83,6 @@ add_library(tree-sitter STATIC
     third_party/tree-sitter/src/get_changed_ranges.c
     third_party/tree-sitter/src/language.c
     third_party/tree-sitter/src/lexer.c
-    third_party/tree-sitter/src/lib.c
     third_party/tree-sitter/src/node.c
     third_party/tree-sitter/src/parser.c
     third_party/tree-sitter/src/query.c
