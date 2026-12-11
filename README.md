@@ -57,7 +57,6 @@ integrates ACP AI agents natively.
 - [ ] 三平台 CI 实机验证与签名/公证
 - [ ] 远程开发
 
-规划文档：`/home/catkic/loom-ide-plan-v2-qt.md`（仓库外）。
 项目手册：`docs/PROJECT.md`（架构、模块、测试、修改指南、优化清单）。
 
 ## 构建
