@@ -19,7 +19,7 @@ if(NOT ZLIB_FOUND)
         set(LOOM_ZLIB_INCLUDE_DIR "${ZLIB_INCLUDE_DIR}")
     endif()
 
-    find_library(LOOM_ZLIB_LIBRARY NAMES z zlib
+    find_library(LOOM_ZLIB_LIBRARY NAMES z zlib zlibstatic
         HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{CONDA_PREFIX}/Library/lib"
               "${CMAKE_PREFIX_PATH}/lib" "${CMAKE_PREFIX_PATH}/Library/lib")
     if(NOT LOOM_ZLIB_LIBRARY)

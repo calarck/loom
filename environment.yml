@@ -6,6 +6,7 @@ dependencies:
   - ninja
   - pkg-config
   - qt6-main
+  - zlib
   - libvterm
   - tomlplusplus
   - catch2
