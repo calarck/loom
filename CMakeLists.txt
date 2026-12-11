@@ -13,13 +13,15 @@ find_package(tomlplusplus CONFIG REQUIRED)
 find_package(ZLIB QUIET)
 if(NOT ZLIB_FOUND)
     find_path(LOOM_ZLIB_INCLUDE_DIR NAMES zlib.h
-        HINTS "$ENV{CONDA_PREFIX}/include" "${CMAKE_PREFIX_PATH}/include")
+        HINTS "$ENV{CONDA_PREFIX}/include" "$ENV{CONDA_PREFIX}/Library/include"
+              "${CMAKE_PREFIX_PATH}/include" "${CMAKE_PREFIX_PATH}/Library/include")
     if(NOT LOOM_ZLIB_INCLUDE_DIR)
         set(LOOM_ZLIB_INCLUDE_DIR "${ZLIB_INCLUDE_DIR}")
     endif()
 
     find_library(LOOM_ZLIB_LIBRARY NAMES z zlib
-        HINTS "$ENV{CONDA_PREFIX}/lib" "${CMAKE_PREFIX_PATH}/lib")
+        HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{CONDA_PREFIX}/Library/lib"
+              "${CMAKE_PREFIX_PATH}/lib" "${CMAKE_PREFIX_PATH}/Library/lib")
     if(NOT LOOM_ZLIB_LIBRARY)
         find_file(LOOM_ZLIB_LIBRARY NAMES libz.so.1 libz.1.dylib zlib1.dll
             HINTS "$ENV{CONDA_PREFIX}/lib" "${CMAKE_PREFIX_PATH}/lib")
@@ -46,8 +48,12 @@ endif()
 if(LIBVTERM_FOUND)
     set(LOOM_VTERM_TARGET PkgConfig::LIBVTERM)
 else()
-    find_path(VTERM_INCLUDE_DIR NAMES vterm.h)
-    find_library(VTERM_LIBRARY NAMES vterm)
+    find_path(VTERM_INCLUDE_DIR NAMES vterm.h
+        HINTS "$ENV{CONDA_PREFIX}/include" "$ENV{CONDA_PREFIX}/Library/include"
+              "${CMAKE_PREFIX_PATH}/include" "${CMAKE_PREFIX_PATH}/Library/include")
+    find_library(VTERM_LIBRARY NAMES vterm
+        HINTS "$ENV{CONDA_PREFIX}/lib" "$ENV{CONDA_PREFIX}/Library/lib"
+              "${CMAKE_PREFIX_PATH}/lib" "${CMAKE_PREFIX_PATH}/Library/lib")
     if(NOT VTERM_INCLUDE_DIR OR NOT VTERM_LIBRARY)
         message(FATAL_ERROR
             "libvterm not found. Install it with conda/vcpkg, or set VTERM_INCLUDE_DIR and VTERM_LIBRARY.")
