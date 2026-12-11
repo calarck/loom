@@ -24,6 +24,43 @@ def main():
     read_path = sys.argv[1] if len(sys.argv) > 1 else None
     pending_prompt = None
 
+    config_options = [
+        {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "mock-model",
+            "options": [
+                {"value": "mock-model", "name": "Mock Model"},
+                {"value": "mock-model-2", "name": "Mock Model 2"},
+            ],
+        },
+        {
+            "id": "effort",
+            "name": "Reasoning",
+            "category": "thought_level",
+            "type": "select",
+            "currentValue": "medium",
+            "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "medium", "name": "Medium"},
+                {"value": "high", "name": "High"},
+            ],
+        },
+        {
+            "id": "mode",
+            "name": "Mode",
+            "category": "mode",
+            "type": "select",
+            "currentValue": "mock-mode",
+            "options": [
+                {"value": "mock-mode", "name": "Mock Mode"},
+                {"value": "mock-mode-2", "name": "Mock Mode 2"},
+            ],
+        },
+    ]
+
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
@@ -48,23 +85,16 @@ def main():
                     "id": request_id,
                     "result": {
                         "sessionId": "mock-session",
-                        "models": {
-                            "availableModels": [
-                                {"modelId": "mock-model", "name": "Mock Model"},
-                                {"modelId": "mock-model-2", "name": "Mock Model 2"},
-                            ],
-                            "currentModelId": "mock-model",
-                        },
-                        "modes": {
-                            "availableModes": [
-                                {"modeId": "mock-mode", "name": "Mock Mode"},
-                                {"modeId": "mock-mode-2", "name": "Mock Mode 2"},
-                            ],
-                            "currentModeId": "mock-mode",
-                        },
+                        "configOptions": config_options,
                     },
                 }
             )
+        elif method == "session/set_config_option":
+            params = message["params"]
+            for option in config_options:
+                if option["id"] == params["configId"]:
+                    option["currentValue"] = params["value"]
+            send({"jsonrpc": "2.0", "id": request_id, "result": {"configOptions": config_options}})
         elif method in ("session/set_model", "session/set_mode"):
             send({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/load":
@@ -88,6 +118,10 @@ def main():
             )
         elif method == "session/prompt":
             pending_prompt = request_id
+            prompt_blocks = message["params"].get("prompt", [])
+            image_count = sum(1 for block in prompt_blocks if block.get("type") == "image")
+            if image_count:
+                update("agent_message_chunk", content={"type": "text", "text": f"images:{image_count}"})
             update("agent_message_chunk", content={"type": "text", "text": "hello from mock"})
             update("subagent_started", subagentId="sub-1", name="helper")
             update(

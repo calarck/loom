@@ -24,6 +24,7 @@ private slots:
     void titleOsc();
     void clipboardOsc52();
     void inputEncoding();
+    void controlKeysReachTerminal();
     void shellEcho();
 };
 
@@ -126,6 +127,21 @@ void TestVtScreen::inputEncoding()
     encoded.clear();
     screen.sendKey(VTERM_KEY_ENTER, VTERM_MOD_NONE);
     QCOMPARE(encoded, QByteArrayLiteral("\r"));
+}
+
+void TestVtScreen::controlKeysReachTerminal()
+{
+    TerminalView view;
+
+    // Ctrl+C must reach the shell as SIGINT instead of triggering the
+    // application's copy shortcut.
+    QKeyEvent ctrlC(QEvent::ShortcutOverride, Qt::Key_C, Qt::ControlModifier, QStringLiteral("\x03"));
+    QApplication::sendEvent(&view, &ctrlC);
+    QVERIFY(ctrlC.isAccepted());
+
+    QKeyEvent plainC(QEvent::ShortcutOverride, Qt::Key_C, Qt::NoModifier, QStringLiteral("c"));
+    QApplication::sendEvent(&view, &plainC);
+    QVERIFY(!plainC.isAccepted());
 }
 
 void TestVtScreen::shellEcho()

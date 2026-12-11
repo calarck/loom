@@ -60,6 +60,7 @@ public:
     bool saveCurrentAs();
     bool saveDocumentTo(CodeEditor* editor, const QString& path);
     bool maybeSaveAll();
+    bool closeAll();
     void refreshSyntaxThemes();
     void applyDiagnostics(const QString& path, const QVector<Diagnostic>& diagnostics);
     bool applyWorkspaceEdit(const WorkspaceEdit& edit);
@@ -82,6 +83,9 @@ signals:
     void documentSaved(const QString& path, const QString& text);
     void documentClosed(const QString& path);
     void breakpointToggled(const QString& path, int line, bool enabled);
+    void runFileRequested(const QString& path);
+    void debugFileRequested(const QString& path);
+    void addSelectionToContextRequested(const QString& path, const QString& text, int startLine, int endLine);
     void welcomeOpenProjectRequested(const QString& path);
     void welcomeOpenFolderRequested();
     void welcomeNewFileRequested();

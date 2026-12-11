@@ -3,7 +3,10 @@
 
 #include "terminal/TerminalView.h"
 
+#include "core/NodeRuntime.h"
+#include "settings/Settings.h"
 #include "terminal/PtyProcess.h"
+#include "workbench/Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -41,8 +44,6 @@ int vtermModifiers(Qt::KeyboardModifiers modifiers)
     }
     return result;
 }
-
-QColor terminalColor(const char* value) { return QColor(QString::fromLatin1(value)); }
 
 } // namespace
 
@@ -134,9 +135,18 @@ void TerminalView::startShell(const QString& workingDirectory)
     arguments.append(QStringLiteral("-l"));
 #endif
 
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    const QString node =
+        projectNodeExecutable(SettingsService::instance().settings(), QFileInfo(workingDirectory).canonicalFilePath());
+    if (!node.isEmpty()) {
+        QStringList pathEntries =
+            environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+        pathEntries.prepend(nodeBinDirectory(node));
+        environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
+    }
+
     QString error;
-    if (!m_pty->start(program, arguments, workingDirectory, QProcessEnvironment::systemEnvironment(), m_rows, m_cols,
-                      &error)) {
+    if (!m_pty->start(program, arguments, workingDirectory, environment, m_rows, m_cols, &error)) {
         m_screen->feed(QStringLiteral("\r\n[failed to start shell: %1]\r\n").arg(error).toUtf8());
         return;
     }
@@ -248,23 +258,14 @@ void TerminalView::updateGridSize()
 
 void TerminalView::updatePalette()
 {
+    const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+    const TerminalColors& colors = tokens.terminal;
+
     TerminalPalette palette;
-    palette.defaultForeground = this->palette().color(QPalette::Text);
-    palette.defaultBackground = this->palette().color(QPalette::Base);
-
-    const bool dark = palette.defaultBackground.lightness() < 128;
-    const char* darkColors[16] = {
-        "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
-        "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
-    };
-    const char* lightColors[16] = {
-        "#000000", "#cd3131", "#00bc00", "#949800", "#0451a5", "#bc05bc", "#0598bc", "#555555",
-        "#666666", "#cd3131", "#14ce14", "#b5ba00", "#0451a5", "#bc05bc", "#0598bc", "#a5a5a5",
-    };
-
-    const char* const* colors = dark ? darkColors : lightColors;
+    palette.defaultForeground = colors.foreground;
+    palette.defaultBackground = colors.background;
     for (int i = 0; i < 16; ++i) {
-        palette.ansi[i] = terminalColor(colors[i]);
+        palette.ansi[i] = colors.ansi(i);
     }
 
     m_screen->setPalette(palette);
@@ -471,6 +472,28 @@ void TerminalView::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     updateGridSize();
+}
+
+bool TerminalView::event(QEvent* event)
+{
+    // Control keys belong to the shell (Ctrl+C interrupts, Ctrl+D ends input,
+    // ...). Accepting the shortcut override keeps application-wide shortcuts
+    // such as Edit > Copy from swallowing them.
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->modifiers() & Qt::ControlModifier) {
+            key->accept();
+            return true;
+        }
+    }
+    return QWidget::event(event);
+}
+
+void TerminalView::sendInterrupt()
+{
+    if (m_pty) {
+        m_pty->write(QByteArrayLiteral("\x03"));
+    }
 }
 
 void TerminalView::keyPressEvent(QKeyEvent* event)

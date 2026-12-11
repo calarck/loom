@@ -18,6 +18,9 @@ public:
     explicit ToolWindowHeader(const QString& id, const QString& title, QWidget* parent = nullptr);
 
     void setMaximized(bool maximized);
+    void setMaximizeVisible(bool visible);
+    void setHideVisible(bool visible);
+    void addTrailingWidget(QWidget* widget);
 
 signals:
     void hideRequested();
@@ -26,6 +29,7 @@ signals:
 private:
     QLabel* m_title = nullptr;
     QToolButton* m_maximizeButton = nullptr;
+    QToolButton* m_hideButton = nullptr;
 };
 
 } // namespace loom

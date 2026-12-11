@@ -39,5 +39,9 @@ Design and feature planning was informed by OpenIDEA
 (https://github.com/l0ng-ai/openidea), Copyright 2026 OpenIDEA contributors,
 licensed under the Apache License 2.0. No OpenIDEA source code is included.
 
+Workbench icons are derived from OpenIDEA's bundled copy of the IntelliJ
+Platform "expui" icon set (Apache-2.0), Copyright 2000-2026 JetBrains s.r.o.
+and contributors. See resources/icons/README.md for the file mapping.
+
 Loom IDE is not affiliated with JetBrains s.r.o. IntelliJ IDEA is a trademark
 of JetBrains s.r.o.

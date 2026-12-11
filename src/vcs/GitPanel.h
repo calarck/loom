@@ -10,6 +10,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -17,6 +18,8 @@ class QPlainTextEdit;
 class QTabWidget;
 
 namespace loom {
+
+class DiffHighlighter;
 
 class GitPanel : public QWidget
 {
@@ -28,8 +31,15 @@ public:
     void setRepositoryRoot(const QString& root);
     void showBlame(const QString& path);
 
+    /// Branch selector shown in the tool window header, IntelliJ-style.
+    QWidget* branchWidget() const;
+
 signals:
     void openFileRequested(const QString& path);
+    void branchChanged(const QString& branch);
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
     void refresh();
@@ -47,6 +57,7 @@ private:
 
     GitService* m_service = nullptr;
     QLabel* m_messageLabel = nullptr;
+    QWidget* m_branchWidget = nullptr;
     QComboBox* m_branches = nullptr;
     QTabWidget* m_tabs = nullptr;
     QListWidget* m_changes = nullptr;
@@ -54,6 +65,8 @@ private:
     QListWidget* m_logList = nullptr;
     QPlainTextEdit* m_logDiff = nullptr;
     QPlainTextEdit* m_blameView = nullptr;
+    DiffHighlighter* m_diffHighlighter = nullptr;
+    DiffHighlighter* m_logDiffHighlighter = nullptr;
     QCheckBox* m_stagedCheck = nullptr;
     QLineEdit* m_commitMessage = nullptr;
     QVector<GitFileStatus> m_files;

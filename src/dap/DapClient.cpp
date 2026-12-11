@@ -30,13 +30,19 @@ bool DapClient::start(const QString& adapterProgram, const QStringList& adapterA
     return m_transport->start(adapterProgram, adapterArguments, workingDirectory, errorMessage);
 }
 
-void DapClient::launch(const QString& program, const QStringList& arguments, const QString& workingDirectory)
+void DapClient::setExtraSearchPaths(const QStringList& paths) { m_transport->setExtraSearchPaths(paths); }
+
+void DapClient::launch(const QString& program, const QStringList& arguments, const QString& workingDirectory,
+                       const QString& interpreter)
 {
-    const QJsonObject launchArguments{
+    QJsonObject launchArguments{
         {QStringLiteral("program"), program},      {QStringLiteral("args"), QJsonArray::fromStringList(arguments)},
         {QStringLiteral("cwd"), workingDirectory}, {QStringLiteral("console"), QStringLiteral("internalConsole")},
         {QStringLiteral("stopOnEntry"), false},    {QStringLiteral("justMyCode"), false},
     };
+    if (!interpreter.isEmpty()) {
+        launchArguments.insert(QStringLiteral("python"), QJsonArray{interpreter});
+    }
 
     sendRequest(QStringLiteral("launch"), launchArguments, [this](const QJsonValue& result, const QJsonObject& error) {
         Q_UNUSED(result);

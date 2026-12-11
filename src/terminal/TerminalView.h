@@ -27,6 +27,7 @@ public:
     void startShell(const QString& workingDirectory);
     void setWorkingDirectory(const QString& workingDirectory);
     void stopShell();
+    void sendInterrupt();
     void setTerminalFontSize(int pointSize);
     void copySelection();
     void pasteClipboard();
@@ -38,6 +39,7 @@ signals:
     void shellExited(int exitCode);
 
 protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;

@@ -19,6 +19,31 @@ namespace loom {
  * coverage, plots, splash, traffic lights) are intentionally out of scope
  * for this phase.
  */
+/** ANSI palette used by the embedded terminal and run consoles. */
+struct TerminalColors
+{
+    QColor foreground;
+    QColor background;
+    QColor black;
+    QColor red;
+    QColor green;
+    QColor yellow;
+    QColor blue;
+    QColor magenta;
+    QColor cyan;
+    QColor white;
+    QColor brightBlack;
+    QColor brightRed;
+    QColor brightGreen;
+    QColor brightYellow;
+    QColor brightBlue;
+    QColor brightMagenta;
+    QColor brightCyan;
+    QColor brightWhite;
+
+    QColor ansi(int index) const;
+};
+
 struct ThemeTokens
 {
     // Surfaces (bg-*)
@@ -55,6 +80,14 @@ struct ThemeTokens
     QColor tabSelected;
     QColor tabSelectedInactive;
 
+    // Status bar
+    QColor statusBar;
+    QColor statusBarText;
+    QColor statusBarHover;
+    QColor statusBarBorder;
+    QColor statusBarWarning;
+    QColor statusBarError;
+
     // Lines
     QColor border;
     QColor borderPopup;
@@ -90,9 +123,19 @@ struct ThemeTokens
     QColor vcsDeleted;
     QColor vcsUntracked;
     QColor vcsConflict;
+    QColor vcsRenamed;
+    QColor vcsIgnored;
     QColor diffAdded;
     QColor diffDeleted;
+    QColor diffModified;
     QColor diffConflict;
+    QColor diffAddedStrong;
+    QColor diffDeletedStrong;
+    QColor diffGutterAdded;
+    QColor diffGutterDeleted;
+    QColor diffGutterModified;
+
+    TerminalColors terminal;
 };
 
 struct SyntaxColors
@@ -146,7 +189,7 @@ struct ThemeMetrics
     int islandRadius = 10;
     int compactIslandGap = 4;
     int compactIslandRadius = 8;
-    int stripeWidth = 58;
+    int stripeWidth = 40;
     int titleBarHeight = 40;
     int statusBarHeight = 32;
     int rowHeight = 24;

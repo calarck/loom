@@ -35,6 +35,7 @@ void StripeButton::mouseMoveEvent(QMouseEvent* event)
         auto* drag = new QDrag(this);
         auto* mime = new QMimeData;
         mime->setData(kToolWindowMimeType, m_toolWindowId.toUtf8());
+        mime->setData(kToolWindowSourceMimeType, QByteArrayLiteral("side"));
         drag->setMimeData(mime);
 
         const QPixmap pixmap = grab();

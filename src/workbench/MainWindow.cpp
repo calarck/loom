@@ -5,11 +5,13 @@
 
 #include "acp/AcpPanel.h"
 #include "core/LanguageDetector.h"
+#include "core/NodeRuntime.h"
 #include "dap/DebugPanel.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorAreaContainer.h"
 #include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
+#include "lsp/LanguageServerInstaller.h"
 #include "lsp/LspManager.h"
 #include "mcp/McpHttpServer.h"
 #include "mcp/McpServer.h"
@@ -25,26 +27,37 @@
 #include "update/UpdateChecker.h"
 #include "vcs/GitPanel.h"
 #include "workbench/BreadcrumbBar.h"
+#include "workbench/CompactItemDelegate.h"
+#include "workbench/IconRegistry.h"
 #include "workbench/LayoutManagerDialog.h"
+#include "workbench/Motion.h"
+#include "workbench/ProjectFileSystemModel.h"
+#include "workbench/PythonInterpreterDialog.h"
 #include "workbench/SettingsDialog.h"
 #include "workbench/StripeButton.h"
 #include "workbench/Theme.h"
 #include "workbench/ToolWindowHeader.h"
 #include "workbench/ToolWindowStripe.h"
+#include "workbench/ToolWindowTabWidget.h"
+#include "workbench/components/Ui.h"
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QFontMetrics>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHostAddress>
@@ -58,8 +71,15 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QPolygonF>
+#include <QProcess>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -72,6 +92,7 @@
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QWindow>
@@ -80,11 +101,133 @@
 
 namespace {
 
+constexpr int kBottomToolWindowMinHeight = 96;
+constexpr int kRightStripeWidth = 28;
+
+int bottomToolWindowDefaultHeight(int availableHeight) { return qMax(kBottomToolWindowMinHeight, availableHeight / 5); }
+
 QFrame* makeIsland()
 {
     auto* island = new QFrame;
     island->setObjectName(QStringLiteral("Island"));
     return island;
+}
+
+// Sessions are stored per project, but a file opened from another project can
+// still end up in one (for example through File > Open). Restoring such an
+// entry would silently carry the other project's documents into this one.
+bool pathBelongsToProject(const QString& path, const QString& root)
+{
+    if (root.isEmpty()) {
+        return true;
+    }
+
+    const QString canonicalRoot = QFileInfo(root).canonicalFilePath();
+    const QString base = canonicalRoot.isEmpty() ? QDir::cleanPath(root) : canonicalRoot;
+    const QString canonicalPath = QFileInfo(path).canonicalFilePath();
+    const QString target = canonicalPath.isEmpty() ? QDir::cleanPath(path) : canonicalPath;
+    return target == base || target.startsWith(base + QLatin1Char('/'));
+}
+
+// Languages that actually occur in the project, so the LSP menu does not
+// offer Node servers for a Python-only project (or vice versa).
+QSet<QString> projectLspLanguages(const QString& root)
+{
+    QSet<QString> languages;
+    if (root.isEmpty() || !QFileInfo(root).isDir()) {
+        return languages;
+    }
+
+    const QSet<QString> ignoredDirectories{
+        QStringLiteral(".git"),  QStringLiteral(".hg"),    QStringLiteral(".svn"),   QStringLiteral("node_modules"),
+        QStringLiteral(".venv"), QStringLiteral("venv"),   QStringLiteral("env"),    QStringLiteral("build"),
+        QStringLiteral("dist"),  QStringLiteral("out"),    QStringLiteral("target"), QStringLiteral("__pycache__"),
+        QStringLiteral(".idea"), QStringLiteral(".cache"), QStringLiteral(".tox"),   QStringLiteral("site-packages"),
+    };
+
+    QStringList pending{root};
+    int scanned = 0;
+    while (!pending.isEmpty() && scanned < 4000) {
+        const QString directory = pending.takeFirst();
+        const QFileInfoList entries =
+            QDir(directory).entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
+        for (const QFileInfo& entry : entries) {
+            if (++scanned > 4000) {
+                break;
+            }
+            if (entry.isDir()) {
+                if (!ignoredDirectories.contains(entry.fileName())) {
+                    pending.append(entry.absoluteFilePath());
+                }
+                continue;
+            }
+
+            const QString languageId = loom::lspLanguageIdForPath(entry.absoluteFilePath());
+            if (!languageId.isEmpty()) {
+                languages.insert(languageId);
+            }
+        }
+    }
+    return languages;
+}
+
+bool copyPathRecursively(const QString& source, const QString& target, QString* error)
+{
+    const QFileInfo info(source);
+    if (info.isDir()) {
+        if (!QDir().mkpath(target)) {
+            *error = QStringLiteral("Could not create %1").arg(target);
+            return false;
+        }
+        const QFileInfoList entries =
+            QDir(source).entryInfoList(QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Hidden);
+        for (const QFileInfo& entry : entries) {
+            if (!copyPathRecursively(entry.absoluteFilePath(), target + QLatin1Char('/') + entry.fileName(), error)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    if (!QFile::copy(source, target)) {
+        *error = QStringLiteral("Could not copy %1 to %2").arg(source, target);
+        return false;
+    }
+    QFile::setPermissions(target, info.permissions());
+    return true;
+}
+
+QString uniqueDestination(const QString& directory, const QString& name)
+{
+    QString candidate = directory + QLatin1Char('/') + name;
+    if (!QFileInfo::exists(candidate)) {
+        return candidate;
+    }
+
+    const QFileInfo info(name);
+    const QString suffix = info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix();
+    const QString base = info.completeBaseName();
+    for (int copy = 1;; ++copy) {
+        candidate = QStringLiteral("%1/%2 (%3)%4").arg(directory, base).arg(copy).arg(suffix);
+        if (!QFileInfo::exists(candidate)) {
+            return candidate;
+        }
+    }
+}
+
+QList<QUrl> clipboardFileUrls()
+{
+    QList<QUrl> urls;
+    const QMimeData* mime = QApplication::clipboard()->mimeData();
+    if (!mime) {
+        return urls;
+    }
+    for (const QUrl& url : mime->urls()) {
+        if (url.isLocalFile()) {
+            urls.append(url);
+        }
+    }
+    return urls;
 }
 
 } // namespace
@@ -113,18 +256,10 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     m_themeVariant = Theme::fromName(SettingsService::instance().settings().theme);
     m_pluginManager = new PluginManager(this);
     m_pluginManager->setProjectRoot(m_projectRoot);
-    Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
-    Theme::apply(*qApp, m_themeVariant);
+    applyTheme(m_themeVariant);
 
     connect(m_pluginManager, &PluginManager::themeOverridesChanged, this,
-            [this](const QHash<QString, QColor>& overrides) {
-                Theme::setTokenOverrides(overrides);
-                Theme::apply(*qApp, m_themeVariant);
-                if (m_editorArea) {
-                    m_editorArea->refreshSyntaxThemes();
-                }
-                update();
-            });
+            [this](const QHash<QString, QColor>&) { applyTheme(m_themeVariant); });
 
     createActions();
     createMenus();
@@ -152,8 +287,26 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     connect(m_lspManager, &LspManager::statusChanged, this, [this](const QString& path, const QString& status) {
         if (m_editorArea && path == m_editorArea->currentPath() && m_lspLabel) {
             m_lspLabel->setText(status);
+            updateLspLabelAffordance(path);
         }
     });
+    connect(m_lspManager, &LspManager::languageServerMissing, this,
+            [this](const QString&, const QString& languageId, const QStringList& candidates) {
+                if (m_notifiedMissingLsp.contains(languageId)) {
+                    return;
+                }
+                m_notifiedMissingLsp.insert(languageId);
+                QPointer<MainWindow> self(this);
+                NotificationService::instance().notify(
+                    QStringLiteral("warning"), tr("Language server not found"),
+                    tr("No %1 server was found for %2. Install it or set a path in Settings → Languages.")
+                        .arg(candidates.value(0), languageId),
+                    tr("Configure"), [self] {
+                        if (self) {
+                            self->openSettings(SettingsDialog::LanguagesCategory);
+                        }
+                    });
+            });
     connect(m_lspManager, &LspManager::logMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 4000); });
 
@@ -180,7 +333,29 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
+    connect(m_editorArea, &EditorAreaContainer::runFileRequested, this, [this](const QString& path) {
+        if (m_runPanel) {
+            showToolWindow(m_runPanel);
+            m_runPanel->runFile(path);
+        }
+    });
+    connect(m_editorArea, &EditorAreaContainer::debugFileRequested, this, [this](const QString& path) {
+        if (m_debugPanel) {
+            showToolWindow(m_debugPanel);
+            m_debugPanel->startDebugging(path);
+        }
+    });
+    connect(m_editorArea, &EditorAreaContainer::addSelectionToContextRequested, this,
+            [this](const QString& path, const QString& text, int startLine, int endLine) {
+                if (m_acpPanel) {
+                    showToolWindow(m_acpPanel);
+                    m_acpPanel->addContextSnippet(path, text, startLine, endLine);
+                }
+            });
     connect(m_acpPanel, &AcpPanel::trustRequested, this, [this] { promptForTrust(m_projectRoot); });
+    connect(m_acpPanel, &AcpPanel::openFileRequested, this, [this](const QString& path, int line, int column) {
+        openLocation(path, qMax(0, line - 1), qMax(0, column - 1));
+    });
 
     connect(m_pluginManager, &PluginManager::pluginsChanged, this, &MainWindow::refreshPluginContributions);
     connect(m_pluginManager, &PluginManager::commandOutput, this,
@@ -212,7 +387,9 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
             }
 
             const QString lastFile = SettingsService::instance().settings().lastFile;
-            if (!lastFile.isEmpty() && QFileInfo::exists(lastFile)) {
+            const bool hasProject = !SettingsService::instance().settings().lastProject.isEmpty();
+            if (!lastFile.isEmpty() && QFileInfo::exists(lastFile) &&
+                (!hasProject || pathBelongsToProject(lastFile, m_projectRoot))) {
                 if (!m_editorArea || !m_editorArea->activatePath(lastFile)) {
                     openPath(lastFile);
                 }
@@ -280,6 +457,30 @@ void MainWindow::changeEvent(QEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_lspLabel && event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            showLspMenu();
+            return true;
+        }
+    }
+
+    if (watched == m_pythonLabel && event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            selectPythonInterpreter();
+            return true;
+        }
+    }
+
+    if (watched == m_nodeLabel && event->type() == QEvent::MouseButtonRelease) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            showNodeMenu();
+            return true;
+        }
+    }
+
     auto* widget = qobject_cast<QWidget*>(watched);
 
     if (widget && (widget == this || isAncestorOf(widget)) && event->type() == QEvent::MouseButtonPress &&
@@ -300,7 +501,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
                 QWidget* child = m_titleBar->childAt(mouse->position().toPoint());
                 bool onControl = false;
                 for (QWidget* current = child; current && current != m_titleBar; current = current->parentWidget()) {
-                    if (qobject_cast<QAbstractButton*>(current)) {
+                    if (qobject_cast<QAbstractButton*>(current) || qobject_cast<QMenuBar*>(current)) {
                         onControl = true;
                         break;
                     }
@@ -348,15 +549,8 @@ void MainWindow::applySavedStripeWidths()
     if (m_leftDockSplitter && m_leftDockSplitter->count() == 2) {
         const QList<int> sizes = m_leftDockSplitter->sizes();
         const int total = sizes.at(0) + sizes.at(1);
-        const int stripe = qBound(44, settings.leftStripeWidth, 96);
+        const int stripe = qBound(40, settings.leftStripeWidth, 96);
         m_leftDockSplitter->setSizes({stripe, qMax(0, total - stripe)});
-    }
-
-    if (m_rightDockSplitter && m_rightDockSplitter->count() == 2) {
-        const QList<int> sizes = m_rightDockSplitter->sizes();
-        const int total = sizes.at(0) + sizes.at(1);
-        const int stripe = qBound(44, settings.rightStripeWidth, 96);
-        m_rightDockSplitter->setSizes({qMax(0, total - stripe), stripe});
     }
 }
 
@@ -456,6 +650,7 @@ void MainWindow::createActions()
     m_runAction->setShortcut(QKeySequence(QStringLiteral("Shift+F10")));
     connect(m_runAction, &QAction::triggered, this, [this] {
         if (m_runPanel) {
+            showToolWindow(m_runPanel);
             m_runPanel->runSelected();
         }
     });
@@ -464,6 +659,7 @@ void MainWindow::createActions()
     m_runFileAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F10")));
     connect(m_runFileAction, &QAction::triggered, this, [this] {
         if (m_runPanel && m_editorArea) {
+            showToolWindow(m_runPanel);
             m_runPanel->runFile(m_editorArea->currentPath());
         }
     });
@@ -700,6 +896,7 @@ void MainWindow::createMenus()
     editMenu->addAction(m_renameAction);
 
     QMenu* viewMenu = menuBar()->addMenu(tr("&View"));
+    m_viewMenu = viewMenu;
     viewMenu->addAction(m_searchEverywhereAction);
     viewMenu->addAction(m_toggleThemeAction);
     viewMenu->addAction(m_settingsAction);
@@ -721,7 +918,12 @@ void MainWindow::createMenus()
     runMenu->addAction(m_startDebugAction);
     runMenu->addAction(m_stopDebugAction);
 
+    if (!m_pluginsMenu) {
+        m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
+    }
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
+    // Plugins belongs directly left of Help, whichever order the menus were created in.
+    menuBar()->insertMenu(helpMenu->menuAction(), m_pluginsMenu);
     helpMenu->addAction(m_checkUpdatesAction);
     helpMenu->addSeparator();
     addAction(helpMenu, tr("About &Qt"), QKeySequence(), this, [this] { QMessageBox::aboutQt(this); });
@@ -740,38 +942,21 @@ void MainWindow::createCentralArea()
     auto* toolbarIsland = makeIsland();
     toolbarIsland->setObjectName(QStringLiteral("mainToolbarIsland"));
     toolbarIsland->setFixedHeight(Theme::metrics().titleBarHeight);
-    auto* toolbarLayout = new QHBoxLayout(toolbarIsland);
+    auto* toolbarLayout = new QGridLayout(toolbarIsland);
     toolbarLayout->setContentsMargins(4, 2, 4, 2);
-    toolbarLayout->setSpacing(2);
+    toolbarLayout->setSpacing(0);
 
-    auto* toolbar = new QToolBar(toolbarIsland);
-    toolbar->setMovable(false);
-    toolbar->setFloatable(false);
-    toolbar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    toolbar->addAction(m_newAction);
-    toolbar->addAction(m_openAction);
-    toolbar->addAction(m_openFolderAction);
-    toolbar->addAction(m_saveAction);
-    toolbar->addSeparator();
-    toolbar->addAction(m_undoAction);
-    toolbar->addAction(m_redoAction);
-    toolbar->addSeparator();
-    toolbar->addAction(m_findAction);
-    toolbar->addSeparator();
-    toolbar->addAction(m_runAction);
-    toolbarLayout->addWidget(toolbar);
+    auto* rightControls = new QWidget(toolbarIsland);
+    auto* rightControlsLayout = new QHBoxLayout(rightControls);
+    rightControlsLayout->setContentsMargins(0, 0, 0, 0);
+    rightControlsLayout->setSpacing(2);
 
-    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), toolbarIsland);
-    m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
-    toolbarLayout->addWidget(m_titleLabel);
-    toolbarLayout->addStretch(1);
-
-    auto* themeButton = new QToolButton(toolbarIsland);
+    auto* themeButton = new QToolButton(rightControls);
     themeButton->setDefaultAction(m_toggleThemeAction);
-    toolbarLayout->addWidget(themeButton);
+    rightControlsLayout->addWidget(themeButton);
 
 #ifndef Q_OS_MACOS
-    auto* windowControls = new QWidget(toolbarIsland);
+    auto* windowControls = new QWidget(rightControls);
     auto* controlsLayout = new QHBoxLayout(windowControls);
     controlsLayout->setContentsMargins(6, 0, 0, 0);
     controlsLayout->setSpacing(2);
@@ -797,12 +982,80 @@ void MainWindow::createCentralArea()
     m_closeButton->setAutoRaise(true);
     controlsLayout->addWidget(m_closeButton);
 
-    toolbarLayout->addWidget(windowControls);
+    rightControlsLayout->addWidget(windowControls);
 
     connect(m_minimizeButton, &QToolButton::clicked, this, &QWidget::showMinimized);
     connect(m_maximizeButton, &QToolButton::clicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
     connect(m_closeButton, &QToolButton::clicked, this, &QWidget::close);
 #endif
+
+    auto* centerGroup = new QWidget(toolbarIsland);
+    auto* centerLayout = new QHBoxLayout(centerGroup);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(0);
+
+    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), centerGroup);
+    m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
+    m_titleLabel->setAlignment(Qt::AlignCenter);
+
+    auto* runButton = new QToolButton(centerGroup);
+    runButton->setObjectName(QStringLiteral("mainRunButton"));
+    runButton->setDefaultAction(m_runAction);
+    runButton->setAutoRaise(true);
+    runButton->setFixedSize(28, 28);
+    runButton->setIconSize(QSize(20, 20));
+    runButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+
+    auto* debugButton = new QToolButton(centerGroup);
+    debugButton->setObjectName(QStringLiteral("mainDebugButton"));
+    debugButton->setDefaultAction(m_startDebugAction);
+    debugButton->setAutoRaise(true);
+    debugButton->setFixedSize(28, 28);
+    debugButton->setIconSize(QSize(20, 20));
+    debugButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+
+    m_runConfigButton = new QToolButton(centerGroup);
+    m_runConfigButton->setObjectName(QStringLiteral("runConfigurationButton"));
+    m_runConfigButton->setAutoRaise(true);
+    m_runConfigButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_runConfigButton->setPopupMode(QToolButton::InstantPopup);
+    m_runConfigButton->setVisible(false);
+    m_runConfigMenu = new QMenu(m_runConfigButton);
+    m_runConfigButton->setMenu(m_runConfigMenu);
+    connect(m_runConfigMenu, &QMenu::triggered, this, [this](QAction* action) {
+        if (m_runPanel && action) {
+            m_runPanel->selectConfiguration(action->data().toString());
+        }
+    });
+
+    constexpr int kIconButtonWidth = 28;
+    constexpr int kRunGap = 30;
+    constexpr int kButtonGap = 10;
+    // Mirror the Run/Debug group on the left so the project name itself stays centred.
+    m_runMirrorBaseWidth = kRunGap + 2 * kIconButtonWidth + kButtonGap;
+    m_runMirrorSpacer = new QSpacerItem(m_runMirrorBaseWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+    centerLayout->addSpacerItem(m_runMirrorSpacer);
+    centerLayout->addWidget(m_titleLabel);
+    centerLayout->addSpacing(kRunGap);
+    centerLayout->addWidget(runButton);
+    centerLayout->addSpacing(kButtonGap);
+    centerLayout->addWidget(debugButton);
+    centerLayout->addWidget(m_runConfigButton);
+
+#ifdef Q_OS_MACOS
+    // The native menu bar lives outside the window on macOS.
+    const int sideWidth = rightControls->sizeHint().width();
+    toolbarLayout->addItem(new QSpacerItem(sideWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum), 0, 0);
+#else
+    // IntelliJ-style single title row: menu, project name, run/debug, controls.
+    if (QMenuBar* bar = menuBar()) {
+        bar->setObjectName(QStringLiteral("mainMenuBar"));
+        toolbarLayout->addWidget(bar, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
+    }
+#endif
+    toolbarLayout->addWidget(centerGroup, 0, 1, Qt::AlignCenter);
+    toolbarLayout->addWidget(rightControls, 0, 2, Qt::AlignRight);
+    toolbarLayout->setColumnStretch(1, 1);
 
     m_titleBar = toolbarIsland;
     setupWindowChrome();
@@ -828,13 +1081,23 @@ void MainWindow::createCentralArea()
     m_structureStripeButton->setObjectName(QStringLiteral("structureStripeButton"));
     m_gitStripeButton = createStripeButton(QStringLiteral("git"), tr("Git"), leftStripe);
     m_gitStripeButton->setObjectName(QStringLiteral("gitStripeButton"));
+    m_terminalStripeButton = createStripeButton(QStringLiteral("terminal"), tr("Terminal"), leftStripe);
+    m_terminalStripeButton->setObjectName(QStringLiteral("terminalStripeButton"));
+    m_runStripeButton = createStripeButton(QStringLiteral("run"), tr("Run"), leftStripe);
+    m_runStripeButton->setObjectName(QStringLiteral("runStripeButton"));
+    m_debugStripeButton = createStripeButton(QStringLiteral("debug"), tr("Debug"), leftStripe);
+    m_debugStripeButton->setObjectName(QStringLiteral("debugStripeButton"));
     leftStripeLayout->addWidget(m_projectStripeButton);
     leftStripeLayout->addWidget(m_structureStripeButton);
-    leftStripeLayout->addWidget(m_gitStripeButton);
     leftStripeLayout->addStretch(1);
+    leftStripeLayout->addWidget(m_gitStripeButton);
+    leftStripeLayout->addWidget(m_terminalStripeButton);
+    leftStripeLayout->addWidget(m_runStripeButton);
+    leftStripeLayout->addWidget(m_debugStripeButton);
 
     auto* leftMoreButton = new QToolButton(leftStripe);
-    leftMoreButton->setText(QStringLiteral("..."));
+    leftMoreButton->setIcon(IconRegistry::instance().icon(QStringLiteral("more")));
+    leftMoreButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
     leftMoreButton->setObjectName(QStringLiteral("leftStripeMoreButton"));
     leftMoreButton->setToolTip(tr("More Tool Windows"));
     leftStripeLayout->addWidget(leftMoreButton);
@@ -862,6 +1125,8 @@ void MainWindow::createCentralArea()
     projectLayout->setContentsMargins(0, 0, 0, 0);
     projectLayout->setSpacing(0);
     auto* projectHeader = new ToolWindowHeader(QStringLiteral("project"), tr("Project"), projectIsland);
+    projectHeader->setMaximizeVisible(false);
+    projectHeader->setHideVisible(false);
     projectLayout->addWidget(projectHeader);
     connect(projectHeader, &ToolWindowHeader::hideRequested, this, [this] {
         if (m_leftTopArea) {
@@ -872,12 +1137,13 @@ void MainWindow::createCentralArea()
     connect(projectHeader, &ToolWindowHeader::maximizeRequested, this,
             [this, projectHeader] { toggleMaximizeToolWindow(m_leftTopArea, m_projectPanel, projectHeader); });
 
-    m_projectModel = new QFileSystemModel(this);
+    m_projectModel = new ProjectFileSystemModel(this);
     m_projectModel->setRootPath(m_projectRoot);
     m_projectModel->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
 
     m_projectTree = new QTreeView(projectIsland);
     m_projectTree->setObjectName(QStringLiteral("projectTree"));
+    m_projectTree->setItemDelegate(new CompactItemDelegate(m_projectTree));
     m_projectTree->setModel(m_projectModel);
     m_projectTree->setRootIndex(m_projectModel->index(m_projectRoot));
     m_projectTree->setHeaderHidden(true);
@@ -888,6 +1154,8 @@ void MainWindow::createCentralArea()
     connect(m_projectTree, &QTreeView::clicked, this, &MainWindow::openProjectIndex);
     connect(m_projectTree, &QTreeView::doubleClicked, this, &MainWindow::openProjectIndex);
     connect(m_projectTree, &QTreeView::activated, this, &MainWindow::openProjectIndex);
+    m_projectTree->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_projectTree, &QTreeView::customContextMenuRequested, this, &MainWindow::showProjectTreeContextMenu);
     for (int column = 1; column < m_projectModel->columnCount(); ++column) {
         m_projectTree->hideColumn(column);
     }
@@ -904,6 +1172,8 @@ void MainWindow::createCentralArea()
     structureLayout->setContentsMargins(0, 0, 0, 0);
     structureLayout->setSpacing(0);
     auto* structureHeader = new ToolWindowHeader(QStringLiteral("structure"), tr("Structure"), structureIsland);
+    structureHeader->setMaximizeVisible(false);
+    structureHeader->setHideVisible(false);
     structureLayout->addWidget(structureHeader);
     connect(structureHeader, &ToolWindowHeader::hideRequested, this, [this] {
         if (m_leftBottomArea) {
@@ -936,7 +1206,7 @@ void MainWindow::createCentralArea()
     m_leftBottomArea->hide();
     m_leftDockSplitter = new QSplitter(Qt::Horizontal, left);
     m_leftDockSplitter->setObjectName(QStringLiteral("leftDockSplitter"));
-    m_leftDockSplitter->setHandleWidth(6);
+    m_leftDockSplitter->setHandleWidth(1);
     m_leftDockSplitter->setChildrenCollapsible(false);
     m_leftDockSplitter->addWidget(leftStripe);
     m_leftDockSplitter->addWidget(leftSplitter);
@@ -948,7 +1218,7 @@ void MainWindow::createCentralArea()
             return;
         }
         Settings settings = SettingsService::instance().settings();
-        settings.leftStripeWidth = qBound(44, m_leftDockSplitter->sizes().first(), 96);
+        settings.leftStripeWidth = qBound(40, m_leftDockSplitter->sizes().first(), 96);
         SettingsService::instance().setSettings(settings);
         SettingsService::instance().save();
     });
@@ -973,19 +1243,25 @@ void MainWindow::createCentralArea()
         updateWindowTitle();
         updateStatusBar();
         updateBreadcrumb();
+        if (m_acpPanel) {
+            m_acpPanel->setActiveFile(m_editorArea ? m_editorArea->currentPath() : QString());
+        }
     });
     connect(m_editorArea, &EditorAreaContainer::documentModified, this,
             [this](CodeEditor*, bool) { updateWindowTitle(); });
     connect(m_editorArea, &EditorAreaContainer::statusMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 3000); });
 
-    m_bottomSplitter = new QSplitter(Qt::Horizontal, m_centerSplitter);
-    m_bottomSplitter->setHandleWidth(6);
+    m_bottomTabs = new ToolWindowTabWidget(QStringLiteral("bottom"), m_centerSplitter);
+    m_bottomTabs->setObjectName(QStringLiteral("bottomTabs"));
 
-    m_bottomLeftTabs = new LoomTabWidget(m_bottomSplitter);
-    m_toolWindowTabs = new LoomTabWidget(m_bottomSplitter);
+    const auto addToolTab = [](QTabWidget* tabs, QWidget* page, const QString& id, const QString& title) {
+        page->setProperty("loomToolWindowId", id);
+        page->setProperty("loomToolWindowTitle", title);
+        tabs->addTab(page, title);
+    };
 
-    m_problemsTree = new QTreeWidget(m_bottomLeftTabs);
+    m_problemsTree = new QTreeWidget(m_bottomTabs);
     m_problemsTree->setColumnCount(2);
     m_problemsTree->setHeaderLabels({tr("Problem"), tr("Location")});
     m_problemsTree->setRootIsDecorated(true);
@@ -1000,50 +1276,74 @@ void MainWindow::createCentralArea()
         }
     });
 
-    auto* terminal = new TerminalPanel(m_toolWindowTabs);
+    auto* terminal = new TerminalPanel(m_bottomTabs);
     m_terminal = terminal;
 
-    m_runPanel = new RunPanel(m_toolWindowTabs);
+    m_runPanel = new RunPanel(m_bottomTabs);
+    connect(m_runPanel, &RunPanel::currentConfigurationChanged, this, [this](const QString& name) {
+        if (m_runAction) {
+            m_runAction->setToolTip(name.isEmpty() ? tr("Run") : tr("Run %1").arg(name));
+        }
+        updateRunConfigurationLabel(name);
+    });
 
-    m_bottomLeftTabs->addTab(m_problemsTree, tr("Problems"));
+    addToolTab(m_bottomTabs, m_problemsTree, QStringLiteral("problems"), tr("Problems"));
 
-    m_referencesList = new QListWidget(m_bottomLeftTabs);
+    m_referencesList = new QListWidget(m_bottomTabs);
     connect(m_referencesList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         const QString path = item->data(Qt::UserRole).toString();
         if (!path.isEmpty()) {
             openLocation(path, item->data(Qt::UserRole + 1).toInt(), item->data(Qt::UserRole + 2).toInt());
         }
     });
-    m_bottomLeftTabs->addTab(m_referencesList, tr("References"));
+    addToolTab(m_bottomTabs, m_referencesList, QStringLiteral("references"), tr("References"));
 
-    m_searchPanel = new SearchPanel(m_bottomLeftTabs);
+    m_searchPanel = new SearchPanel(m_bottomTabs);
     connect(m_searchPanel, &SearchPanel::openRequested, this, &MainWindow::openLocation);
     connect(m_searchPanel, &SearchPanel::applyEditsRequested, this, [this](const WorkspaceEdit& edit) {
         if (m_editorArea) {
             m_editorArea->applyWorkspaceEdit(edit);
         }
     });
-    m_bottomLeftTabs->addTab(m_searchPanel, tr("Search"));
+    addToolTab(m_bottomTabs, m_searchPanel, QStringLiteral("search"), tr("Search"));
 
-    m_toolWindowTabs->addTab(terminal, tr("Terminal"));
-    m_toolWindowTabs->addTab(m_runPanel, tr("Run"));
+    addToolTab(m_bottomTabs, terminal, QStringLiteral("terminal"), tr("Terminal"));
+    addToolTab(m_bottomTabs, m_runPanel, QStringLiteral("run"), tr("Run"));
 
-    m_gitPanel = new GitPanel(m_toolWindowTabs);
+    m_gitPanel = new GitPanel(m_bottomTabs);
     connect(m_gitPanel, &GitPanel::openFileRequested, this, &MainWindow::openPath);
-    m_toolWindowTabs->addTab(m_gitPanel, tr("Git"));
+    connect(m_gitPanel, &GitPanel::branchChanged, this, [this](const QString& branch) {
+        if (!m_vcsLabel) {
+            return;
+        }
+        m_vcsLabel->setText(branch.isEmpty() ? QString() : tr("Git: %1").arg(branch));
+        m_vcsLabel->setVisible(!branch.isEmpty());
+    });
+    addToolTab(m_bottomTabs, m_gitPanel, QStringLiteral("git"), tr("Git"));
 
-    m_debugPanel = new DebugPanel(m_toolWindowTabs);
-    m_toolWindowTabs->addTab(m_debugPanel, tr("Debug"));
+    // IntelliJ keeps the branch widget in the tool window header; for the
+    // bottom tab group that header is the tab bar, so dock it there and show
+    // it only while the Git page is active.
+    if (QWidget* branchWidget = m_gitPanel->branchWidget()) {
+        m_bottomTabs->setCornerWidget(branchWidget, Qt::TopRightCorner);
+        const auto updateBranchWidget = [this] {
+            if (QWidget* branch = m_gitPanel ? m_gitPanel->branchWidget() : nullptr) {
+                branch->setVisible(m_bottomTabs->currentWidget() == m_gitPanel);
+            }
+        };
+        connect(m_bottomTabs, &QTabWidget::currentChanged, this, updateBranchWidget);
+        updateBranchWidget();
+    }
 
-    m_notificationsPanel = new NotificationsPanel(m_bottomLeftTabs);
-    m_bottomLeftTabs->addTab(m_notificationsPanel, tr("Notifications"));
+    m_debugPanel = new DebugPanel(m_bottomTabs);
+    addToolTab(m_bottomTabs, m_debugPanel, QStringLiteral("debug"), tr("Debug"));
+
+    m_notificationsPanel = new NotificationsPanel(m_bottomTabs);
+    addToolTab(m_bottomTabs, m_notificationsPanel, QStringLiteral("notifications"), tr("Notifications"));
     rebuildProblems();
 
     m_centerSplitter->addWidget(m_editorArea);
-    m_bottomSplitter->addWidget(m_bottomLeftTabs);
-    m_bottomSplitter->addWidget(m_toolWindowTabs);
-    m_bottomSplitter->setSizes({500, 700});
-    m_centerSplitter->addWidget(m_bottomSplitter);
+    m_centerSplitter->addWidget(m_bottomTabs);
     m_centerSplitter->setStretchFactor(0, 0);
     m_centerSplitter->setStretchFactor(1, 4);
     m_centerSplitter->setStretchFactor(2, 1);
@@ -1068,7 +1368,23 @@ void MainWindow::createCentralArea()
     assistantLayout->setContentsMargins(8, 8, 8, 8);
     assistantLayout->setSpacing(6);
     auto* assistantHeader = new ToolWindowHeader(QStringLiteral("assistant"), tr("AI Assistant"), assistantIsland);
+    assistantHeader->setMaximizeVisible(false);
+    assistantHeader->setHideVisible(false);
     assistantLayout->addWidget(assistantHeader);
+
+    m_useWorktreeCheck =
+        ui::checkBox(tr("Use worktree"), SettingsService::instance().settings().agentUseWorktree, assistantHeader);
+    m_useWorktreeCheck->setToolTip(tr("Run the agent in an isolated git worktree"));
+    assistantHeader->addTrailingWidget(m_useWorktreeCheck);
+    connect(m_useWorktreeCheck, &QCheckBox::toggled, this, [this](bool enabled) {
+        Settings settings = SettingsService::instance().settings();
+        settings.agentUseWorktree = enabled;
+        SettingsService::instance().setSettings(settings);
+        SettingsService::instance().save();
+        if (m_acpPanel) {
+            m_acpPanel->setUseWorktreeEnabled(enabled);
+        }
+    });
     connect(assistantHeader, &ToolWindowHeader::hideRequested, this, [this] {
         if (m_rightTopArea) {
             m_rightTopArea->hide();
@@ -1092,6 +1408,8 @@ void MainWindow::createCentralArea()
     mcpLayout->setContentsMargins(8, 8, 8, 8);
     mcpLayout->setSpacing(6);
     auto* mcpHeader = new ToolWindowHeader(QStringLiteral("mcp"), tr("MCP"), mcpIsland);
+    mcpHeader->setMaximizeVisible(false);
+    mcpHeader->setHideVisible(false);
     mcpLayout->addWidget(mcpHeader);
     connect(mcpHeader, &ToolWindowHeader::hideRequested, this, [this] {
         if (m_rightBottomArea) {
@@ -1142,48 +1460,32 @@ void MainWindow::createCentralArea()
     rightStripeLayout->addWidget(m_aiStripeButton);
     rightStripeLayout->addWidget(m_mcpStripeButton);
     rightStripeLayout->addStretch(1);
-
-    auto* rightMoreButton = new QToolButton(rightStripe);
-    rightMoreButton->setText(QStringLiteral("..."));
-    rightMoreButton->setObjectName(QStringLiteral("rightStripeMoreButton"));
-    rightMoreButton->setToolTip(tr("More Tool Windows"));
-    rightStripeLayout->addWidget(rightMoreButton);
-
-    auto* rightMoreMenu = new QMenu(rightMoreButton);
-    rightMoreMenu->setObjectName(QStringLiteral("rightStripeMoreMenu"));
-    connect(rightMoreMenu, &QMenu::aboutToShow, this,
-            [this, rightMoreMenu] { rebuildStripeMoreMenu(rightMoreMenu, QStringLiteral("right")); });
-    connect(rightMoreButton, &QToolButton::clicked, this, [rightMoreMenu, rightMoreButton] {
-        rightMoreMenu->exec(rightMoreButton->mapToGlobal(QPoint(0, rightMoreButton->height())));
-    });
+    rightStripe->setMinimumWidth(kRightStripeWidth);
+    rightStripe->setMaximumWidth(96);
 
     m_stripeLayouts.insert(QStringLiteral("right"), rightStripeLayout);
     m_stripeLayouts.insert(QStringLiteral("right-split"), rightStripeLayout);
     m_rightDockSplitter = new QSplitter(Qt::Horizontal, right);
     m_rightDockSplitter->setObjectName(QStringLiteral("rightDockSplitter"));
-    m_rightDockSplitter->setHandleWidth(6);
+    m_rightDockSplitter->setHandleWidth(1);
     m_rightDockSplitter->setChildrenCollapsible(false);
     m_rightDockSplitter->addWidget(rightSplitter);
     m_rightDockSplitter->addWidget(rightStripe);
     m_rightDockSplitter->setStretchFactor(0, 1);
     m_rightDockSplitter->setStretchFactor(1, 0);
-    m_rightDockSplitter->setSizes({320, SettingsService::instance().settings().rightStripeWidth});
-    connect(m_rightDockSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
-        if (m_rightDockSplitter->sizes().isEmpty()) {
-            return;
-        }
-        Settings settings = SettingsService::instance().settings();
-        settings.rightStripeWidth = qBound(44, m_rightDockSplitter->sizes().last(), 96);
-        SettingsService::instance().setSettings(settings);
-        SettingsService::instance().save();
-    });
+    m_rightDockSplitter->setSizes({320, kRightStripeWidth});
     rightLayout->addWidget(m_rightDockSplitter, 1);
     m_sideAreas.insert(QStringLiteral("right"), m_rightTopArea);
     m_sideAreas.insert(QStringLiteral("right-split"), m_rightBottomArea);
     m_mainSplitter->addWidget(right);
 
     m_mainSplitter->setSizes({280, 900, 360});
-    m_centerSplitter->setSizes({24, 600, 220});
+    // The pages have tall minimum size hints (the Git panel alone asks for
+    // ~194px). An explicit minimum lets the dock start at a fifth of the
+    // window instead of being forced open; it can still be dragged.
+    m_bottomTabs->setMinimumHeight(kBottomToolWindowMinHeight);
+    const int bottomHeight = bottomToolWindowDefaultHeight(height());
+    m_centerSplitter->setSizes({24, qMax(200, height() - 24 - bottomHeight), bottomHeight});
 
     m_restrictedBanner = new QFrame(central);
     m_restrictedBanner->setObjectName(QStringLiteral("RestrictedBanner"));
@@ -1208,15 +1510,64 @@ void MainWindow::createCentralArea()
     root->addWidget(m_mainSplitter, 1);
 
     setupSideToolWindows();
-    connect(leftStripe, &ToolWindowStripe::toolWindowDropped, this,
-            [this](const QString& id, const QString& anchor) { moveToolWindow(id, anchor); });
-    connect(rightStripe, &ToolWindowStripe::toolWindowDropped, this,
-            [this](const QString& id, const QString& anchor) { moveToolWindow(id, anchor); });
-    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
-    connect(m_toolWindowTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
-    connect(m_bottomLeftTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
 
+    const auto handleToolWindowDrop = [this](const QString& id, const QString& anchor, const QString& source) {
+        if (source == QStringLiteral("bottom")) {
+            // The tab that started the drag is still under the drag loop; move it once the drop finishes.
+            QTimer::singleShot(0, this, [this, id, anchor] { moveToolWindow(id, anchor); });
+        } else {
+            moveToolWindow(id, anchor);
+        }
+    };
+
+    connect(leftStripe, &ToolWindowStripe::toolWindowDropped, this, handleToolWindowDrop);
+    connect(rightStripe, &ToolWindowStripe::toolWindowDropped, this, handleToolWindowDrop);
+    if (auto* bottom = qobject_cast<ToolWindowTabWidget*>(m_bottomTabs)) {
+        connect(bottom, &ToolWindowTabWidget::toolWindowDropped, this, handleToolWindowDrop);
+    }
+    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
+    connect(m_terminalStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_terminal); });
+    connect(m_runStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_runPanel); });
+    connect(m_debugStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_debugPanel); });
+    connect(m_bottomTabs, &QTabWidget::currentChanged, this, [this](int) { updateStripeState(); });
+
+    setBottomToolWindowCollapsed(true);
     setCentralWidget(central);
+}
+
+void MainWindow::updateRunConfigurationLabel(const QString& name)
+{
+    if (!m_runConfigButton) {
+        return;
+    }
+
+    const QFontMetrics metrics(m_runConfigButton->font());
+    const QString elided = metrics.elidedText(name, Qt::ElideMiddle, 180);
+    m_runConfigButton->setText(elided);
+    m_runConfigButton->setVisible(!name.isEmpty());
+    m_runConfigButton->setToolTip(name.isEmpty() ? tr("Run") : tr("Run %1").arg(name));
+
+    if (m_runConfigMenu && m_runPanel) {
+        m_runConfigMenu->clear();
+        const QString currentId = m_runPanel->currentConfigurationId();
+        for (const RunConfiguration& configuration : m_runPanel->configurations()) {
+            QAction* action = m_runConfigMenu->addAction(configuration.name);
+            action->setData(configuration.id);
+            action->setCheckable(true);
+            action->setChecked(configuration.id == currentId);
+            action->setToolTip(
+                QStringLiteral("%1 %2").arg(configuration.program, configuration.arguments.join(QLatin1Char(' '))));
+        }
+    }
+
+    if (m_runMirrorSpacer) {
+        const int labelWidth =
+            name.isEmpty() ? 0 : qMax(metrics.horizontalAdvance(elided) + 16, m_runConfigButton->sizeHint().width());
+        m_runMirrorSpacer->changeSize(m_runMirrorBaseWidth + labelWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
+        if (QLayout* layout = m_runMirrorSpacer->layout()) {
+            layout->invalidate();
+        }
+    }
 }
 
 void MainWindow::createStatusBar()
@@ -1237,22 +1588,49 @@ void MainWindow::createStatusBar()
     m_languageLabel = new QLabel(bar);
     m_languageLabel->setObjectName(QStringLiteral("StatusItem"));
 
+    m_pythonLabel = new QLabel(bar);
+    m_pythonLabel->setObjectName(QStringLiteral("StatusItem"));
+    m_pythonLabel->setCursor(Qt::PointingHandCursor);
+
+    m_nodeLabel = new QLabel(bar);
+    m_nodeLabel->setObjectName(QStringLiteral("StatusItem"));
+    m_nodeLabel->setCursor(Qt::PointingHandCursor);
+
     m_lspLabel = new QLabel(bar);
     m_lspLabel->setObjectName(QStringLiteral("StatusItem"));
 
     m_agentLabel = new QLabel(bar);
     m_agentLabel->setObjectName(QStringLiteral("StatusItem"));
 
+    m_vcsLabel = new QLabel(bar);
+    m_vcsLabel->setObjectName(QStringLiteral("StatusItem"));
+    m_vcsLabel->hide();
+
     m_trustLabel = new QLabel(bar);
     m_trustLabel->setObjectName(QStringLiteral("StatusItem"));
+
+    m_bottomToggleButton = new QToolButton(bar);
+    m_bottomToggleButton->setObjectName(QStringLiteral("bottomToolWindowToggle"));
+    m_bottomToggleButton->setAutoRaise(true);
+    m_bottomToggleButton->setFixedSize(24, 24);
+    connect(m_bottomToggleButton, &QToolButton::clicked, this,
+            [this] { setBottomToolWindowCollapsed(!m_bottomCollapsed); });
+    bar->addPermanentWidget(m_bottomToggleButton);
+    updateBottomToggle();
 
     bar->addWidget(m_positionLabel);
     bar->addWidget(m_encodingLabel);
     bar->addWidget(m_lineEndingLabel);
     bar->addWidget(m_languageLabel);
+    bar->addWidget(m_pythonLabel);
+    bar->addWidget(m_nodeLabel);
+    bar->addPermanentWidget(m_vcsLabel);
     bar->addPermanentWidget(m_lspLabel);
     bar->addPermanentWidget(m_agentLabel);
     bar->addPermanentWidget(m_trustLabel);
+
+    updatePythonLabel();
+    updateNodeLabel();
 }
 
 void MainWindow::newFile()
@@ -1306,19 +1684,215 @@ void MainWindow::openProjectIndex(const QModelIndex& index)
     openPath(m_projectModel->filePath(index));
 }
 
+void MainWindow::showProjectTreeContextMenu(const QPoint& position)
+{
+    if (!m_projectTree || !m_projectModel) {
+        return;
+    }
+
+    const QModelIndex index = m_projectTree->indexAt(position);
+    const bool hasSelection = index.isValid();
+    const QString path = hasSelection ? m_projectModel->filePath(index) : m_projectRoot;
+    const bool isDirectory = hasSelection ? m_projectModel->isDir(index) : true;
+    const QString targetDirectory = isDirectory ? path : QFileInfo(path).absolutePath();
+    if (targetDirectory.isEmpty()) {
+        return;
+    }
+
+    QMenu menu(this);
+    QAction* openAction = nullptr;
+    if (hasSelection && !isDirectory) {
+        openAction = menu.addAction(tr("Open"));
+        menu.addSeparator();
+    }
+
+    QAction* newFileAction = menu.addAction(tr("New File..."));
+    QAction* newFolderAction = menu.addAction(tr("New Folder..."));
+    menu.addSeparator();
+
+    QAction* renameAction = menu.addAction(tr("Rename..."));
+    QAction* deleteAction = menu.addAction(tr("Delete"));
+    renameAction->setEnabled(hasSelection);
+    deleteAction->setEnabled(hasSelection);
+    menu.addSeparator();
+
+    QAction* copyAction = menu.addAction(tr("Copy"));
+    QAction* pasteAction = menu.addAction(tr("Paste"));
+    copyAction->setEnabled(hasSelection);
+    pasteAction->setEnabled(!clipboardFileUrls().isEmpty());
+    menu.addSeparator();
+
+    QAction* copyRelativeAction = menu.addAction(tr("Copy Relative Path"));
+    QAction* copyAbsoluteAction = menu.addAction(tr("Copy Absolute Path"));
+    copyRelativeAction->setEnabled(hasSelection);
+    copyAbsoluteAction->setEnabled(hasSelection);
+
+    QAction* chosen = menu.exec(m_projectTree->viewport()->mapToGlobal(position));
+    if (!chosen) {
+        return;
+    }
+
+    if (chosen == openAction) {
+        openPath(path);
+        return;
+    }
+
+    if (chosen == newFileAction) {
+        bool ok = false;
+        const QString name =
+            QInputDialog::getText(this, tr("New File"), tr("File name:"), QLineEdit::Normal, {}, &ok).trimmed();
+        if (!ok || name.isEmpty()) {
+            return;
+        }
+        const QString newPath = targetDirectory + QLatin1Char('/') + name;
+        if (QFileInfo::exists(newPath)) {
+            QMessageBox::warning(this, tr("New File"), tr("\"%1\" already exists.").arg(newPath));
+            return;
+        }
+        QFile file(newPath);
+        if (!file.open(QIODevice::WriteOnly)) {
+            QMessageBox::warning(this, tr("New File"), tr("Could not create \"%1\".").arg(newPath));
+            return;
+        }
+        file.close();
+        openPath(newPath);
+        return;
+    }
+
+    if (chosen == newFolderAction) {
+        bool ok = false;
+        const QString name =
+            QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal, {}, &ok).trimmed();
+        if (!ok || name.isEmpty()) {
+            return;
+        }
+        if (!QDir(targetDirectory).mkdir(name)) {
+            QMessageBox::warning(this, tr("New Folder"),
+                                 tr("Could not create \"%1\".").arg(targetDirectory + QLatin1Char('/') + name));
+        }
+        return;
+    }
+
+    if (chosen == renameAction) {
+        const QString oldName = QFileInfo(path).fileName();
+        bool ok = false;
+        const QString name =
+            QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, oldName, &ok).trimmed();
+        if (!ok || name.isEmpty() || name == oldName) {
+            return;
+        }
+        const QString newPath = QFileInfo(path).absolutePath() + QLatin1Char('/') + name;
+        if (QFileInfo::exists(newPath)) {
+            QMessageBox::warning(this, tr("Rename"), tr("\"%1\" already exists.").arg(newPath));
+            return;
+        }
+        if (!QDir().rename(path, newPath)) {
+            QMessageBox::warning(this, tr("Rename"), tr("Could not rename \"%1\".").arg(path));
+        }
+        return;
+    }
+
+    if (chosen == deleteAction) {
+        if (QMessageBox::question(this, tr("Delete"), tr("Delete \"%1\"?").arg(QFileInfo(path).fileName())) !=
+            QMessageBox::Yes) {
+            return;
+        }
+        if (!QFile::moveToTrash(path)) {
+            QMessageBox::warning(this, tr("Delete"), tr("Could not move \"%1\" to the trash.").arg(path));
+        }
+        return;
+    }
+
+    if (chosen == copyAction) {
+        auto* mime = new QMimeData;
+        mime->setUrls({QUrl::fromLocalFile(path)});
+        QApplication::clipboard()->setMimeData(mime);
+        return;
+    }
+
+    if (chosen == pasteAction) {
+        QStringList errors;
+        for (const QUrl& url : clipboardFileUrls()) {
+            const QString source = url.toLocalFile();
+            if (source.isEmpty() || !QFileInfo::exists(source)) {
+                continue;
+            }
+            const QString destination = uniqueDestination(targetDirectory, QFileInfo(source).fileName());
+            QString error;
+            if (!copyPathRecursively(source, destination, &error)) {
+                errors.append(error);
+            }
+        }
+        if (!errors.isEmpty()) {
+            QMessageBox::warning(this, tr("Paste"), errors.join(QLatin1Char('\n')));
+        }
+        return;
+    }
+
+    if (chosen == copyRelativeAction) {
+        QApplication::clipboard()->setText(QDir(m_projectRoot).relativeFilePath(path));
+        return;
+    }
+
+    if (chosen == copyAbsoluteAction) {
+        QApplication::clipboard()->setText(QFileInfo(path).absoluteFilePath());
+    }
+}
+
 void MainWindow::openFolder()
 {
     const QString dir = QFileDialog::getExistingDirectory(this, tr("Open Folder"), m_projectRoot);
     if (dir.isEmpty()) {
         return;
     }
+
+    if (m_editorArea && !m_editorArea->openPaths().isEmpty()) {
+        QMessageBox box(this);
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(tr("Open Folder"));
+        box.setText(tr("Open \"%1\"?").arg(QFileInfo(dir).fileName()));
+        box.setInformativeText(tr("Open it in a new window or replace the current workspace?"));
+        QPushButton* newWindowButton = box.addButton(tr("New Window"), QMessageBox::AcceptRole);
+        QPushButton* currentWindowButton = box.addButton(tr("Current Window"), QMessageBox::ActionRole);
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(currentWindowButton);
+        box.exec();
+
+        if (box.clickedButton() == newWindowButton) {
+            openFolderInNewWindow(dir);
+            return;
+        }
+        if (box.clickedButton() != currentWindowButton) {
+            return;
+        }
+    }
+
     openFolderPath(dir);
+}
+
+void MainWindow::openFolderInNewWindow(const QString& path)
+{
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList{path})) {
+        statusBar()->showMessage(tr("Could not open a new window"), 5000);
+    }
 }
 
 void MainWindow::openFolderPath(const QString& dir)
 {
-    if (m_sessionEnabled) {
+    const QString canonicalDir = QFileInfo(dir).canonicalFilePath();
+    const bool sameProject = !canonicalDir.isEmpty() && canonicalDir == QFileInfo(m_projectRoot).canonicalFilePath();
+
+    if (m_sessionEnabled && m_editorArea && !m_editorArea->openPaths().isEmpty()) {
+        if (sameProject) {
+            return;
+        }
         saveSession();
+    }
+
+    // Drop the documents of the previous workspace before restoring the new
+    // project's session; otherwise both projects' files end up in the tabs.
+    if (m_editorArea && !m_editorArea->closeAll()) {
+        return;
     }
 
     Settings workspaceSettings = SettingsService::instance().settings();
@@ -1332,6 +1906,8 @@ void MainWindow::openFolderPath(const QString& dir)
         m_titleLabel->setText(QFileInfo(dir).fileName());
     }
     updateBreadcrumb();
+    updatePythonLabel();
+    updateNodeLabel();
     m_projectModel->setRootPath(dir);
     m_projectTree->setRootIndex(m_projectModel->index(dir));
     if (m_lspManager) {
@@ -1360,11 +1936,7 @@ void MainWindow::openFolderPath(const QString& dir)
     }
     if (m_pluginManager) {
         m_pluginManager->setProjectRoot(dir);
-        Theme::setTokenOverrides(m_pluginManager->activeThemeOverrides());
-        Theme::apply(*qApp, m_themeVariant);
-        if (m_editorArea) {
-            m_editorArea->refreshSyntaxThemes();
-        }
+        applyTheme(m_themeVariant);
     }
 
     if (!SettingsService::instance().settings().projectTrust.contains(QFileInfo(dir).canonicalFilePath())) {
@@ -1421,6 +1993,23 @@ void MainWindow::changeEncoding()
 void MainWindow::applyTheme(Theme::Variant variant)
 {
     m_themeVariant = variant;
+
+    QHash<QString, QColor> overrides;
+    for (auto it = SettingsService::instance().settings().themeOverrides.cbegin();
+         it != SettingsService::instance().settings().themeOverrides.cend(); ++it) {
+        const QColor color(it.value());
+        if (color.isValid()) {
+            overrides.insert(it.key(), color);
+        }
+    }
+    if (m_pluginManager) {
+        const QHash<QString, QColor> pluginOverrides = m_pluginManager->activeThemeOverrides();
+        for (auto it = pluginOverrides.cbegin(); it != pluginOverrides.cend(); ++it) {
+            overrides.insert(it.key(), it.value());
+        }
+    }
+
+    Theme::setTokenOverrides(overrides);
     Theme::apply(*qApp, variant);
     if (m_editorArea) {
         m_editorArea->refreshSyntaxThemes();
@@ -1441,11 +2030,7 @@ void MainWindow::toggleTheme()
         m_themeVariant = Theme::Variant::Dark;
         break;
     }
-    Theme::apply(*qApp, m_themeVariant);
-    if (m_editorArea) {
-        m_editorArea->refreshSyntaxThemes();
-    }
-    update();
+    applyTheme(m_themeVariant);
 
     Settings settings = SettingsService::instance().settings();
     settings.theme = Theme::name(m_themeVariant);
@@ -1453,23 +2038,26 @@ void MainWindow::toggleTheme()
     SettingsService::instance().save();
 }
 
-void MainWindow::openSettings()
+void MainWindow::openSettings(int category)
 {
     const QString oldLanguage = SettingsService::instance().settings().language;
+    const QString oldNode = projectNodeExecutable(SettingsService::instance().settings(), m_projectRoot);
 
-    SettingsDialog dialog(m_actionRegistry, m_pluginManager, this);
+    SettingsDialog dialog(m_actionRegistry, m_pluginManager, m_projectRoot, this);
+    dialog.selectCategory(category);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
     const Settings& settings = SettingsService::instance().settings();
-    m_themeVariant = Theme::fromName(settings.theme);
-    Theme::apply(*qApp, m_themeVariant);
-    if (m_editorArea) {
-        m_editorArea->refreshSyntaxThemes();
-    }
+    applyTheme(Theme::fromName(settings.theme));
     applyEditorSettings();
     updateStatusBar();
+
+    updateNodeLabel();
+    if (m_lspManager && projectNodeExecutable(settings, m_projectRoot) != oldNode) {
+        m_lspManager->restartLanguage(QStringLiteral("javascript"));
+    }
 
     if (settings.language != oldLanguage) {
         QMessageBox::information(this, tr("Language"), tr("Restart Loom to apply the language change."));
@@ -1526,7 +2114,11 @@ void MainWindow::applyEditorSettings()
         m_terminal->setTerminalFontSize(settings.terminalFontSize);
     }
     if (m_acpPanel) {
-        m_acpPanel->setUseWorktreeDefault(settings.agentUseWorktree);
+        if (m_useWorktreeCheck) {
+            const QSignalBlocker blocker(m_useWorktreeCheck);
+            m_useWorktreeCheck->setChecked(settings.agentUseWorktree);
+        }
+        m_acpPanel->setUseWorktreeEnabled(settings.agentUseWorktree);
         m_acpPanel->reloadAgents();
     }
 }
@@ -1754,6 +2346,7 @@ void MainWindow::updateStatusBar()
         m_lineEndingLabel->clear();
         m_languageLabel->clear();
         m_lspLabel->setText(tr("LSP: off"));
+        updateLspLabelAffordance({});
         m_agentLabel->setText(tr("ACP: idle"));
         return;
     }
@@ -1768,11 +2361,234 @@ void MainWindow::updateStatusBar()
     if (m_editorArea->currentIsLargeFile()) {
         m_languageLabel->setText(tr("Large File (read-only)"));
         m_lspLabel->setText(tr("LSP: off"));
+        updateLspLabelAffordance({});
     } else {
         m_languageLabel->setText(languageForPath(m_editorArea->currentPath()));
         m_lspLabel->setText(m_lspManager ? m_lspManager->statusForPath(m_editorArea->currentPath()) : tr("LSP: off"));
+        updateLspLabelAffordance(m_editorArea->currentPath());
     }
     m_agentLabel->setText(tr("ACP: idle"));
+}
+
+void MainWindow::updateLspLabelAffordance(const QString& path)
+{
+    if (!m_lspLabel) {
+        return;
+    }
+
+    const bool missing = !path.isEmpty() && m_lspManager && m_lspManager->isServerMissing(path);
+    m_lspLabel->setCursor(Qt::PointingHandCursor);
+    m_lspLabel->setToolTip(missing ? tr("No language server found. Click to configure or install one.")
+                                   : tr("Language servers. Click to enable or disable them."));
+}
+
+void MainWindow::showLspMenu()
+{
+    if (!m_lspLabel) {
+        return;
+    }
+
+    QMenu menu(this);
+    const QStringList disabled = SettingsService::instance().settings().disabledLspLanguages;
+    const QSet<QString> projectLanguages = projectLspLanguages(m_projectRoot);
+    const QStringList activeLanguages = m_lspManager ? m_lspManager->activeLanguages() : QStringList{};
+
+    const auto isRelevant = [&](const QString& languageId) {
+        if (activeLanguages.contains(languageId) || projectLanguages.contains(languageId)) {
+            return true;
+        }
+        // vtsls serves both JavaScript and TypeScript.
+        return languageId == QStringLiteral("javascript") && (activeLanguages.contains(QStringLiteral("typescript")) ||
+                                                              projectLanguages.contains(QStringLiteral("typescript")));
+    };
+
+    for (const LanguageServerInstaller::Target& target : LanguageServerInstaller::targets()) {
+        if (!isRelevant(target.languageId)) {
+            continue;
+        }
+
+        const QString executable = LanguageServerInstaller::detectedExecutable(target.languageId);
+        const QString text = executable.isEmpty()
+                                 ? tr("%1 (not installed)").arg(target.displayName)
+                                 : tr("%1 (%2)").arg(target.displayName, QFileInfo(executable).fileName());
+
+        QAction* action = menu.addAction(text);
+        action->setCheckable(true);
+        bool targetDisabled = false;
+        for (const QString& serverLanguage : LspManager::serverLanguageIds(target.languageId)) {
+            targetDisabled = targetDisabled || disabled.contains(serverLanguage);
+        }
+        action->setChecked(!targetDisabled);
+        connect(action, &QAction::toggled, this, [this, languageId = target.languageId](bool enabled) {
+            Settings settings = SettingsService::instance().settings();
+            for (const QString& serverLanguage : LspManager::serverLanguageIds(languageId)) {
+                settings.disabledLspLanguages.removeAll(serverLanguage);
+            }
+            if (!enabled) {
+                settings.disabledLspLanguages.append(languageId);
+            }
+            SettingsService::instance().setSettings(settings);
+            SettingsService::instance().save();
+            if (m_lspManager) {
+                m_lspManager->setLanguageEnabled(languageId, enabled);
+            }
+            updateStatusBar();
+        });
+    }
+
+    menu.addSeparator();
+    QAction* configure = menu.addAction(tr("Configure Language Servers..."));
+    connect(configure, &QAction::triggered, this, [this] { openSettings(SettingsDialog::LanguagesCategory); });
+
+    menu.exec(m_lspLabel->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
+void MainWindow::updatePythonLabel()
+{
+    if (!m_pythonLabel) {
+        return;
+    }
+
+    const QString interpreter =
+        SettingsService::instance().settings().projectInterpreters.value(QFileInfo(m_projectRoot).canonicalFilePath());
+    if (interpreter.isEmpty()) {
+        // Only show the interpreter picker when the project actually contains
+        // Python sources. It stays visible for projects that have an
+        // interpreter configured explicitly.
+        const bool hasPython = projectLspLanguages(m_projectRoot).contains(QStringLiteral("python"));
+        m_pythonLabel->setVisible(hasPython);
+        m_pythonLabel->setText(tr("Python: auto"));
+        m_pythonLabel->setToolTip(tr("Click to select the Python interpreter for this project"));
+        return;
+    }
+
+    m_pythonLabel->setVisible(true);
+
+    QString environmentRoot = QFileInfo(interpreter).absolutePath();
+    const QString leaf = QFileInfo(environmentRoot).fileName();
+    if (leaf.compare(QStringLiteral("bin"), Qt::CaseInsensitive) == 0 ||
+        leaf.compare(QStringLiteral("Scripts"), Qt::CaseInsensitive) == 0) {
+        environmentRoot = QFileInfo(environmentRoot).absolutePath();
+    }
+    m_pythonLabel->setText(tr("Python: %1").arg(QFileInfo(environmentRoot).fileName()));
+    m_pythonLabel->setToolTip(interpreter);
+}
+
+void MainWindow::selectPythonInterpreter()
+{
+    const QString projectRoot = QFileInfo(m_projectRoot).canonicalFilePath();
+    if (projectRoot.isEmpty()) {
+        return;
+    }
+
+    const QString current = SettingsService::instance().settings().projectInterpreters.value(projectRoot);
+    PythonInterpreterDialog dialog(m_projectRoot, current, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    Settings settings = SettingsService::instance().settings();
+    const QString selected = dialog.selectedInterpreter();
+    if (selected.isEmpty()) {
+        settings.projectInterpreters.remove(projectRoot);
+    } else {
+        settings.projectInterpreters.insert(projectRoot, selected);
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+
+    updatePythonLabel();
+    if (m_lspManager) {
+        m_lspManager->restartLanguage(QStringLiteral("python"));
+    }
+    if (m_runPanel) {
+        m_runPanel->setProjectRoot(m_projectRoot);
+    }
+}
+
+void MainWindow::updateNodeLabel()
+{
+    if (!m_nodeLabel) {
+        return;
+    }
+
+    const QString node = projectNodeExecutable(SettingsService::instance().settings(), m_projectRoot);
+    const QSet<QString> languages = projectLspLanguages(m_projectRoot);
+    const bool isNodeProject =
+        languages.contains(QStringLiteral("javascript")) || languages.contains(QStringLiteral("typescript"));
+    m_nodeLabel->setVisible(isNodeProject || !node.isEmpty());
+
+    if (node.isEmpty()) {
+        m_nodeLabel->setText(tr("Node: auto"));
+        m_nodeLabel->setToolTip(tr("Click to select the Node.js version for this project"));
+        return;
+    }
+
+    QString version;
+    for (const NodeInstallation& installation : detectNodeInstallations(QDir::homePath())) {
+        if (installation.executable == node) {
+            version = installation.version;
+            break;
+        }
+    }
+    if (version.isEmpty()) {
+        version = QFileInfo(node).absolutePath();
+    }
+    m_nodeLabel->setText(tr("Node: %1").arg(version));
+    m_nodeLabel->setToolTip(node);
+}
+
+void MainWindow::showNodeMenu()
+{
+    if (!m_nodeLabel) {
+        return;
+    }
+
+    const QString projectRoot = QFileInfo(m_projectRoot).canonicalFilePath();
+    if (projectRoot.isEmpty()) {
+        return;
+    }
+
+    const QString current = projectNodeExecutable(SettingsService::instance().settings(), m_projectRoot);
+
+    QMenu menu(this);
+    QAction* autoAction = menu.addAction(tr("Auto (system / Loom runtime)"));
+    autoAction->setCheckable(true);
+    autoAction->setChecked(current.isEmpty());
+    menu.addSeparator();
+
+    QHash<QAction*, QString> executables;
+    for (const NodeInstallation& installation : detectNodeInstallations(QDir::homePath())) {
+        QAction* action = menu.addAction(tr("%1  (%2)").arg(installation.version, installation.executable));
+        action->setCheckable(true);
+        action->setChecked(installation.executable == current);
+        executables.insert(action, installation.executable);
+    }
+    if (!current.isEmpty() && !executables.values().contains(current)) {
+        QAction* action = menu.addAction(tr("%1 (configured)").arg(current));
+        action->setCheckable(true);
+        action->setChecked(true);
+        executables.insert(action, current);
+    }
+
+    QAction* chosen = menu.exec(m_nodeLabel->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+    if (!chosen) {
+        return;
+    }
+
+    Settings settings = SettingsService::instance().settings();
+    if (chosen == autoAction) {
+        settings.projectNodeVersions.remove(projectRoot);
+    } else if (executables.contains(chosen)) {
+        settings.projectNodeVersions.insert(projectRoot, executables.value(chosen));
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+
+    updateNodeLabel();
+    if (m_lspManager) {
+        m_lspManager->restartLanguage(QStringLiteral("javascript"));
+    }
 }
 
 void MainWindow::updateBreadcrumb()
@@ -2162,7 +2978,7 @@ void MainWindow::onFormattingReady(const QString& path, const WorkspaceEdit& edi
 
 void MainWindow::onReferencesReady(const QString& path, const QVector<SourceLocation>& locations)
 {
-    if (!m_referencesList || !m_toolWindowTabs) {
+    if (!m_referencesList || !m_bottomTabs) {
         return;
     }
 
@@ -2289,18 +3105,22 @@ bool MainWindow::restoreSession()
 
     const QString root = QFileInfo(m_projectRoot).canonicalFilePath();
     const ProjectSession session = SettingsService::instance().settings().projectSessions.value(root);
+    const bool limitToProject = !SettingsService::instance().settings().lastProject.isEmpty();
 
     int opened = 0;
     for (const QString& path : session.openFiles) {
         if (opened >= 40) {
             break;
         }
+        if (limitToProject && !pathBelongsToProject(path, m_projectRoot)) {
+            continue;
+        }
         if (QFileInfo::exists(path) && m_editorArea->openFile(path)) {
             ++opened;
         }
     }
 
-    if (!session.activeFile.isEmpty()) {
+    if (!session.activeFile.isEmpty() && (!limitToProject || pathBelongsToProject(session.activeFile, m_projectRoot))) {
         m_editorArea->activatePath(session.activeFile);
     }
     return opened > 0;
@@ -2359,24 +3179,29 @@ void MainWindow::rebuildRecentProjectsMenu()
 QToolButton* MainWindow::createStripeButton(const QString& id, const QString& text, QWidget* parent)
 {
     auto* button = new StripeButton(id, parent);
-    button->setText(text);
+    const QString iconName = id == QStringLiteral("assistant")
+                                 ? QStringLiteral("ai")
+                                 : (id == QStringLiteral("project") ? QStringLiteral("folder") : id);
+    button->setIcon(IconRegistry::instance().icon(iconName));
+    button->setIconSize(QSize(16, 16));
     button->setToolTip(text);
+    button->setAccessibleName(text);
     button->setCheckable(true);
-    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    button->setFixedHeight(44);
+    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button->setFixedHeight(32);
     return button;
 }
 
 void MainWindow::setupSideToolWindows()
 {
     m_sideToolWindows = {
-        {QStringLiteral("project"), tr("Project"), m_projectPanel, m_projectStripeButton, m_leftTopArea,
+        {QStringLiteral("project"), tr("Project"), m_projectPanel, m_projectStripeButton, m_leftTopArea, nullptr,
          QStringLiteral("left")},
         {QStringLiteral("structure"), tr("Structure"), m_structurePanel, m_structureStripeButton, m_leftBottomArea,
-         QStringLiteral("left-split")},
-        {QStringLiteral("assistant"), tr("AI Assistant"), m_assistantPanel, m_aiStripeButton, m_rightTopArea,
+         nullptr, QStringLiteral("left-split")},
+        {QStringLiteral("assistant"), tr("AI Assistant"), m_assistantPanel, m_aiStripeButton, m_rightTopArea, nullptr,
          QStringLiteral("right")},
-        {QStringLiteral("mcp"), tr("MCP"), m_mcpPanel, m_mcpStripeButton, m_rightBottomArea,
+        {QStringLiteral("mcp"), tr("MCP"), m_mcpPanel, m_mcpStripeButton, m_rightBottomArea, nullptr,
          QStringLiteral("right-split")},
     };
 
@@ -2384,8 +3209,9 @@ void MainWindow::setupSideToolWindows()
         connect(entry.button, &QToolButton::clicked, this, [this, id = entry.id] { toggleToolWindow(id); });
 
         auto* menu = new QMenu(entry.button);
-        for (const QString& anchor : {QStringLiteral("left"), QStringLiteral("left-split"),
-                                      QStringLiteral("right-split"), QStringLiteral("right")}) {
+        for (const QString& anchor :
+             {QStringLiteral("left"), QStringLiteral("left-split"), QStringLiteral("bottom"),
+              QStringLiteral("bottom-split"), QStringLiteral("right-split"), QStringLiteral("right")}) {
             QAction* action = menu->addAction(anchorLabel(anchor));
             action->setObjectName(QStringLiteral("move_") + entry.id + QLatin1Char('_') + anchor);
             connect(action, &QAction::triggered, this, [this, id = entry.id, anchor] { moveToolWindow(id, anchor); });
@@ -2414,6 +3240,16 @@ void MainWindow::setupSideToolWindows()
                 [menu, button = entry.button](const QPoint& position) { menu->exec(button->mapToGlobal(position)); });
     }
 
+    if (m_viewMenu) {
+        QMenu* toolWindowsMenu = m_viewMenu->addMenu(tr("Tool Windows"));
+        for (const SideToolWindowEntry& entry : m_sideToolWindows) {
+            QAction* action = toolWindowsMenu->addAction(entry.title);
+            action->setCheckable(true);
+            m_toolWindowActions.insert(entry.id, action);
+            connect(action, &QAction::triggered, this, [this, id = entry.id] { toggleToolWindow(id); });
+        }
+    }
+
     applySavedToolWindowLayout();
     updateStripeState();
 }
@@ -2431,18 +3267,32 @@ void MainWindow::toggleToolWindow(const QString& id)
         return;
     }
 
-    if (!entry->area->isHidden() && entry->area->currentWidget() == entry->panel) {
-        entry->area->hide();
-    } else {
-        entry->area->setCurrentWidget(entry->panel);
-        entry->area->show();
+    if (entry->tabs) {
+        if (entry->tabs->currentWidget() == entry->panel && entry->tabs->isVisible()) {
+            if (entry->tabs->count() > 1) {
+                const int current = entry->tabs->currentIndex();
+                entry->tabs->setCurrentIndex(current == 0 ? 1 : 0);
+            } else {
+                entry->tabs->hide();
+            }
+        } else {
+            entry->tabs->setCurrentWidget(entry->panel);
+            Motion::fadeIn(entry->tabs, Motion::Duration::Fast);
+        }
+    } else if (entry->area) {
+        if (!entry->area->isHidden() && entry->area->currentWidget() == entry->panel) {
+            entry->area->hide();
+        } else {
+            entry->area->setCurrentWidget(entry->panel);
+            Motion::fadeIn(entry->area, Motion::Duration::Fast);
+        }
     }
     updateStripeState();
 }
 
 void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
 {
-    SideToolWindowEntry* entry = sideEntry(id);
+    SideToolWindowEntry* entry = ensureToolWindowEntry(id);
     if (!entry) {
         return;
     }
@@ -2457,36 +3307,158 @@ void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
         return;
     }
 
-    QStackedWidget* target = m_sideAreas.value(anchor);
-    if (!target) {
+    QStackedWidget* targetArea = m_sideAreas.value(anchor);
+    QTabWidget* targetTabs = tabsForAnchor(anchor);
+    if (!targetArea && !targetTabs) {
         return;
     }
 
     QStackedWidget* previousArea = entry->area;
-    previousArea->removeWidget(entry->panel);
-    target->addWidget(entry->panel);
-    entry->area = target;
+    QTabWidget* previousTabs = entry->tabs;
 
-    QVBoxLayout* previousLayout = m_stripeLayouts.value(entry->anchor);
-    QVBoxLayout* targetLayout = m_stripeLayouts.value(anchor);
-    if (previousLayout) {
-        previousLayout->removeWidget(entry->button);
+    if (previousTabs) {
+        const int index = previousTabs->indexOf(entry->panel);
+        if (index >= 0) {
+            previousTabs->removeTab(index);
+        }
     }
-    if (targetLayout) {
-        targetLayout->insertWidget(0, entry->button);
+    if (previousArea) {
+        previousArea->removeWidget(entry->panel);
+    }
+
+    if (entry->button) {
+        for (QVBoxLayout* layout : m_stripeLayouts) {
+            if (layout) {
+                layout->removeWidget(entry->button);
+            }
+        }
+    }
+
+    if (targetArea) {
+        targetArea->addWidget(entry->panel);
+        entry->area = targetArea;
+        entry->tabs = nullptr;
+        if (entry->button) {
+            if (QVBoxLayout* targetLayout = m_stripeLayouts.value(anchor)) {
+                targetLayout->insertWidget(0, entry->button);
+            }
+            entry->button->show();
+        } else {
+            ensureStripeButton(*entry, anchor);
+        }
+        targetArea->setCurrentWidget(entry->panel);
+        Motion::fadeIn(targetArea, Motion::Duration::Fast);
+    } else {
+        entry->area = nullptr;
+        entry->tabs = targetTabs;
+        if (entry->button) {
+            entry->button->hide();
+        }
+        targetTabs->addTab(entry->panel, entry->title);
+        targetTabs->setCurrentWidget(entry->panel);
+        Motion::fadeIn(targetTabs, Motion::Duration::Fast);
+        if (m_bottomTabs) {
+            m_bottomTabs->show();
+        }
     }
 
     entry->anchor = anchor;
-    if (previousArea->count() == 0) {
+    if (previousArea && previousArea->count() == 0) {
         previousArea->hide();
     }
-    target->setCurrentWidget(entry->panel);
-    target->show();
+    if (previousTabs && previousTabs->count() == 0) {
+        previousTabs->hide();
+    }
 
     updateStripeState();
     if (!m_restoringToolWindowLayout) {
         saveToolWindowLayout();
     }
+}
+
+QTabWidget* MainWindow::tabsForAnchor(const QString& anchor) const
+{
+    if (anchor == QStringLiteral("bottom")) {
+        return m_bottomTabs;
+    }
+    if (anchor == QStringLiteral("bottom-split")) {
+        return m_bottomTabs;
+    }
+    return nullptr;
+}
+
+QString MainWindow::anchorForTabs(QTabWidget* tabs) const
+{
+    if (tabs && tabs == m_bottomTabs) {
+        return QStringLiteral("bottom");
+    }
+    return {};
+}
+
+MainWindow::SideToolWindowEntry* MainWindow::ensureToolWindowEntry(const QString& id)
+{
+    if (SideToolWindowEntry* existing = sideEntry(id)) {
+        return existing;
+    }
+
+    {
+        QTabWidget* tabs = m_bottomTabs;
+        if (!tabs) {
+            return nullptr;
+        }
+        for (int index = 0; index < tabs->count(); ++index) {
+            QWidget* page = tabs->widget(index);
+            if (!page || page->property("loomToolWindowId").toString() != id) {
+                continue;
+            }
+
+            SideToolWindowEntry entry;
+            entry.id = id;
+            entry.title = page->property("loomToolWindowTitle").toString();
+            entry.panel = page;
+            if (id == QStringLiteral("git")) {
+                entry.button = m_gitStripeButton;
+            }
+            entry.tabs = tabs;
+            entry.anchor = anchorForTabs(tabs);
+            m_sideToolWindows.append(entry);
+            return &m_sideToolWindows.last();
+        }
+    }
+    return nullptr;
+}
+
+QToolButton* MainWindow::ensureStripeButton(MainWindow::SideToolWindowEntry& entry, const QString& anchor)
+{
+    QVBoxLayout* layout = m_stripeLayouts.value(anchor);
+    if (!layout || !layout->parentWidget()) {
+        return nullptr;
+    }
+
+    if (!entry.button) {
+        auto* button = createStripeButton(entry.id, entry.title, layout->parentWidget());
+        button->setObjectName(entry.id + QStringLiteral("StripeButton"));
+        connect(button, &QToolButton::clicked, this, [this, id = entry.id] { toggleToolWindow(id); });
+        entry.button = button;
+    }
+
+    layout->insertWidget(0, entry.button);
+    entry.button->show();
+    return entry.button;
+}
+
+bool MainWindow::isToolWindowActive(const MainWindow::SideToolWindowEntry& entry) const
+{
+    if (entry.floating) {
+        return true;
+    }
+    if (entry.tabs) {
+        return entry.tabs->isVisible() && entry.tabs->currentWidget() == entry.panel;
+    }
+    if (entry.area) {
+        return !entry.area->isHidden() && entry.area->currentWidget() == entry.panel;
+    }
+    return false;
 }
 
 void MainWindow::floatToolWindow(const QString& id)
@@ -2510,12 +3482,22 @@ void MainWindow::floatToolWindow(const QString& id)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    entry->area->removeWidget(entry->panel);
+    if (entry->tabs) {
+        const int index = entry->tabs->indexOf(entry->panel);
+        if (index >= 0) {
+            entry->tabs->removeTab(index);
+        }
+        if (entry->tabs->count() == 0) {
+            entry->tabs->hide();
+        }
+    } else if (entry->area) {
+        entry->area->removeWidget(entry->panel);
+        if (entry->area->count() == 0) {
+            entry->area->hide();
+        }
+    }
     layout->addWidget(entry->panel);
     entry->floating = dialog;
-    if (entry->area->count() == 0) {
-        entry->area->hide();
-    }
 
     connect(dialog, &QDialog::finished, this, [this, id] { dockToolWindow(id); });
     dialog->show();
@@ -2536,9 +3518,15 @@ void MainWindow::dockToolWindow(const QString& id)
     if (dialog->layout()) {
         dialog->layout()->removeWidget(entry->panel);
     }
-    entry->area->addWidget(entry->panel);
-    entry->area->setCurrentWidget(entry->panel);
-    entry->area->show();
+    if (entry->tabs) {
+        entry->tabs->addTab(entry->panel, entry->title);
+        entry->tabs->setCurrentWidget(entry->panel);
+        entry->tabs->show();
+    } else if (entry->area) {
+        entry->area->addWidget(entry->panel);
+        entry->area->setCurrentWidget(entry->panel);
+        entry->area->show();
+    }
     dialog->deleteLater();
     updateStripeState();
 }
@@ -2583,11 +3571,10 @@ void MainWindow::restoreToolWindowLayout(const QString& name)
 
     const QHash<QString, QString> anchors = settings.toolWindowLayouts.value(name);
     m_restoringToolWindowLayout = true;
-    const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
-    for (const SideToolWindowEntry& entry : entries) {
-        const QString target = anchors.value(entry.id);
-        if (!target.isEmpty() && target != entry.anchor) {
-            moveToolWindow(entry.id, target);
+    for (auto it = anchors.cbegin(); it != anchors.cend(); ++it) {
+        SideToolWindowEntry* entry = ensureToolWindowEntry(it.key());
+        if (entry && entry->anchor != it.value()) {
+            moveToolWindow(it.key(), it.value());
         }
     }
     m_restoringToolWindowLayout = false;
@@ -2760,7 +3747,7 @@ void MainWindow::rebuildStripeMoreMenu(QMenu* menu, const QString& side)
     for (const SideToolWindowEntry& entry : m_sideToolWindows) {
         QAction* action = menu->addAction(entry.title);
         action->setCheckable(true);
-        action->setChecked(!entry.area->isHidden() && entry.area->currentWidget() == entry.panel);
+        action->setChecked(isToolWindowActive(entry));
         connect(action, &QAction::triggered, this, [this, id = entry.id, primaryAnchor] {
             SideToolWindowEntry* item = sideEntry(id);
             if (!item) {
@@ -2772,17 +3759,36 @@ void MainWindow::rebuildStripeMoreMenu(QMenu* menu, const QString& side)
             toggleToolWindow(id);
         });
     }
+
+    if (side == QStringLiteral("left")) {
+        menu->addSeparator();
+        const QVector<QPair<QString, QWidget*>> bottomPages{
+            {tr("Problems"), m_problemsTree},
+            {tr("References"), m_referencesList},
+            {tr("Search"), m_searchPanel},
+            {tr("Notifications"), m_notificationsPanel},
+        };
+        for (const auto& [title, page] : bottomPages) {
+            if (!page) {
+                continue;
+            }
+            QAction* action = menu->addAction(title);
+            action->setCheckable(true);
+            action->setChecked(m_bottomTabs && !m_bottomTabs->isHidden() && !m_bottomCollapsed &&
+                               m_bottomTabs->currentWidget() == page);
+            connect(action, &QAction::triggered, this, [this, page] { showToolWindow(page); });
+        }
+    }
 }
 
 void MainWindow::applySavedToolWindowLayout()
 {
     m_restoringToolWindowLayout = true;
     const QHash<QString, QString> anchors = SettingsService::instance().settings().toolWindowAnchors;
-    const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
-    for (const SideToolWindowEntry& entry : entries) {
-        const QString target = anchors.value(entry.id);
-        if (!target.isEmpty() && target != entry.anchor) {
-            moveToolWindow(entry.id, target);
+    for (auto it = anchors.cbegin(); it != anchors.cend(); ++it) {
+        SideToolWindowEntry* entry = ensureToolWindowEntry(it.key());
+        if (entry && entry->anchor != it.value()) {
+            moveToolWindow(it.key(), it.value());
         }
     }
     m_restoringToolWindowLayout = false;
@@ -2801,6 +3807,12 @@ QString MainWindow::anchorLabel(const QString& anchor) const
     }
     if (anchor == QStringLiteral("right")) {
         return tr("Right Top");
+    }
+    if (anchor == QStringLiteral("bottom")) {
+        return tr("Bottom Left");
+    }
+    if (anchor == QStringLiteral("bottom-split")) {
+        return tr("Bottom Right");
     }
     return anchor;
 }
@@ -2829,14 +3841,12 @@ void MainWindow::showToolWindow(QWidget* page)
         }
     }
 
-    for (QTabWidget* tabs : {m_bottomLeftTabs, m_toolWindowTabs}) {
-        if (!tabs) {
-            continue;
-        }
-        const int index = tabs->indexOf(page);
+    if (m_bottomTabs) {
+        const int index = m_bottomTabs->indexOf(page);
         if (index >= 0) {
-            tabs->setCurrentIndex(index);
-            tabs->show();
+            setBottomToolWindowCollapsed(false);
+            m_bottomTabs->setCurrentIndex(index);
+            m_bottomTabs->show();
             updateStripeState();
             return;
         }
@@ -2860,14 +3870,256 @@ void MainWindow::updateStripeState()
 {
     for (const SideToolWindowEntry& entry : m_sideToolWindows) {
         if (entry.button) {
-            entry.button->setChecked(entry.floating ||
-                                     (!entry.area->isHidden() && entry.area->currentWidget() == entry.panel));
+            entry.button->setChecked(isToolWindowActive(entry));
+        }
+        if (QAction* action = m_toolWindowActions.value(entry.id)) {
+            action->setChecked(entry.button && entry.button->isChecked());
         }
     }
 
-    if (m_gitStripeButton) {
-        m_gitStripeButton->setChecked(m_toolWindowTabs && m_toolWindowTabs->currentWidget() == m_gitPanel);
+    const bool bottomVisible = m_bottomTabs && !m_bottomTabs->isHidden() && !m_bottomCollapsed;
+    const auto setBottomButtonChecked = [this, bottomVisible](QToolButton* button, QWidget* page) {
+        if (button) {
+            button->setChecked(bottomVisible && m_bottomTabs && page && m_bottomTabs->currentWidget() == page);
+        }
+    };
+    if (m_gitStripeButton && !sideEntry(QStringLiteral("git"))) {
+        setBottomButtonChecked(m_gitStripeButton, m_gitPanel);
     }
+    setBottomButtonChecked(m_terminalStripeButton, m_terminal);
+    setBottomButtonChecked(m_runStripeButton, m_runPanel);
+    setBottomButtonChecked(m_debugStripeButton, m_debugPanel);
+
+    updateLeftDockCollapseState();
+    updateDockCollapseState();
+}
+
+void MainWindow::setBottomToolWindowCollapsed(bool collapsed)
+{
+    if (!m_bottomTabs || !m_centerSplitter || collapsed == m_bottomCollapsed) {
+        return;
+    }
+
+    QList<int> sizes = m_centerSplitter->sizes();
+    if (sizes.size() != 3) {
+        return;
+    }
+
+    m_bottomCollapsed = collapsed;
+    if (collapsed) {
+        // Before the first show the splitter has no meaningful geometry yet,
+        // so its sizes must not be remembered as the size to restore later.
+        if (m_centerSplitter->isVisible()) {
+            m_savedCenterSizesBeforeBottomCollapse = sizes;
+        }
+        m_bottomTabs->hide();
+        sizes[1] = qMax(200, sizes.at(1) + sizes.at(2));
+        sizes[2] = 0;
+        m_centerSplitter->setSizes(sizes);
+    } else {
+        m_bottomTabs->show();
+        if (!m_savedCenterSizesBeforeBottomCollapse.isEmpty()) {
+            m_centerSplitter->setSizes(m_savedCenterSizesBeforeBottomCollapse);
+        } else {
+            QList<int> current = m_centerSplitter->sizes();
+            if (current.size() == 3) {
+                const int total = current.at(0) + current.at(1) + current.at(2);
+                const int bottom = qMin(bottomToolWindowDefaultHeight(total), total / 2);
+                current[2] = bottom;
+                current[1] = qMax(100, total - current.at(0) - bottom);
+                m_centerSplitter->setSizes(current);
+            }
+        }
+    }
+
+    updateBottomToggle();
+    updateStripeState();
+}
+
+void MainWindow::updateBottomToggle()
+{
+    if (!m_bottomToggleButton) {
+        return;
+    }
+    m_bottomToggleButton->setIcon(
+        IconRegistry::instance().icon(m_bottomCollapsed ? QStringLiteral("up") : QStringLiteral("down")));
+    m_bottomToggleButton->setToolTip(m_bottomCollapsed ? tr("Show Bottom Tool Windows")
+                                                       : tr("Hide Bottom Tool Windows"));
+    m_bottomToggleButton->setAccessibleName(m_bottomToggleButton->toolTip());
+}
+
+void MainWindow::updateLeftDockCollapseState()
+{
+    if (!m_leftDockSplitter || !m_mainSplitter) {
+        return;
+    }
+
+    const bool leftEmpty =
+        (!m_leftTopArea || m_leftTopArea->isHidden()) && (!m_leftBottomArea || m_leftBottomArea->isHidden());
+    if (leftEmpty == m_leftDockCollapsed) {
+        return;
+    }
+
+    QWidget* leftSplitter = m_leftDockSplitter->widget(1);
+    QList<int> mainSizes = m_mainSplitter->sizes();
+    if (mainSizes.size() != 3) {
+        return;
+    }
+
+    QWidget* leftStripe = m_leftDockSplitter->widget(0);
+    QVBoxLayout* stripeLayout = m_stripeLayouts.value(QStringLiteral("left"));
+
+    if (leftEmpty) {
+        m_savedLeftDockSizes = m_leftDockSplitter->sizes();
+        m_savedMainSizesForLeft = mainSizes;
+        if (leftSplitter) {
+            leftSplitter->hide();
+            leftSplitter->setMinimumWidth(0);
+        }
+        m_leftDockSplitter->setChildrenCollapsible(true);
+
+        constexpr int kCollapsedStripeWidth = 28;
+        if (m_leftDock) {
+            m_leftDock->setMaximumWidth(kCollapsedStripeWidth + 1);
+        }
+        if (leftStripe) {
+            leftStripe->setMinimumWidth(kCollapsedStripeWidth);
+            leftStripe->setMaximumWidth(kCollapsedStripeWidth);
+        }
+        if (stripeLayout) {
+            stripeLayout->setContentsMargins(0, 4, 2, 4);
+            for (int index = 0; index < stripeLayout->count(); ++index) {
+                if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
+                    stripeLayout->setAlignment(item, Qt::AlignLeft);
+                }
+            }
+        }
+        m_leftDockSplitter->setSizes({kCollapsedStripeWidth, 0});
+
+        const int target = kCollapsedStripeWidth + 1;
+        const int delta = mainSizes.at(0) - target;
+        mainSizes[0] = target;
+        mainSizes[1] = qMax(200, mainSizes.at(1) + delta);
+        m_mainSplitter->setSizes(mainSizes);
+        m_leftDockCollapsed = true;
+        return;
+    }
+
+    if (m_leftDock) {
+        m_leftDock->setMaximumWidth(QWIDGETSIZE_MAX);
+    }
+    if (leftSplitter) {
+        leftSplitter->show();
+    }
+    if (leftStripe) {
+        leftStripe->setMinimumWidth(40);
+        leftStripe->setMaximumWidth(96);
+    }
+    if (stripeLayout) {
+        stripeLayout->setContentsMargins(4, 4, 4, 4);
+        for (int index = 0; index < stripeLayout->count(); ++index) {
+            if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
+                stripeLayout->setAlignment(item, {});
+            }
+        }
+    }
+    if (!m_savedLeftDockSizes.isEmpty()) {
+        m_leftDockSplitter->setSizes(m_savedLeftDockSizes);
+    }
+
+    const int savedLeft = m_savedMainSizesForLeft.value(0, mainSizes.at(0));
+    const int delta = savedLeft - mainSizes.at(0);
+    mainSizes[0] = savedLeft;
+    mainSizes[1] = qMax(200, mainSizes.at(1) - delta);
+    m_mainSplitter->setSizes(mainSizes);
+    m_leftDockCollapsed = false;
+}
+
+void MainWindow::updateDockCollapseState()
+{
+    if (!m_rightDockSplitter || !m_mainSplitter) {
+        return;
+    }
+
+    const bool rightEmpty =
+        (!m_rightTopArea || m_rightTopArea->isHidden()) && (!m_rightBottomArea || m_rightBottomArea->isHidden());
+    if (rightEmpty == m_rightDockCollapsed) {
+        return;
+    }
+
+    QWidget* rightSplitter = m_rightDockSplitter->widget(0);
+    QList<int> mainSizes = m_mainSplitter->sizes();
+    if (mainSizes.size() != 3) {
+        return;
+    }
+
+    QWidget* rightStripe = m_rightDockSplitter->widget(1);
+    QVBoxLayout* stripeLayout = m_stripeLayouts.value(QStringLiteral("right"));
+
+    if (rightEmpty) {
+        m_savedRightDockSizes = m_rightDockSplitter->sizes();
+        m_savedMainSizesForRight = mainSizes;
+        if (rightSplitter) {
+            rightSplitter->hide();
+            rightSplitter->setMinimumWidth(0);
+        }
+        m_rightDockSplitter->setChildrenCollapsible(true);
+
+        constexpr int kCollapsedStripeWidth = 28;
+        if (m_rightDock) {
+            m_rightDock->setMaximumWidth(kCollapsedStripeWidth + 1);
+        }
+        if (rightStripe) {
+            rightStripe->setMinimumWidth(kCollapsedStripeWidth);
+            rightStripe->setMaximumWidth(kCollapsedStripeWidth);
+        }
+        if (stripeLayout) {
+            stripeLayout->setContentsMargins(2, 4, 0, 4);
+            for (int index = 0; index < stripeLayout->count(); ++index) {
+                if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
+                    stripeLayout->setAlignment(item, Qt::AlignRight);
+                }
+            }
+        }
+        m_rightDockSplitter->setSizes({0, kCollapsedStripeWidth});
+
+        const int target = kCollapsedStripeWidth + 1;
+        const int delta = mainSizes.at(2) - target;
+        mainSizes[2] = target;
+        mainSizes[1] = qMax(200, mainSizes.at(1) + delta);
+        m_mainSplitter->setSizes(mainSizes);
+        m_rightDockCollapsed = true;
+        return;
+    }
+
+    if (m_rightDock) {
+        m_rightDock->setMaximumWidth(QWIDGETSIZE_MAX);
+    }
+    if (rightSplitter) {
+        rightSplitter->show();
+    }
+    if (rightStripe) {
+        rightStripe->setMinimumWidth(kRightStripeWidth);
+        rightStripe->setMaximumWidth(96);
+    }
+    if (stripeLayout) {
+        stripeLayout->setContentsMargins(4, 4, 4, 4);
+        for (int index = 0; index < stripeLayout->count(); ++index) {
+            if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
+                stripeLayout->setAlignment(item, {});
+            }
+        }
+    }
+    if (!m_savedRightDockSizes.isEmpty()) {
+        m_rightDockSplitter->setSizes(m_savedRightDockSizes);
+    }
+
+    const int savedRight = m_savedMainSizesForRight.value(2, mainSizes.at(2));
+    const int delta = savedRight - mainSizes.at(2);
+    mainSizes[2] = savedRight;
+    mainSizes[1] = qMax(200, mainSizes.at(1) - delta);
+    m_mainSplitter->setSizes(mainSizes);
+    m_rightDockCollapsed = false;
 }
 
 void MainWindow::toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header)
@@ -2887,7 +4139,7 @@ void MainWindow::toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, 
     m_savedMainSizes = m_mainSplitter->sizes();
     m_savedCenterSizes = m_centerSplitter->sizes();
     m_savedCenterHidden = m_centerSplitter->isHidden();
-    m_savedBottomHidden = m_bottomSplitter && m_bottomSplitter->isHidden();
+    m_savedBottomHidden = m_bottomTabs && m_bottomTabs->isHidden();
     m_savedAreaVisibility.clear();
     for (QStackedWidget* candidate : {m_leftTopArea, m_leftBottomArea, m_rightTopArea, m_rightBottomArea}) {
         if (candidate) {
@@ -2946,8 +4198,8 @@ void MainWindow::restoreMaximizedToolWindow()
     if (m_centerSplitter) {
         m_centerSplitter->setVisible(!m_savedCenterHidden);
     }
-    if (m_bottomSplitter) {
-        m_bottomSplitter->setVisible(!m_savedBottomHidden);
+    if (m_bottomTabs) {
+        m_bottomTabs->setVisible(!m_savedBottomHidden);
     }
     if (m_leftDock) {
         m_leftDock->show();
@@ -3006,28 +4258,36 @@ void MainWindow::refreshPluginContributions()
     QAction* manage = m_pluginsMenu->addAction(tr("Manage Plugins..."));
     connect(manage, &QAction::triggered, this, &MainWindow::openSettings);
 
-    const auto applyIcon = [this](const QString& name, QAction* action, QStyle::StandardPixmap fallback) {
-        QIcon icon = m_pluginManager->icon(name);
-        if (icon.isNull()) {
-            icon = style()->standardIcon(fallback);
-        }
-        action->setIcon(icon);
+    const QPointer<MainWindow> window(this);
+    IconRegistry::instance().setPluginIconResolver([window](const QString& name) {
+        return window && window->m_pluginManager ? window->m_pluginManager->icon(name) : QIcon();
+    });
+
+    const auto applyIcon = [](const QString& name, QAction* action, QStyle::StandardPixmap fallback) {
+        action->setIcon(IconRegistry::instance().icon(name, fallback));
     };
 
     applyIcon(QStringLiteral("new"), m_newAction, QStyle::SP_FileIcon);
     applyIcon(QStringLiteral("open"), m_openAction, QStyle::SP_DialogOpenButton);
+    applyIcon(QStringLiteral("openFolder"), m_openFolderAction, QStyle::SP_DirOpenIcon);
     applyIcon(QStringLiteral("save"), m_saveAction, QStyle::SP_DialogSaveButton);
+    applyIcon(QStringLiteral("undo"), m_undoAction, QStyle::SP_ArrowBack);
+    applyIcon(QStringLiteral("redo"), m_redoAction, QStyle::SP_ArrowForward);
     applyIcon(QStringLiteral("find"), m_findAction, QStyle::SP_FileDialogContentsView);
-    applyIcon(QStringLiteral("run"), m_runAction, QStyle::SP_MediaPlay);
-    applyIcon(QStringLiteral("debug"), m_startDebugAction, QStyle::SP_ComputerIcon);
+    if (m_runAction) {
+        applyIcon(QStringLiteral("run"), m_runAction, QStyle::SP_MediaPlay);
+    }
+    if (m_startDebugAction) {
+        applyIcon(QStringLiteral("debug"), m_startDebugAction, QStyle::SP_ComputerIcon);
+    }
     applyIcon(QStringLiteral("settings"), m_settingsAction, QStyle::SP_FileDialogDetailedView);
 
-    if (m_toolWindowTabs) {
+    if (m_bottomTabs) {
         const auto widgets = m_pluginToolWidgets;
         for (QWidget* widget : widgets) {
-            const int index = m_toolWindowTabs->indexOf(widget);
+            const int index = m_bottomTabs->indexOf(widget);
             if (index >= 0) {
-                m_toolWindowTabs->removeTab(index);
+                m_bottomTabs->removeTab(index);
             }
             widget->deleteLater();
         }
@@ -3038,8 +4298,8 @@ void MainWindow::refreshPluginContributions()
                 continue;
             }
             for (const PluginToolWindow& toolWindow : plugin.toolWindows) {
-                auto* widget = new PluginToolWindowWidget(m_pluginManager, toolWindow.commandId, m_toolWindowTabs);
-                m_toolWindowTabs->addTab(widget, toolWindow.title.isEmpty() ? toolWindow.id : toolWindow.title);
+                auto* widget = new PluginToolWindowWidget(m_pluginManager, toolWindow.commandId, m_bottomTabs);
+                m_bottomTabs->addTab(widget, toolWindow.title.isEmpty() ? toolWindow.id : toolWindow.title);
                 m_pluginToolWidgets.append(widget);
             }
         }

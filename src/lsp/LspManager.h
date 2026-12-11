@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 
 class QTimer;
@@ -40,7 +41,16 @@ public:
     void requestReferences(const QString& path, int line, int character);
     void requestRename(const QString& path, int line, int character, const QString& newName);
 
+    void restartLanguage(const QString& languageId);
+    void setLanguageEnabled(const QString& languageId, bool enabled);
+
+    // Language ids served by the same language server. vtsls serves both
+    // JavaScript and TypeScript, so enabling or disabling one affects both.
+    static QStringList serverLanguageIds(const QString& languageId);
+
+    QStringList activeLanguages() const;
     QString statusForPath(const QString& path) const;
+    bool isServerMissing(const QString& path) const;
 
 signals:
     void diagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
@@ -55,6 +65,7 @@ signals:
     void referencesReady(const QString& path, const QVector<SourceLocation>& locations);
     void renameReady(const QString& path, const WorkspaceEdit& edit);
     void statusChanged(const QString& path, const QString& status);
+    void languageServerMissing(const QString& path, const QString& languageId, const QStringList& candidates);
     void logMessage(const QString& message);
 
 private:
@@ -62,6 +73,7 @@ private:
     {
         QString clientKey;
         QString languageId;
+        QString text;
     };
 
     QString clientKey(const QString& languageId, const QString& rootPath) const;
@@ -76,6 +88,7 @@ private:
     QHash<QString, DocumentBinding> m_documents;
     QHash<QString, int> m_clientDocumentCounts;
     QHash<QString, QString> m_status;
+    QSet<QString> m_missingServers;
     QString m_workspaceRoot;
 };
 

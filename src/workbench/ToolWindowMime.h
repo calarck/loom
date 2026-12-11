@@ -6,5 +6,6 @@
 namespace loom {
 
 inline constexpr char kToolWindowMimeType[] = "application/x-loom-toolwindow";
+inline constexpr char kToolWindowSourceMimeType[] = "application/x-loom-toolwindow-source";
 
 } // namespace loom

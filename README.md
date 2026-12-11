@@ -1,5 +1,11 @@
 # Loom IDE
 
+**English** | 中文
+
+Loom IDE is a lightweight, IDEA-style IDE built natively with **Qt 6 Widgets / C++20**.
+There is no WebView and no JavaScript UI runtime. It is Node.js / Python first and
+integrates ACP AI agents natively.
+
 一个使用 **Qt 6 Widgets / C++20** 原生实现的、IDEA 风格的轻量 IDE。
 无 WebView、无 JavaScript UI 运行时，Node.js / Python 优先，原生接入 ACP AI Agent。
 
@@ -152,7 +158,14 @@ src/
 └── workbench/    # 主窗口、主题
 ```
 
-## 许可证
+## License / 许可证
 
-GPL-3.0-or-later，见 [LICENSE](LICENSE)。
+Loom IDE is licensed under the **GNU General Public License v3.0 or later**
+(GPL-3.0-or-later). See [LICENSE](LICENSE) for the full text and
+[NOTICE](NOTICE) for third-party components.
+
+Loom IDE 采用 **GNU 通用公共许可证第 3 版或更高版本**（GPL-3.0-or-later），
+完整文本见 [LICENSE](LICENSE)，第三方组件说明见 [NOTICE](NOTICE)。
+
 本项目与 JetBrains、Qt Company 无从属关系；IntelliJ IDEA 与 Qt 分别是其权利人的商标。
+Loom IDE is not affiliated with or endorsed by JetBrains or The Qt Company.

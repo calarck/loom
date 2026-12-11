@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 namespace loom {
 
@@ -16,18 +17,33 @@ struct ProjectSession
     QString activeFile;
 };
 
+/// A run configuration persisted across sessions (file runs and edited ones).
+struct StoredRunConfiguration
+{
+    QString id;
+    QString name;
+    QString type;
+    QString program;
+    QStringList arguments;
+    QString workingDirectory;
+};
+
 struct Settings
 {
     QString theme = QStringLiteral("dark");
     QString language = QStringLiteral("en");
+    bool reducedMotion = false;
     QString keymap = QStringLiteral("idea");
     QHash<QString, QString> keyOverrides;
+    QHash<QString, QString> themeOverrides;
+    QString importedThemeName;
     QString editorFontFamily;
     int editorFontSize = 11;
     int tabSize = 4;
     int terminalFontSize = 11;
     QHash<QString, QString> lspServerOverrides;
-    bool agentUseWorktree = true;
+    QStringList disabledLspLanguages;
+    bool agentUseWorktree = false;
     bool mcpEnabled = true;
     int mcpPort = 26371;
     QString updateUrl;
@@ -37,13 +53,21 @@ struct Settings
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;
+    QHash<QString, QString> projectInterpreters;
+    QHash<QString, QString> projectNodeVersions;
+    QHash<QString, QString> projectPackageManagers;
     QHash<QString, QString> toolWindowAnchors;
     QHash<QString, QHash<QString, QString>> toolWindowLayouts;
     QString activeToolWindowLayout;
-    int leftStripeWidth = 58;
-    int rightStripeWidth = 58;
+    int leftStripeWidth = 40;
+    int rightStripeWidth = 40;
+    QVector<StoredRunConfiguration> runConfigurations;
+    QString lastRunConfigurationId;
     QHash<QString, ProjectSession> projectSessions;
 };
+
+/// The Node.js executable configured for a project, if it still exists.
+QString projectNodeExecutable(const Settings& settings, const QString& projectRoot);
 
 class SettingsService : public QObject
 {

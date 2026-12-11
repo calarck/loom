@@ -3,6 +3,9 @@
 
 #include "run/RunService.h"
 
+#include "core/NodeRuntime.h"
+#include "settings/Settings.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -15,22 +18,37 @@
 
 namespace {
 
-QString pythonInterpreter(const QString& projectRoot)
+QString resolveExecutable(const QString& program, const QStringList& pathEntries)
 {
-    const QStringList candidates{
-        projectRoot + QStringLiteral("/.venv/bin/python"),
-        projectRoot + QStringLiteral("/venv/bin/python"),
-    };
-    for (const QString& candidate : candidates) {
-        if (QFileInfo(candidate).isExecutable()) {
-            return candidate;
+    if (program.isEmpty() || program.contains(QLatin1Char('/'))) {
+        return program;
+    }
+
+#ifdef Q_OS_WIN
+    const QStringList suffixes{QString(), QStringLiteral(".cmd"), QStringLiteral(".exe"), QStringLiteral(".bat")};
+#else
+    const QStringList suffixes{QString()};
+#endif
+
+    for (const QString& directory : pathEntries) {
+        for (const QString& suffix : suffixes) {
+            const QString candidate = QDir(directory).filePath(program + suffix);
+            if (QFileInfo(candidate).isExecutable()) {
+                return candidate;
+            }
         }
     }
-    return QStandardPaths::findExecutable(QStringLiteral("python3"));
+    return program;
 }
 
 QString packageManager(const QString& projectRoot)
 {
+    const QString configured = loom::SettingsService::instance().settings().projectPackageManagers.value(
+        QFileInfo(projectRoot).canonicalFilePath());
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+
     if (QFileInfo::exists(projectRoot + QStringLiteral("/pnpm-lock.yaml"))) {
         return QStringLiteral("pnpm");
     }
@@ -59,6 +77,44 @@ QString stripAnsiSequences(const QString& text)
     return result;
 }
 
+QString pythonInterpreterForProject(const QString& projectRoot)
+{
+    const QString configured =
+        SettingsService::instance().settings().projectInterpreters.value(QFileInfo(projectRoot).canonicalFilePath());
+    if (!configured.isEmpty() && QFileInfo(configured).isExecutable()) {
+        return configured;
+    }
+
+    const QStringList candidates{
+        projectRoot + QStringLiteral("/.venv/bin/python"),
+        projectRoot + QStringLiteral("/venv/bin/python"),
+    };
+    for (const QString& candidate : candidates) {
+        if (QFileInfo(candidate).isExecutable()) {
+            return candidate;
+        }
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("python3"));
+}
+
+QString nodeExecutableForProject(const QString& projectRoot)
+{
+    const QString configured = projectNodeExecutable(SettingsService::instance().settings(), projectRoot);
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+
+    const QString fromPath = QStandardPaths::findExecutable(QStringLiteral("node"));
+    if (!fromPath.isEmpty()) {
+        return fromPath;
+    }
+
+    // GUI launches often lack the shell's nvm/fnm PATH, so fall back to the
+    // Node installations found on disk.
+    const QVector<NodeInstallation> installations = detectNodeInstallations(QDir::homePath());
+    return installations.isEmpty() ? QString() : installations.first().executable;
+}
+
 QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot)
 {
     QVector<RunConfiguration> configurations;
@@ -81,7 +137,7 @@ QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot)
         }
     }
 
-    const QString python = pythonInterpreter(projectRoot);
+    const QString python = pythonInterpreterForProject(projectRoot);
     if (!python.isEmpty()) {
         if (QFileInfo::exists(projectRoot + QStringLiteral("/main.py"))) {
             configurations.append(RunConfiguration{QStringLiteral("python:main"),
@@ -154,7 +210,20 @@ void RunService::run(const RunConfiguration& configuration)
 
     m_running = true;
     m_process->setWorkingDirectory(configuration.workingDirectory);
-    m_process->start(configuration.program, configuration.arguments);
+
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    QStringList pathEntries =
+        environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    const QString node = nodeExecutableForProject(configuration.workingDirectory);
+    if (!node.isEmpty()) {
+        pathEntries.prepend(nodeBinDirectory(node));
+        environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
+    }
+    m_process->setProcessEnvironment(environment);
+
+    // Resolve tools such as pnpm/npm against the PATH we are about to give the
+    // child, not the (often smaller) PATH of the GUI process.
+    m_process->start(resolveExecutable(configuration.program, pathEntries), configuration.arguments);
     emit runStarted(configuration.name);
     emit outputReady(
         QStringLiteral("$ %1 %2\n").arg(configuration.program, configuration.arguments.join(QLatin1Char(' '))));

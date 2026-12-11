@@ -242,6 +242,12 @@ QVector<QVector<SyntaxSpan>> TreeSitterHighlighter::spansFromTree(SyntaxLanguage
 
 void TreeSitterHighlighter::scheduleParse()
 {
+    // Applying formats dirties the document and emits contentsChanged again;
+    // re-parsing for our own highlighting output would loop forever.
+    if (m_applyingHighlight) {
+        return;
+    }
+
     ++m_generation;
     if (m_language) {
         m_timer->start();
@@ -285,7 +291,9 @@ void TreeSitterHighlighter::onParseFinished()
         result->tree = nullptr;
         m_lastText = result->text;
         m_lines = result->lines;
+        m_applyingHighlight = true;
         rehighlight();
+        m_applyingHighlight = false;
     }
 
     if (m_pending) {

@@ -24,6 +24,8 @@ struct LspServerConfig
     QString displayName;
     QString program;
     QStringList arguments;
+    QStringList extraSearchPaths;
+    QString pythonInterpreter;
     QString rootPath;
 };
 
@@ -39,7 +41,7 @@ public:
     bool isReady() const;
     const LspServerConfig& config() const;
 
-    void openDocument(const QString& path, const QString& text);
+    void openDocument(const QString& path, const QString& text, const QString& languageId = QString());
     void changeDocument(const QString& path, const QString& text);
     void saveDocument(const QString& path, const QString& text);
     void closeDocument(const QString& path);
@@ -96,11 +98,17 @@ private:
     QJsonObject positionParams(const QString& path, int line, int character) const;
     void replyToServer(const QJsonValue& id, const QJsonValue& result);
 
+    struct PendingOpen
+    {
+        QString text;
+        QString languageId;
+    };
+
     LspServerConfig m_config;
     JsonRpcTransport* m_transport = nullptr;
     QHash<int, ResponseHandler> m_pending;
     QHash<QString, int> m_lastRequestByKey;
-    QHash<QString, QString> m_pendingOpens;
+    QHash<QString, PendingOpen> m_pendingOpens;
     QHash<QString, QString> m_lastSentText;
     QHash<QString, int> m_versions;
     QSet<QString> m_opened;

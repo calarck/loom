@@ -15,7 +15,9 @@
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QHash>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -63,6 +65,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName(QStringLiteral("Loom"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QCoreApplication::setOrganizationName(QStringLiteral("Loom IDE contributors"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/loom.svg")));
 
     if (QStyle* fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
         QApplication::setStyle(fusion);
@@ -156,11 +159,19 @@ int main(int argc, char* argv[])
     }
 
     loom::MainWindow window(!arguments.contains(QStringLiteral("--smoke-test")));
-    window.show();
+    if (arguments.contains(QStringLiteral("--smoke-test"))) {
+        window.show();
+    } else {
+        window.showMaximized();
+    }
 
     for (int i = 1; i < arguments.size(); ++i) {
         if (!arguments.at(i).startsWith(QLatin1Char('-'))) {
-            window.openPath(arguments.at(i));
+            if (QFileInfo(arguments.at(i)).isDir()) {
+                window.openFolderPath(arguments.at(i));
+            } else {
+                window.openPath(arguments.at(i));
+            }
             break;
         }
     }

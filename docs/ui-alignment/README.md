@@ -1,8 +1,9 @@
 # UI Alignment Workspace
 
-Status: **Phase 0 complete, Phase 1 in progress**. Loom now exports 96 token fields
-(57 workbench + 39 syntax), has a metrics contract with Qt Test assertions, and a
-six-anchor tool-window layout. See `docs/UI_ALIGNMENT_PLAN.md`.
+Status: **Phase 0 complete, Phase 1 in progress**. Loom now exports 110 token fields
+including terminal ANSI, status-bar, diff/VCS and motion values, has a metrics contract
+with Qt Test assertions, a six-anchor tool-window layout with cross-anchor drag and drop,
+and imports IntelliJ editor schemes. See `docs/UI_ALIGNMENT_PLAN.md`.
 
 Reference: OpenIDEA 0.1.58 (`/home/catkic/Documents/projects/qt/openidea-main`, Apache-2.0).
 Target: Loom's Qt workbench.
@@ -60,7 +61,7 @@ python3 scripts/compare_ui_tokens.py \
 
 ## Comparison procedure
 
-1. **Metrics first**: assert fixed sizes (stripe 58 px, island gap 6 px, status bar 32 px, tab 28/38 px, rows 24 px, controls 28 px).
+1. **Metrics first**: assert fixed sizes (stripe 40 px, island gap 6 px, status bar 32 px, tab 28/38 px, rows 24 px, controls 28 px).
 2. **Tokens second**: compare semantic colours against `TOKEN_INVENTORY.md`; explain every deviation.
 3. **Screenshots third**: same size, theme and zoom; compare layout boxes before raw pixels. Qt and WebView font rendering will differ.
 4. **Behaviour last**: run the tool-window checklist (show/hide, switch, move, split, maximize, layout restore).
@@ -73,7 +74,7 @@ Append deviations here (or in a per-phase file) instead of silently accepting th
 
 | ID | Area | Reference | Loom | Reason | Status |
 |---|---|---|---|---|---|
-| D-001 | Tool window anchors | 6 anchors with splits | Left/right stacks + bottom tabs | Not yet implemented | Open |
+| D-001 | Tool window anchors | 6 anchors with splits | 6 anchors; bottom uses two tab groups instead of stacked split areas | Bottom tab groups are the Qt equivalent of the two bottom split areas | Partially resolved |
 | D-002 | Title bar | Custom overlay title bar | Native frame + toolbar island | Platform work pending | Open |
 | D-003 | Editor rendering | CodeMirror 6 | `QPlainTextEdit` | Different editor core; chrome only | Accepted |
 

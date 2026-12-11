@@ -62,6 +62,7 @@ private:
     QByteArray m_lastText;
     quint64 m_generation = 0;
     bool m_pending = false;
+    bool m_applyingHighlight = false;
 };
 
 } // namespace loom

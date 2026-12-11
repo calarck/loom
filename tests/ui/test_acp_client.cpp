@@ -4,6 +4,7 @@
 #include "acp/AcpClient.h"
 
 #include <QFile>
+#include <QImage>
 #include <QJsonValue>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -31,6 +32,11 @@ void TestAcpClient::promptPermissionAndFileRead()
     file.write("print('hi')\n");
     file.close();
 
+    const QString imagePath = dir.filePath(QStringLiteral("sample.png"));
+    QImage image(2, 2, QImage::Format_ARGB32);
+    image.fill(Qt::green);
+    QVERIFY(image.save(imagePath));
+
     AcpAgentConfig config;
     config.id = QStringLiteral("mock");
     config.name = QStringLiteral("Mock Agent");
@@ -47,13 +53,17 @@ void TestAcpClient::promptPermissionAndFileRead()
 
     QCOMPARE(client.availableModels().size(), 2);
     QCOMPARE(client.availableModes().size(), 2);
+    QCOMPARE(client.availableThoughtLevels().size(), 3);
     QCOMPARE(client.currentModelId(), QStringLiteral("mock-model"));
     QCOMPARE(client.currentModeId(), QStringLiteral("mock-mode"));
+    QCOMPARE(client.currentThoughtLevelId(), QStringLiteral("medium"));
 
     client.setModel(QStringLiteral("mock-model-2"));
     QTRY_COMPARE_WITH_TIMEOUT(client.currentModelId(), QStringLiteral("mock-model-2"), 5000);
     client.setMode(QStringLiteral("mock-mode-2"));
     QTRY_COMPARE_WITH_TIMEOUT(client.currentModeId(), QStringLiteral("mock-mode-2"), 5000);
+    client.setThoughtLevel(QStringLiteral("high"));
+    QTRY_COMPARE_WITH_TIMEOUT(client.currentThoughtLevelId(), QStringLiteral("high"), 5000);
 
     QSignalSpy messageChunks(&client, &AcpClient::messageChunk);
     QSignalSpy fileReads(&client, &AcpClient::fileRead);
@@ -73,8 +83,13 @@ void TestAcpClient::promptPermissionAndFileRead()
     connect(&client, &AcpClient::subagentUpdate, this,
             [&subagentUpdates](const QJsonObject& update) { subagentUpdates.append(update); });
 
-    client.sendPrompt(QStringLiteral("hello"));
+    client.sendPrompt(QStringLiteral("hello"), {imagePath});
     QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 0, 10000);
+    QStringList chunkTexts;
+    for (const QList<QVariant>& arguments : messageChunks) {
+        chunkTexts.append(arguments.at(0).toString());
+    }
+    QVERIFY2(chunkTexts.contains(QStringLiteral("images:1")), qPrintable(chunkTexts.join(QStringLiteral(" | "))));
     QTRY_VERIFY_WITH_TIMEOUT(subagentUpdates.size() >= 3, 10000);
     QCOMPARE(subagentUpdates.first().value(QStringLiteral("sessionUpdate")).toString(),
              QStringLiteral("subagent_started"));

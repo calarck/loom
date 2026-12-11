@@ -10,18 +10,21 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPair>
+#include <QSet>
 #include <QString>
 
 class QAction;
 class QCloseEvent;
 class QFileSystemModel;
 class QFrame;
+class QCheckBox;
 class QDialog;
 class QLabel;
 class QListWidget;
 class QMenu;
 class QModelIndex;
 class QShowEvent;
+class QSpacerItem;
 class QSplitter;
 class QStackedWidget;
 class QTabWidget;
@@ -65,6 +68,7 @@ public:
     void renameToolWindowLayout(const QString& from, const QString& to);
     void deleteToolWindowLayout(const QString& name);
     void openProjectIndex(const QModelIndex& index);
+    void showProjectTreeContextMenu(const QPoint& position);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -79,11 +83,13 @@ private:
     void createMenus();
     void createCentralArea();
     void createStatusBar();
+    void updateRunConfigurationLabel(const QString& name);
 
     CodeEditor* currentEditor() const;
     void newFile();
     void openFile();
     void openFolder();
+    void openFolderInNewWindow(const QString& path);
     bool saveFile();
     bool saveFileAs();
     bool maybeSave();
@@ -91,7 +97,7 @@ private:
     void changeEncoding();
     void toggleTheme();
     void showAbout();
-    void openSettings();
+    void openSettings(int category = 0);
     void applyEditorSettings();
     void openSearchEverywhere();
     void checkForUpdates();
@@ -110,6 +116,11 @@ private:
     void applySavedToolWindowLayout();
     QString anchorLabel(const QString& anchor) const;
     SideToolWindowEntry* sideEntry(const QString& id);
+    SideToolWindowEntry* ensureToolWindowEntry(const QString& id);
+    QTabWidget* tabsForAnchor(const QString& anchor) const;
+    QString anchorForTabs(QTabWidget* tabs) const;
+    bool isToolWindowActive(const SideToolWindowEntry& entry) const;
+    QToolButton* ensureStripeButton(SideToolWindowEntry& entry, const QString& anchor);
     void rebuildLayoutsMenu();
     void rebuildStripeMoreMenu(QMenu* menu, const QString& side);
     void applySavedStripeWidths();
@@ -119,6 +130,10 @@ private:
     Qt::Edges resizeEdgesAt(const QPoint& position) const;
     void showToolWindow(QWidget* page);
     void updateStripeState();
+    void updateDockCollapseState();
+    void updateLeftDockCollapseState();
+    void setBottomToolWindowCollapsed(bool collapsed);
+    void updateBottomToggle();
     void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
     void restoreMaximizedToolWindow();
     bool restoreSession();
@@ -150,6 +165,12 @@ private:
 
     void updateWindowTitle();
     void updateStatusBar();
+    void updateLspLabelAffordance(const QString& path);
+    void showLspMenu();
+    void updatePythonLabel();
+    void selectPythonInterpreter();
+    void updateNodeLabel();
+    void showNodeMenu();
     void updateBreadcrumb();
     QString languageForPath(const QString& path) const;
 
@@ -158,6 +179,7 @@ private:
     ActionRegistry* m_actionRegistry = nullptr;
     PluginManager* m_pluginManager = nullptr;
     LspManager* m_lspManager = nullptr;
+    QSet<QString> m_notifiedMissingLsp;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;
     RunPanel* m_runPanel = nullptr;
@@ -169,6 +191,8 @@ private:
     NotificationsPanel* m_notificationsPanel = nullptr;
     QMenu* m_pluginsMenu = nullptr;
     QMenu* m_recentProjectsMenu = nullptr;
+    QMenu* m_viewMenu = nullptr;
+    QHash<QString, QAction*> m_toolWindowActions;
     QMenu* m_layoutsMenu = nullptr;
     QVector<QWidget*> m_pluginToolWidgets;
     QStackedWidget* m_leftTopArea = nullptr;
@@ -195,6 +219,7 @@ private:
         QWidget* panel = nullptr;
         QToolButton* button = nullptr;
         QStackedWidget* area = nullptr;
+        QTabWidget* tabs = nullptr;
         QString anchor;
         QDialog* floating = nullptr;
     };
@@ -205,6 +230,12 @@ private:
     QSplitter* m_leftDockSplitter = nullptr;
     QSplitter* m_rightDockSplitter = nullptr;
     bool m_stripeWidthsApplied = false;
+    bool m_rightDockCollapsed = false;
+    QList<int> m_savedRightDockSizes;
+    QList<int> m_savedMainSizesForRight;
+    bool m_leftDockCollapsed = false;
+    QList<int> m_savedLeftDockSizes;
+    QList<int> m_savedMainSizesForLeft;
     QWidget* m_titleBar = nullptr;
     QLabel* m_titleLabel = nullptr;
     QToolButton* m_minimizeButton = nullptr;
@@ -212,8 +243,10 @@ private:
     QToolButton* m_closeButton = nullptr;
     bool m_draggingWindow = false;
     QPoint m_windowDragOffset;
-    QSplitter* m_bottomSplitter = nullptr;
-    QTabWidget* m_bottomLeftTabs = nullptr;
+    QTabWidget* m_bottomTabs = nullptr;
+    QToolButton* m_bottomToggleButton = nullptr;
+    QList<int> m_savedCenterSizesBeforeBottomCollapse;
+    bool m_bottomCollapsed = false;
     QWidget* m_projectPanel = nullptr;
     QWidget* m_structurePanel = nullptr;
     QWidget* m_assistantPanel = nullptr;
@@ -221,6 +254,9 @@ private:
     QToolButton* m_projectStripeButton = nullptr;
     QToolButton* m_structureStripeButton = nullptr;
     QToolButton* m_gitStripeButton = nullptr;
+    QToolButton* m_terminalStripeButton = nullptr;
+    QToolButton* m_runStripeButton = nullptr;
+    QToolButton* m_debugStripeButton = nullptr;
     QToolButton* m_aiStripeButton = nullptr;
     QToolButton* m_mcpStripeButton = nullptr;
     QLabel* m_mcpEndpointLabel = nullptr;
@@ -231,7 +267,6 @@ private:
     bool m_restrictedMode = false;
     bool m_sessionEnabled = true;
     bool m_startServices = true;
-    QTabWidget* m_toolWindowTabs = nullptr;
     QTreeView* m_projectTree = nullptr;
     QFileSystemModel* m_projectModel = nullptr;
     QTreeWidget* m_problemsTree = nullptr;
@@ -239,12 +274,17 @@ private:
     QListWidget* m_referencesList = nullptr;
     QHash<QString, QVector<Diagnostic>> m_diagnostics;
 
+    QCheckBox* m_useWorktreeCheck = nullptr;
+
     QLabel* m_positionLabel = nullptr;
     QLabel* m_encodingLabel = nullptr;
     QLabel* m_lineEndingLabel = nullptr;
     QLabel* m_languageLabel = nullptr;
+    QLabel* m_pythonLabel = nullptr;
+    QLabel* m_nodeLabel = nullptr;
     QLabel* m_lspLabel = nullptr;
     QLabel* m_agentLabel = nullptr;
+    QLabel* m_vcsLabel = nullptr;
 
     QAction* m_newAction = nullptr;
     QAction* m_openAction = nullptr;
@@ -267,6 +307,10 @@ private:
     QAction* m_runAction = nullptr;
     QAction* m_runFileAction = nullptr;
     QAction* m_stopAction = nullptr;
+    QToolButton* m_runConfigButton = nullptr;
+    QMenu* m_runConfigMenu = nullptr;
+    QSpacerItem* m_runMirrorSpacer = nullptr;
+    int m_runMirrorBaseWidth = 0;
     QAction* m_settingsAction = nullptr;
     QAction* m_searchEverywhereAction = nullptr;
     QAction* m_checkUpdatesAction = nullptr;

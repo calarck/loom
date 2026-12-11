@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 The Loom IDE contributors -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="#2E9E66"/>
+<path d="M2 6h12M2 9.5h12M6.2 2.5v11M9.8 2.5v11" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="0.9"/>
+</svg>

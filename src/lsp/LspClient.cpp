@@ -13,6 +13,11 @@
 
 namespace {
 
+// Heap limit for vtsls' TypeScript server. vtsls defaults to 3072 MB, which
+// lets V8 grow lazily; 2 GB keeps a large Node project responsive without
+// reserving as much.
+constexpr int kTypeScriptServerMemoryMb = 2048;
+
 QJsonObject lspPositionAt(const QString& text, int offset)
 {
     offset = qBound(0, offset, text.size());
@@ -95,6 +100,7 @@ LspClient::~LspClient() = default;
 bool LspClient::start(QString* errorMessage)
 {
     emit stateChanged(QStringLiteral("starting"));
+    m_transport->setExtraSearchPaths(m_config.extraSearchPaths);
     return m_transport->start(m_config.program, m_config.arguments, m_config.rootPath, errorMessage);
 }
 
@@ -102,14 +108,14 @@ bool LspClient::isReady() const { return m_ready; }
 
 const LspServerConfig& LspClient::config() const { return m_config; }
 
-void LspClient::openDocument(const QString& path, const QString& text)
+void LspClient::openDocument(const QString& path, const QString& text, const QString& languageId)
 {
     if (m_opened.contains(path)) {
         changeDocument(path, text);
         return;
     }
 
-    m_pendingOpens.insert(path, text);
+    m_pendingOpens.insert(path, PendingOpen{text, languageId.isEmpty() ? m_config.languageId : languageId});
     if (m_ready) {
         flushPendingOpens();
     }
@@ -118,7 +124,7 @@ void LspClient::openDocument(const QString& path, const QString& text)
 void LspClient::changeDocument(const QString& path, const QString& text)
 {
     if (!m_opened.contains(path)) {
-        m_pendingOpens.insert(path, text);
+        m_pendingOpens.insert(path, PendingOpen{text, m_config.languageId});
         if (m_ready) {
             flushPendingOpens();
         }
@@ -499,8 +505,19 @@ void LspClient::handleServerRequest(const QJsonObject& message)
     if (method == QStringLiteral("workspace/configuration")) {
         QJsonArray result;
         const QJsonArray items = params.value(QStringLiteral("items")).toArray();
-        for (int i = 0; i < items.size(); ++i) {
-            result.append(QJsonObject{});
+        for (const QJsonValue& value : items) {
+            const QString section = value.toObject().value(QStringLiteral("section")).toString();
+            if (section == QStringLiteral("python") && !m_config.pythonInterpreter.isEmpty()) {
+                result.append(QJsonObject{{QStringLiteral("pythonPath"), m_config.pythonInterpreter}});
+            } else if (section.isEmpty() && m_config.languageId == QStringLiteral("javascript")) {
+                result.append(QJsonObject{
+                    {QStringLiteral("typescript"),
+                     QJsonObject{{QStringLiteral("tsserver"),
+                                  QJsonObject{{QStringLiteral("maxTsServerMemory"), kTypeScriptServerMemoryMb}}}}},
+                });
+            } else {
+                result.append(QJsonObject{});
+            }
         }
         replyToServer(id, result);
         return;
@@ -553,18 +570,18 @@ void LspClient::flushPendingOpens()
 {
     for (auto it = m_pendingOpens.begin(); it != m_pendingOpens.end(); ++it) {
         const QString path = it.key();
-        const QString text = it.value();
+        const PendingOpen& pending = it.value();
         m_opened.insert(path);
         m_versions[path] = 1;
-        m_lastSentText[path] = text;
+        m_lastSentText[path] = pending.text;
 
         sendNotification(
             QStringLiteral("textDocument/didOpen"),
             QJsonObject{
                 {QStringLiteral("textDocument"), QJsonObject{{QStringLiteral("uri"), pathToUri(path)},
-                                                             {QStringLiteral("languageId"), m_config.languageId},
+                                                             {QStringLiteral("languageId"), pending.languageId},
                                                              {QStringLiteral("version"), 1},
-                                                             {QStringLiteral("text"), text}}},
+                                                             {QStringLiteral("text"), pending.text}}},
             });
     }
     m_pendingOpens.clear();

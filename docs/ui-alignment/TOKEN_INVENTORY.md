@@ -10,7 +10,7 @@ Generated from:
 | Metric | Count |
 |---|---|
 | OpenIDEA CSS variables | 490 |
-| Loom exported token fields | 96 |
+| Loom exported token fields | 110 |
 | Reference groups | 59 |
 
 ## OpenIDEA token groups
@@ -131,8 +131,14 @@ Generated from:
 | `ui.controlOff` | `#ff5f6269` | — |
 | `ui.danger` | `#fff57e84` | `--danger` |
 | `ui.diffAdded` | `#ff2f4a34` | — |
+| `ui.diffAddedStrong` | `#ff3d6b46` | — |
 | `ui.diffConflict` | `#ff5a3a1f` | — |
 | `ui.diffDeleted` | `#ff5a2b2b` | — |
+| `ui.diffDeletedStrong` | `#ff7a3a3a` | — |
+| `ui.diffGutterAdded` | `#ff73bd79` | — |
+| `ui.diffGutterDeleted` | `#ffe06c75` | — |
+| `ui.diffGutterModified` | `#ff70aeff` | — |
+| `ui.diffModified` | `#ff4a3a1f` | — |
 | `ui.editorBackground` | `#ff191a1c` | `--bg-app` |
 | `ui.editorCurrentLine` | `#ff1f2024` | `--bg-current-line` |
 | `ui.editorGutter` | `#ff1b1c1f` | `--fg-gutter` |
@@ -152,6 +158,12 @@ Generated from:
 | `ui.searchMatchCurrent` | `#ff5a7a2a` | — |
 | `ui.selection` | `#ff2a4371` | `--radius-selection`, `--palette-selection`, `--bg-editor-selection` |
 | `ui.selectionStrong` | `#ff2e4d89` | — |
+| `ui.statusBar` | `#ff26282c` | `--h-statusbar`, `--statusbar-crumbs-lift` |
+| `ui.statusBarBorder` | `#ff26282c` | — |
+| `ui.statusBarError` | `#fff57e84` | — |
+| `ui.statusBarHover` | `#ff2e2f30` | — |
+| `ui.statusBarText` | `#ff9fa2a8` | — |
+| `ui.statusBarWarning` | `#ffd59637` | — |
 | `ui.stripe` | `#ff26282c` | `--bg-stripe`, `--bg-stripe-hover`, `--fg-stripe-label` |
 | `ui.stripeHover` | `#ff2e2f30` | — |
 | `ui.stripeSelected` | `#ff2a4371` | — |
@@ -174,7 +186,9 @@ Generated from:
 | `ui.vcsAdded` | `#ff73bd79` | — |
 | `ui.vcsConflict` | `#ffde6a66` | — |
 | `ui.vcsDeleted` | `#ff6f737a` | — |
+| `ui.vcsIgnored` | `#ff5f6269` | — |
 | `ui.vcsModified` | `#ff70aeff` | — |
+| `ui.vcsRenamed` | `#ffd59637` | — |
 | `ui.vcsUntracked` | `#ffe88f89` | — |
 | `ui.warning` | `#ffd59637` | `--warning`, `--wave-warning`, `--fg-weak-warning` |
 

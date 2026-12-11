@@ -3,16 +3,19 @@
 
 #include "vcs/GitPanel.h"
 
+#include "workbench/IconRegistry.h"
 #include "workbench/components/Ui.h"
 
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
 #include "notifications/NotificationService.h"
 #include "vcs/ConflictResolutionDialog.h"
+#include "vcs/DiffHighlighter.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -22,6 +25,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
@@ -36,74 +40,96 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(4);
 
-    auto* topRow = new QHBoxLayout;
-    topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->setSpacing(4);
+    const auto iconButton = [](const QString& iconName, const QString& toolTip, QWidget* owner) {
+        QToolButton* button = ui::toolButton({}, owner);
+        button->setIcon(IconRegistry::instance().icon(iconName));
+        button->setIconSize(QSize(16, 16));
+        button->setToolTip(toolTip);
+        return button;
+    };
 
-    m_branches = ui::comboBox({}, this);
-    topRow->addWidget(m_branches, 1);
+    // Branch widget. IntelliJ keeps it in the tool window title bar; the
+    // MainWindow moves this widget into the tab bar's corner widget.
+    m_branchWidget = new QWidget(this);
+    auto* branchRow = new QHBoxLayout(m_branchWidget);
+    branchRow->setContentsMargins(4, 0, 2, 0);
+    branchRow->setSpacing(2);
 
-    auto* checkoutButton = new QToolButton(this);
-    checkoutButton->setText(tr("Checkout"));
-    topRow->addWidget(checkoutButton);
+    m_branches = ui::comboBox({}, m_branchWidget);
+    m_branches->setMinimumWidth(120);
+    m_branches->setMaximumWidth(220);
+    branchRow->addWidget(m_branches, 1);
 
-    auto* newBranchButton = new QToolButton(this);
-    newBranchButton->setText(tr("New Branch"));
-    topRow->addWidget(newBranchButton);
+    auto* checkoutButton = iconButton(QStringLiteral("branch"), tr("Checkout"), m_branchWidget);
+    branchRow->addWidget(checkoutButton);
 
-    auto* refreshButton = new QToolButton(this);
-    refreshButton->setText(tr("Refresh"));
-    topRow->addWidget(refreshButton);
+    auto* newBranchButton = iconButton(QStringLiteral("new"), tr("New Branch"), m_branchWidget);
+    branchRow->addWidget(newBranchButton);
 
-    auto* stageButton = new QToolButton(this);
-    stageButton->setText(tr("Stage All"));
-    topRow->addWidget(stageButton);
-
-    root->addLayout(topRow);
-
-    m_messageLabel = new QLabel(this);
-    m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
-    root->addWidget(m_messageLabel);
-
-    auto* hunkRow = new QHBoxLayout;
-    hunkRow->setContentsMargins(0, 0, 0, 0);
-    hunkRow->setSpacing(4);
-
-    m_stagedCheck = ui::checkBox(tr("View staged"), false, this);
-    hunkRow->addWidget(m_stagedCheck);
-
-    auto* stageHunkButton = new QToolButton(this);
-    stageHunkButton->setText(tr("Stage Hunk"));
-    hunkRow->addWidget(stageHunkButton);
-
-    auto* stageFileButton = new QToolButton(this);
-    stageFileButton->setText(tr("Stage File"));
-    hunkRow->addWidget(stageFileButton);
-
-    auto* markResolvedButton = new QToolButton(this);
-    markResolvedButton->setText(tr("Mark Resolved"));
-    hunkRow->addWidget(markResolvedButton);
-    hunkRow->addStretch(1);
-
-    root->addLayout(hunkRow);
+    root->addWidget(m_branchWidget);
 
     m_tabs = new QTabWidget(this);
 
     auto* changesPage = new QWidget(m_tabs);
     auto* changesLayout = new QVBoxLayout(changesPage);
     changesLayout->setContentsMargins(0, 0, 0, 0);
+    changesLayout->setSpacing(2);
+
+    // Action toolbar above the change list, ordered like IntelliJ's commit
+    // tool window.
+    auto* changesToolbar = new QHBoxLayout;
+    changesToolbar->setContentsMargins(0, 0, 0, 0);
+    changesToolbar->setSpacing(2);
+
+    auto* refreshButton = iconButton(QStringLiteral("refresh"), tr("Refresh"), changesPage);
+    changesToolbar->addWidget(refreshButton);
+
+    auto* stageButton = iconButton(QStringLiteral("new"), tr("Stage All"), changesPage);
+    changesToolbar->addWidget(stageButton);
+
+    auto* commitToolButton = iconButton(QStringLiteral("commit"), tr("Commit"), changesPage);
+    changesToolbar->addWidget(commitToolButton);
+
+    changesToolbar->addStretch(1);
+    changesLayout->addLayout(changesToolbar);
 
     auto* changesSplitter = new QSplitter(Qt::Horizontal, changesPage);
     m_changes = ui::list(changesSplitter);
     m_changes->setMinimumWidth(220);
 
-    m_diff = new QPlainTextEdit(changesSplitter);
+    auto* diffPane = new QWidget(changesSplitter);
+    auto* diffLayout = new QVBoxLayout(diffPane);
+    diffLayout->setContentsMargins(0, 0, 0, 0);
+    diffLayout->setSpacing(2);
+
+    // Actions that apply to the selected file or hunk live above the diff.
+    auto* diffToolbar = new QHBoxLayout;
+    diffToolbar->setContentsMargins(0, 0, 0, 0);
+    diffToolbar->setSpacing(2);
+
+    m_stagedCheck = ui::checkBox(tr("View staged"), false, diffPane);
+    diffToolbar->addWidget(m_stagedCheck);
+
+    auto* stageHunkButton = iconButton(QStringLiteral("up"), tr("Stage Hunk"), diffPane);
+    diffToolbar->addWidget(stageHunkButton);
+
+    auto* stageFileButton = iconButton(QStringLiteral("file"), tr("Stage File"), diffPane);
+    diffToolbar->addWidget(stageFileButton);
+
+    auto* markResolvedButton = iconButton(QStringLiteral("commit"), tr("Mark Resolved"), diffPane);
+    diffToolbar->addWidget(markResolvedButton);
+    diffToolbar->addStretch(1);
+    diffLayout->addLayout(diffToolbar);
+
+    m_diff = new QPlainTextEdit(diffPane);
     m_diff->setReadOnly(true);
     m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_diff->setPlaceholderText(tr("Select a changed file to see its diff."));
+    m_diffHighlighter = new DiffHighlighter(m_diff->document());
+    diffLayout->addWidget(m_diff, 1);
 
     changesSplitter->addWidget(m_changes);
-    changesSplitter->addWidget(m_diff);
+    changesSplitter->addWidget(diffPane);
     changesSplitter->setStretchFactor(0, 1);
     changesSplitter->setStretchFactor(1, 3);
     changesLayout->addWidget(changesSplitter);
@@ -121,6 +147,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_logDiff->setReadOnly(true);
     m_logDiff->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_logDiff->setPlaceholderText(tr("Select a commit to see its diff."));
+    m_logDiffHighlighter = new DiffHighlighter(m_logDiff->document());
 
     logSplitter->addWidget(m_logList);
     logSplitter->addWidget(m_logDiff);
@@ -137,6 +164,10 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     root->addWidget(m_tabs, 1);
 
+    m_messageLabel = new QLabel(this);
+    m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
+    root->addWidget(m_messageLabel);
+
     auto* commitRow = new QHBoxLayout;
     commitRow->setContentsMargins(0, 0, 0, 0);
     commitRow->setSpacing(4);
@@ -144,8 +175,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_commitMessage = ui::lineEdit(tr("Commit message"), this);
     commitRow->addWidget(m_commitMessage, 1);
 
-    auto* commitButton = new QToolButton(this);
-    commitButton->setText(tr("Commit"));
+    auto* commitButton = ui::button(tr("Commit"), ui::ButtonVariant::Primary, this);
     commitRow->addWidget(commitButton);
 
     root->addLayout(commitRow);
@@ -154,14 +184,16 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     connect(newBranchButton, &QToolButton::clicked, this, &GitPanel::createBranch);
     connect(refreshButton, &QToolButton::clicked, this, &GitPanel::refresh);
     connect(stageButton, &QToolButton::clicked, m_service, &GitService::stageAll);
-    connect(commitButton, &QToolButton::clicked, this, [this] {
+    const auto commitNow = [this] {
         const QString message = m_commitMessage->text().trimmed();
         if (message.isEmpty()) {
             m_messageLabel->setText(tr("Commit message required"));
             return;
         }
         m_service->commit(message);
-    });
+    };
+    connect(commitButton, &QPushButton::clicked, this, commitNow);
+    connect(commitToolButton, &QToolButton::clicked, this, commitNow);
     connect(m_changes, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0 && row < m_files.size()) {
             showDiff(m_files.at(row).path);
@@ -219,6 +251,8 @@ void GitPanel::refresh()
     m_service->requestBranches();
     m_service->requestLog(200);
 }
+
+QWidget* GitPanel::branchWidget() const { return m_branchWidget; }
 
 void GitPanel::showBlame(const QString& path)
 {
@@ -395,6 +429,7 @@ void GitPanel::updateBranches(const QStringList& branches, const QString& curren
     if (index >= 0) {
         m_branches->setCurrentIndex(index);
     }
+    emit branchChanged(current);
 }
 
 void GitPanel::updateLog(const QVector<GitLogEntry>& entries)
@@ -442,6 +477,22 @@ void GitPanel::showSelectedCommit()
         return;
     }
     m_service->requestCommitDiff(item->data(Qt::UserRole).toString());
+}
+
+void GitPanel::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() != QEvent::PaletteChange) {
+        return;
+    }
+    if (m_diffHighlighter) {
+        m_diffHighlighter->refreshColors();
+        m_diffHighlighter->rehighlight();
+    }
+    if (m_logDiffHighlighter) {
+        m_logDiffHighlighter->refreshColors();
+        m_logDiffHighlighter->rehighlight();
+    }
 }
 
 } // namespace loom

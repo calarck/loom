@@ -22,6 +22,8 @@ struct RunConfiguration
 };
 
 QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot);
+QString pythonInterpreterForProject(const QString& projectRoot);
+QString nodeExecutableForProject(const QString& projectRoot);
 QString stripAnsiSequences(const QString& text);
 
 class RunService : public QObject

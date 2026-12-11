@@ -19,10 +19,10 @@ public:
     explicit ToolWindowStripe(const QString& side, QWidget* parent = nullptr);
 
     QVBoxLayout* buttonLayout() const;
-    void dropToolWindow(const QString& toolWindowId, const QPoint& position);
+    void dropToolWindow(const QString& toolWindowId, const QPoint& position, const QString& source = {});
 
 signals:
-    void toolWindowDropped(const QString& id, const QString& anchor);
+    void toolWindowDropped(const QString& id, const QString& anchor, const QString& source);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;

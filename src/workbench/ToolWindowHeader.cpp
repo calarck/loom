@@ -33,16 +33,40 @@ ToolWindowHeader::ToolWindowHeader(const QString& id, const QString& title, QWid
     m_maximizeButton->setToolTip(tr("Maximize Tool Window"));
     layout->addWidget(m_maximizeButton);
 
-    auto* hideButton = new QToolButton(this);
-    hideButton->setObjectName(QStringLiteral("hide_") + id);
-    hideButton->setAutoRaise(true);
-    hideButton->setFixedSize(24, 24);
-    hideButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
-    hideButton->setToolTip(tr("Hide Tool Window"));
-    layout->addWidget(hideButton);
+    m_hideButton = new QToolButton(this);
+    m_hideButton->setObjectName(QStringLiteral("hide_") + id);
+    m_hideButton->setAutoRaise(true);
+    m_hideButton->setFixedSize(24, 24);
+    m_hideButton->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    m_hideButton->setToolTip(tr("Hide Tool Window"));
+    layout->addWidget(m_hideButton);
 
     connect(m_maximizeButton, &QToolButton::clicked, this, &ToolWindowHeader::maximizeRequested);
-    connect(hideButton, &QToolButton::clicked, this, &ToolWindowHeader::hideRequested);
+    connect(m_hideButton, &QToolButton::clicked, this, &ToolWindowHeader::hideRequested);
+}
+
+void ToolWindowHeader::setMaximizeVisible(bool visible)
+{
+    if (m_maximizeButton) {
+        m_maximizeButton->setVisible(visible);
+    }
+}
+
+void ToolWindowHeader::setHideVisible(bool visible)
+{
+    if (m_hideButton) {
+        m_hideButton->setVisible(visible);
+    }
+}
+
+void ToolWindowHeader::addTrailingWidget(QWidget* widget)
+{
+    auto* box = qobject_cast<QHBoxLayout*>(layout());
+    if (!box || !widget) {
+        return;
+    }
+    widget->setParent(this);
+    box->insertWidget(box->indexOf(m_maximizeButton), widget);
 }
 
 void ToolWindowHeader::setMaximized(bool maximized)

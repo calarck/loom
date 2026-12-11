@@ -3,9 +3,11 @@
 
 #include "lsp/JsonRpcTransport.h"
 
+#include <QDir>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QTimer>
 
 namespace {
@@ -46,6 +48,8 @@ JsonRpcTransport::~JsonRpcTransport()
 
 void JsonRpcTransport::setFraming(Framing framing) { m_framing = framing; }
 
+void JsonRpcTransport::setExtraSearchPaths(const QStringList& directories) { m_extraSearchPaths = directories; }
+
 bool JsonRpcTransport::start(const QString& program, const QStringList& arguments, const QString& workingDirectory,
                              QString* errorMessage)
 {
@@ -61,6 +65,17 @@ bool JsonRpcTransport::start(const QString& program, const QStringList& argument
             *errorMessage = tr("Language server is already running");
         }
         return false;
+    }
+
+    if (!m_extraSearchPaths.isEmpty()) {
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        QStringList pathEntries =
+            environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+        for (auto it = m_extraSearchPaths.crbegin(); it != m_extraSearchPaths.crend(); ++it) {
+            pathEntries.prepend(*it);
+        }
+        environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
+        m_process->setProcessEnvironment(environment);
     }
 
     if (!workingDirectory.isEmpty()) {

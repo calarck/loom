@@ -3,6 +3,8 @@
 
 #include "dap/DebugPanel.h"
 
+#include "core/NodeRuntime.h"
+#include "run/RunService.h"
 #include "workbench/components/Ui.h"
 
 #include <QCryptographicHash>
@@ -201,10 +203,16 @@ void DebugPanel::startDebugging(const QString& path)
 
     QString adapterProgram;
     QStringList adapterArguments;
+    QString nodeRuntime;
+    m_pythonInterpreter.clear();
 
     if (path.endsWith(QStringLiteral(".py"))) {
         adapterProgram = QStringLiteral("python3");
         adapterArguments = {QStringLiteral("-m"), QStringLiteral("debugpy.adapter")};
+        m_pythonInterpreter = pythonInterpreterForProject(m_projectRoot);
+        if (m_pythonInterpreter.isEmpty()) {
+            m_pythonInterpreter = QStringLiteral("python3");
+        }
     } else if (path.endsWith(QStringLiteral(".js")) || path.endsWith(QStringLiteral(".mjs")) ||
                path.endsWith(QStringLiteral(".cjs"))) {
         const QString adapter = nodeAdapterPath();
@@ -212,7 +220,8 @@ void DebugPanel::startDebugging(const QString& path)
             appendConsole(tr("[could not extract the Node debug adapter]\n"));
             return;
         }
-        adapterProgram = QStringLiteral("node");
+        nodeRuntime = nodeExecutableForProject(m_projectRoot);
+        adapterProgram = nodeRuntime.isEmpty() ? QStringLiteral("node") : nodeRuntime;
         adapterArguments = {adapter};
     } else {
         appendConsole(tr("[no debug adapter for this file type]\n"));
@@ -239,6 +248,10 @@ void DebugPanel::startDebugging(const QString& path)
         m_sessionActive = false;
         updateControls();
     });
+
+    if (!nodeRuntime.isEmpty()) {
+        m_client->setExtraSearchPaths({nodeBinDirectory(nodeRuntime)});
+    }
 
     QString error;
     if (!m_client->start(adapterProgram, adapterArguments, m_projectRoot, &error)) {
@@ -271,7 +284,7 @@ void DebugPanel::onInitialized()
     }
 
     const QFileInfo info(m_currentFile);
-    m_client->launch(m_currentFile, {}, info.absolutePath());
+    m_client->launch(m_currentFile, {}, info.absolutePath(), m_pythonInterpreter);
 }
 
 void DebugPanel::onStopped(int threadId, const QString& reason)

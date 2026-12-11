@@ -124,6 +124,16 @@ bool EditorAreaContainer::maybeSaveAll()
     return true;
 }
 
+bool EditorAreaContainer::closeAll()
+{
+    for (EditorArea* area : m_areas) {
+        if (!area->closeAll()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void EditorAreaContainer::refreshSyntaxThemes()
 {
     for (EditorArea* area : m_areas) {
@@ -243,6 +253,10 @@ void EditorAreaContainer::connectArea(EditorArea* area)
     connect(area, &EditorArea::documentSaved, this, &EditorAreaContainer::documentSaved);
     connect(area, &EditorArea::documentClosed, this, &EditorAreaContainer::documentClosed);
     connect(area, &EditorArea::breakpointToggled, this, &EditorAreaContainer::breakpointToggled);
+    connect(area, &EditorArea::runFileRequested, this, &EditorAreaContainer::runFileRequested);
+    connect(area, &EditorArea::debugFileRequested, this, &EditorAreaContainer::debugFileRequested);
+    connect(area, &EditorArea::addSelectionToContextRequested, this,
+            &EditorAreaContainer::addSelectionToContextRequested);
     connect(area, &EditorArea::welcomeOpenProjectRequested, this, &EditorAreaContainer::welcomeOpenProjectRequested);
     connect(area, &EditorArea::welcomeOpenFolderRequested, this, &EditorAreaContainer::welcomeOpenFolderRequested);
     connect(area, &EditorArea::welcomeNewFileRequested, this, &EditorAreaContainer::welcomeNewFileRequested);

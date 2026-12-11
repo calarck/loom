@@ -30,6 +30,11 @@ TerminalPanel::TerminalPanel(QWidget* parent) : QWidget(parent)
     restartButton->setText(tr("Restart"));
     toolbar->addWidget(restartButton);
 
+    auto* stopButton = new QToolButton(this);
+    stopButton->setText(tr("Stop"));
+    stopButton->setToolTip(tr("Send Ctrl+C to the running command"));
+    toolbar->addWidget(stopButton);
+
     auto* clearButton = new QToolButton(this);
     clearButton->setText(tr("Clear"));
     toolbar->addWidget(clearButton);
@@ -43,6 +48,7 @@ TerminalPanel::TerminalPanel(QWidget* parent) : QWidget(parent)
         m_view->stopShell();
         m_view->startShell(m_workingDirectory);
     });
+    connect(stopButton, &QToolButton::clicked, m_view, &TerminalView::sendInterrupt);
     connect(clearButton, &QToolButton::clicked, m_view, &TerminalView::clearScreen);
     connect(m_view, &TerminalView::titleChanged, this,
             [this](const QString& title) { m_titleLabel->setText(title.isEmpty() ? tr("Terminal") : title); });

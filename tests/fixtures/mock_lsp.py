@@ -31,6 +31,8 @@ def send(message):
 def main():
     last_uri = ""
     completion_count = 0
+    configuration_request_id = 900
+    tsserver_configuration_request_id = 901
     while True:
         message = read_message()
         if message is None:
@@ -39,7 +41,30 @@ def main():
         method = message.get("method")
         request_id = message.get("id")
 
-        if method == "initialize":
+        if method is None and request_id == configuration_request_id:
+            result = message.get("result") or [{}]
+            python_path = result[0].get("pythonPath", "")
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "window/logMessage",
+                    "params": {"type": 3, "message": "pythonPath=" + python_path},
+                }
+            )
+        elif method is None and request_id == tsserver_configuration_request_id:
+            result = message.get("result") or [{}]
+            tsserver = (result[0].get("typescript") or {}).get("tsserver") or {}
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "window/logMessage",
+                    "params": {
+                        "type": 3,
+                        "message": "tsMemory=" + str(tsserver.get("maxTsServerMemory", "")),
+                    },
+                }
+            )
+        elif method == "initialize":
             send(
                 {
                     "jsonrpc": "2.0",
@@ -51,6 +76,23 @@ def main():
                             "definitionProvider": True,
                         }
                     },
+                }
+            )
+        elif method == "initialized":
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": configuration_request_id,
+                    "method": "workspace/configuration",
+                    "params": {"items": [{"section": "python"}]},
+                }
+            )
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": tsserver_configuration_request_id,
+                    "method": "workspace/configuration",
+                    "params": {"items": [{"section": ""}]},
                 }
             )
         elif method == "shutdown":
@@ -66,8 +108,16 @@ def main():
         elif method == "exit":
             break
         elif method == "textDocument/didOpen":
-            uri = message["params"]["textDocument"]["uri"]
+            document = message["params"]["textDocument"]
+            uri = document["uri"]
             last_uri = uri
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "method": "window/logMessage",
+                    "params": {"type": 3, "message": "opened " + document.get("languageId", "")},
+                }
+            )
             send(
                 {
                     "jsonrpc": "2.0",

@@ -46,6 +46,20 @@ void SettingsService::load()
         if (auto value = table["appearance"]["language"].value<std::string>()) {
             m_settings.language = QString::fromStdString(*value);
         }
+        if (auto value = table["appearance"]["reduce_motion"].value<bool>()) {
+            m_settings.reducedMotion = *value;
+        }
+        if (auto value = table["appearance"]["imported_theme"].value<std::string>()) {
+            m_settings.importedThemeName = QString::fromStdString(*value);
+        }
+        if (const toml::table* overrides = table["appearance"]["theme_overrides"].as_table()) {
+            for (const auto& [key, value] : *overrides) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.themeOverrides.insert(QString::fromStdString(std::string(key.str())),
+                                                     QString::fromStdString(*text));
+                }
+            }
+        }
         if (auto value = table["editor"]["font_family"].value<std::string>()) {
             m_settings.editorFontFamily = QString::fromStdString(*value);
         }
@@ -63,6 +77,13 @@ void SettingsService::load()
                 if (auto text = value.value<std::string>()) {
                     m_settings.lspServerOverrides.insert(QString::fromStdString(std::string(key.str())),
                                                          QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::array* disabled = table["lsp"]["disabled"].as_array()) {
+            for (const auto& item : *disabled) {
+                if (auto text = item.value<std::string>()) {
+                    m_settings.disabledLspLanguages.append(QString::fromStdString(*text));
                 }
             }
         }
@@ -120,6 +141,30 @@ void SettingsService::load()
                 }
             }
         }
+        if (const toml::table* interpreters = table["project_interpreters"].as_table()) {
+            for (const auto& [key, value] : *interpreters) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectInterpreters.insert(QString::fromStdString(std::string(key.str())),
+                                                          QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* nodeVersions = table["project_node_versions"].as_table()) {
+            for (const auto& [key, value] : *nodeVersions) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectNodeVersions.insert(QString::fromStdString(std::string(key.str())),
+                                                          QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* managers = table["project_package_managers"].as_table()) {
+            for (const auto& [key, value] : *managers) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectPackageManagers.insert(QString::fromStdString(std::string(key.str())),
+                                                             QString::fromStdString(*text));
+                }
+            }
+        }
         if (const toml::table* anchors = table["tool_windows"]["anchors"].as_table()) {
             for (const auto& [key, value] : *anchors) {
                 if (auto text = value.value<std::string>()) {
@@ -151,6 +196,34 @@ void SettingsService::load()
                 }
                 m_settings.toolWindowLayouts.insert(QString::fromStdString(std::string(name.str())), layout);
             }
+        }
+        if (const toml::array* runs = table["run_configurations"].as_array()) {
+            for (const auto& item : *runs) {
+                const toml::table* entry = item.as_table();
+                if (!entry) {
+                    continue;
+                }
+                StoredRunConfiguration configuration;
+                configuration.id = QString::fromStdString((*entry)["id"].value<std::string>().value_or(""));
+                configuration.name = QString::fromStdString((*entry)["name"].value<std::string>().value_or(""));
+                configuration.type = QString::fromStdString((*entry)["type"].value<std::string>().value_or(""));
+                configuration.program = QString::fromStdString((*entry)["program"].value<std::string>().value_or(""));
+                configuration.workingDirectory =
+                    QString::fromStdString((*entry)["working_directory"].value<std::string>().value_or(""));
+                if (const toml::array* arguments = (*entry)["arguments"].as_array()) {
+                    for (const auto& argument : *arguments) {
+                        if (auto text = argument.value<std::string>()) {
+                            configuration.arguments.append(QString::fromStdString(*text));
+                        }
+                    }
+                }
+                if (!configuration.id.isEmpty()) {
+                    m_settings.runConfigurations.append(configuration);
+                }
+            }
+        }
+        if (auto value = table["last_run_configuration"].value<std::string>()) {
+            m_settings.lastRunConfigurationId = QString::fromStdString(*value);
         }
         if (const toml::table* sessions = table["project_sessions"].as_table()) {
             for (const auto& [key, value] : *sessions) {
@@ -186,6 +259,11 @@ void SettingsService::save()
         overrides.insert(it.key().toStdString(), it.value().toStdString());
     }
 
+    toml::table themeOverrides;
+    for (auto it = m_settings.themeOverrides.cbegin(); it != m_settings.themeOverrides.cend(); ++it) {
+        themeOverrides.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
     toml::array recent;
     for (const QString& project : m_settings.recentProjects) {
         recent.push_back(project.toStdString());
@@ -199,6 +277,21 @@ void SettingsService::save()
     toml::table projectTrust;
     for (auto it = m_settings.projectTrust.cbegin(); it != m_settings.projectTrust.cend(); ++it) {
         projectTrust.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectInterpreters;
+    for (auto it = m_settings.projectInterpreters.cbegin(); it != m_settings.projectInterpreters.cend(); ++it) {
+        projectInterpreters.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectNodeVersions;
+    for (auto it = m_settings.projectNodeVersions.cbegin(); it != m_settings.projectNodeVersions.cend(); ++it) {
+        projectNodeVersions.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectPackageManagers;
+    for (auto it = m_settings.projectPackageManagers.cbegin(); it != m_settings.projectPackageManagers.cend(); ++it) {
+        projectPackageManagers.insert(it.key().toStdString(), it.value().toStdString());
     }
 
     toml::table toolWindowAnchors;
@@ -233,11 +326,35 @@ void SettingsService::save()
         lspServers.insert(it.key().toStdString(), it.value().toStdString());
     }
 
+    toml::array runConfigurations;
+    for (const StoredRunConfiguration& configuration : m_settings.runConfigurations) {
+        toml::array arguments;
+        for (const QString& argument : configuration.arguments) {
+            arguments.push_back(argument.toStdString());
+        }
+        runConfigurations.push_back(toml::table{
+            {QStringLiteral("id").toStdString(), configuration.id.toStdString()},
+            {QStringLiteral("name").toStdString(), configuration.name.toStdString()},
+            {QStringLiteral("type").toStdString(), configuration.type.toStdString()},
+            {QStringLiteral("program").toStdString(), configuration.program.toStdString()},
+            {QStringLiteral("arguments").toStdString(), std::move(arguments)},
+            {QStringLiteral("working_directory").toStdString(), configuration.workingDirectory.toStdString()},
+        });
+    }
+
+    toml::array disabledLsp;
+    for (const QString& languageId : m_settings.disabledLspLanguages) {
+        disabledLsp.push_back(languageId.toStdString());
+    }
+
     const toml::table table{
         {QStringLiteral("appearance").toStdString(),
          toml::table{
              {QStringLiteral("theme").toStdString(), m_settings.theme.toStdString()},
              {QStringLiteral("language").toStdString(), m_settings.language.toStdString()},
+             {QStringLiteral("reduce_motion").toStdString(), m_settings.reducedMotion},
+             {QStringLiteral("imported_theme").toStdString(), m_settings.importedThemeName.toStdString()},
+             {QStringLiteral("theme_overrides").toStdString(), std::move(themeOverrides)},
          }},
         {QStringLiteral("editor").toStdString(),
          toml::table{
@@ -252,6 +369,7 @@ void SettingsService::save()
         {QStringLiteral("lsp").toStdString(),
          toml::table{
              {QStringLiteral("servers").toStdString(), std::move(lspServers)},
+             {QStringLiteral("disabled").toStdString(), std::move(disabledLsp)},
          }},
         {QStringLiteral("agents").toStdString(),
          toml::table{
@@ -278,11 +396,16 @@ void SettingsService::save()
              {QStringLiteral("overrides").toStdString(), std::move(overrides)},
          }},
         {QStringLiteral("recent_projects").toStdString(), std::move(recent)},
+        {QStringLiteral("run_configurations").toStdString(), std::move(runConfigurations)},
+        {QStringLiteral("last_run_configuration").toStdString(), m_settings.lastRunConfigurationId.toStdString()},
         {QStringLiteral("plugins").toStdString(),
          toml::table{
              {QStringLiteral("enabled").toStdString(), std::move(enabledPlugins)},
          }},
         {QStringLiteral("project_trust").toStdString(), std::move(projectTrust)},
+        {QStringLiteral("project_interpreters").toStdString(), std::move(projectInterpreters)},
+        {QStringLiteral("project_node_versions").toStdString(), std::move(projectNodeVersions)},
+        {QStringLiteral("project_package_managers").toStdString(), std::move(projectPackageManagers)},
         {QStringLiteral("tool_windows").toStdString(),
          toml::table{
              {QStringLiteral("anchors").toStdString(), std::move(toolWindowAnchors)},
@@ -312,5 +435,14 @@ QString SettingsService::configPath() const
 }
 
 void SettingsService::setConfigPathForTests(const QString& path) { m_configPathOverride = path; }
+
+QString projectNodeExecutable(const Settings& settings, const QString& projectRoot)
+{
+    const QString configured = settings.projectNodeVersions.value(QFileInfo(projectRoot).canonicalFilePath());
+    if (!configured.isEmpty() && QFileInfo(configured).isExecutable()) {
+        return configured;
+    }
+    return {};
+}
 
 } // namespace loom

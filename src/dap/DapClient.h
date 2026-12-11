@@ -43,7 +43,9 @@ public:
 
     bool start(const QString& adapterProgram, const QStringList& adapterArguments, const QString& workingDirectory,
                QString* errorMessage);
-    void launch(const QString& program, const QStringList& arguments, const QString& workingDirectory);
+    void launch(const QString& program, const QStringList& arguments, const QString& workingDirectory,
+                const QString& interpreter = {});
+    void setExtraSearchPaths(const QStringList& paths);
     void setBreakpoints(const QString& path, const QVector<int>& lines);
 
     void continueExecution(int threadId);

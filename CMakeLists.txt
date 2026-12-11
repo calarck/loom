@@ -10,6 +10,34 @@ set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core5Compat LinguistTools Network Test Widgets)
 find_package(Catch2 3 REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+    find_path(LOOM_ZLIB_INCLUDE_DIR NAMES zlib.h
+        HINTS "$ENV{CONDA_PREFIX}/include" "${CMAKE_PREFIX_PATH}/include")
+    if(NOT LOOM_ZLIB_INCLUDE_DIR)
+        set(LOOM_ZLIB_INCLUDE_DIR "${ZLIB_INCLUDE_DIR}")
+    endif()
+
+    find_library(LOOM_ZLIB_LIBRARY NAMES z zlib
+        HINTS "$ENV{CONDA_PREFIX}/lib" "${CMAKE_PREFIX_PATH}/lib")
+    if(NOT LOOM_ZLIB_LIBRARY)
+        find_file(LOOM_ZLIB_LIBRARY NAMES libz.so.1 libz.1.dylib zlib1.dll
+            HINTS "$ENV{CONDA_PREFIX}/lib" "${CMAKE_PREFIX_PATH}/lib")
+    endif()
+
+    if(LOOM_ZLIB_LIBRARY AND LOOM_ZLIB_INCLUDE_DIR)
+        add_library(ZLIB::ZLIB UNKNOWN IMPORTED)
+        set_target_properties(ZLIB::ZLIB PROPERTIES
+            IMPORTED_LOCATION "${LOOM_ZLIB_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${LOOM_ZLIB_INCLUDE_DIR}")
+        if(LOOM_ZLIB_INCLUDE_DIR STREQUAL "/usr/include")
+            set(LOOM_ZLIB_EXTRA_INCLUDE -idirafter /usr/include)
+        endif()
+    endif()
+endif()
+if(NOT TARGET ZLIB::ZLIB)
+    message(FATAL_ERROR "zlib was not found")
+endif()
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBVTERM QUIET IMPORTED_TARGET vterm)
@@ -88,6 +116,8 @@ add_library(loom_lib STATIC
     src/acp/AcpClient.h
     src/acp/AcpPanel.cpp
     src/acp/AcpPanel.h
+    src/acp/AgentChatView.cpp
+    src/acp/AgentChatView.h
     src/acp/AgentTask.cpp
     src/acp/AgentTask.h
     src/acp/AgentTaskStore.cpp
@@ -99,6 +129,10 @@ add_library(loom_lib STATIC
     src/core/DiffParser.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
+    src/core/LargeFileBuffer.cpp
+    src/core/LargeFileBuffer.h
+    src/core/NodeRuntime.cpp
+    src/core/NodeRuntime.h
     src/core/PathFilter.cpp
     src/core/PathFilter.h
     src/dap/DapClient.cpp
@@ -121,8 +155,12 @@ add_library(loom_lib STATIC
     src/editor/TreeSitterHighlighter.h
     src/keymap/ActionRegistry.cpp
     src/keymap/ActionRegistry.h
+    src/lsp/ArchiveExtractor.cpp
+    src/lsp/ArchiveExtractor.h
     src/lsp/JsonRpcTransport.cpp
     src/lsp/JsonRpcTransport.h
+    src/lsp/LanguageServerInstaller.cpp
+    src/lsp/LanguageServerInstaller.h
     src/lsp/LspClient.cpp
     src/lsp/LspClient.h
     src/lsp/LspManager.cpp
@@ -171,6 +209,8 @@ add_library(loom_lib STATIC
     src/terminal/VtScreen.h
     src/update/UpdateChecker.cpp
     src/update/UpdateChecker.h
+    src/vcs/DiffHighlighter.cpp
+    src/vcs/DiffHighlighter.h
     src/vcs/GitPanel.cpp
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp
@@ -185,10 +225,24 @@ add_library(loom_lib STATIC
     src/workbench/LayoutManagerDialog.h
     src/workbench/SettingsDialog.cpp
     src/workbench/SettingsDialog.h
+    src/workbench/PythonInterpreterDialog.cpp
+    src/workbench/PythonInterpreterDialog.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
     src/workbench/BreadcrumbBar.cpp
     src/workbench/BreadcrumbBar.h
+    src/workbench/CompactItemDelegate.cpp
+    src/workbench/CompactItemDelegate.h
+    src/workbench/IconRegistry.cpp
+    src/workbench/IconRegistry.h
+    src/workbench/Motion.cpp
+    src/workbench/Motion.h
+    src/workbench/ProjectFileSystemModel.cpp
+    src/workbench/ProjectFileSystemModel.h
+    src/workbench/ThemeImporter.cpp
+    src/workbench/ThemeImporter.h
+    src/workbench/ToolWindowTabWidget.cpp
+    src/workbench/ToolWindowTabWidget.h
     src/workbench/StripeButton.cpp
     src/workbench/StripeButton.h
     src/workbench/ToolWindowHeader.cpp
@@ -202,12 +256,17 @@ add_library(loom_lib STATIC
     src/workbench/components/Ui.h
 )
 
+if(LOOM_ZLIB_EXTRA_INCLUDE)
+    target_compile_options(loom_lib PRIVATE ${LOOM_ZLIB_EXTRA_INCLUDE})
+endif()
+
 target_include_directories(loom_lib PUBLIC src)
 target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
     Qt6::Network
     Qt6::Core5Compat
+    ZLIB::ZLIB
     ${LOOM_VTERM_TARGET}
     tomlplusplus::tomlplusplus
     tree-sitter
@@ -308,7 +367,9 @@ include(CPack)
 enable_testing()
 
 add_executable(loom_unit_tests
+    tests/unit/test_archive.cpp
     tests/unit/test_language_detector.cpp
+    tests/unit/test_node_runtime.cpp
     tests/unit/test_settings.cpp
     tests/unit/test_syntax.cpp
     tests/unit/test_uri.cpp

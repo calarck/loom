@@ -14,10 +14,16 @@
 
 #include <memory>
 
-class QCheckBox;
 class QComboBox;
+class QDragEnterEvent;
+class QDropEvent;
+class QEvent;
+class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class QMenu;
 class QPlainTextEdit;
 class QTimer;
 class QToolButton;
@@ -25,6 +31,7 @@ class QToolButton;
 namespace loom {
 
 class AcpClient;
+class AgentChatView;
 class AgentTaskStore;
 class GitService;
 
@@ -37,15 +44,33 @@ public:
     ~AcpPanel() override;
 
     void setProjectRoot(const QString& root);
-    void setUseWorktreeDefault(bool enabled);
+    void setUseWorktreeEnabled(bool enabled);
     void setRestricted(bool restricted);
+    void setActiveFile(const QString& path);
+    void addContextFile(const QString& path);
+    void addContextSnippet(const QString& path, const QString& text, int startLine, int endLine);
     void reloadAgents();
     void stop();
 
 signals:
     void trustRequested();
+    /// Line and column are 1-based; 0 means unset.
+    void openFileRequested(const QString& path, int line, int column);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private:
+    struct ContextSnippet
+    {
+        QString path;
+        QString text;
+        int startLine = 0;
+        int endLine = 0;
+    };
+
     struct AgentEntry
     {
         QString name;
@@ -61,14 +86,24 @@ private:
     void resumeTask();
     void sendMessage();
     void appendLine(const QString& text);
-    void appendChunk(const QString& text);
+    void setStatus(const QString& text);
+    void updateSendButton();
     void handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
     void reloadTasks(const QString& selectId = {});
     void showTask(const AgentTask& task);
     void saveTask();
     void recordMessage(const QString& role, const QString& text);
     void updateModelCombos();
+    void filterModels(const QString& text);
+    void applyModelSelection(const QString& modelId);
+    void rebuildContextChips();
+    void removeContextFile(const QString& path);
+    QStringList contextFiles() const;
+    QStringList imageContextFiles() const;
+    QString promptWithContext(const QString& text) const;
     void deleteSelectedTask();
+    void openTask(const QString& id);
+    void rebuildOverflowMenu();
 
     AcpClient* m_client = nullptr;
     GitService* m_git = nullptr;
@@ -77,18 +112,32 @@ private:
     QVector<AgentTask> m_savedTasks;
     QComboBox* m_agents = nullptr;
     QComboBox* m_tasks = nullptr;
-    QComboBox* m_models = nullptr;
+    QWidget* m_taskRow = nullptr;
     QComboBox* m_modes = nullptr;
-    QCheckBox* m_useWorktree = nullptr;
-    QPlainTextEdit* m_transcript = nullptr;
-    QLineEdit* m_input = nullptr;
+    QComboBox* m_thoughtLevels = nullptr;
+    QToolButton* m_modelButton = nullptr;
+    QMenu* m_modelMenu = nullptr;
+    QLineEdit* m_modelSearch = nullptr;
+    QListWidget* m_modelList = nullptr;
+    bool m_useWorktreeEnabled = false;
+    QLabel* m_worktreeLabel = nullptr;
+    AgentChatView* m_chat = nullptr;
+    QFrame* m_composer = nullptr;
+    QWidget* m_contextBar = nullptr;
+    QHBoxLayout* m_contextLayout = nullptr;
+    QString m_activeFile;
+    QStringList m_addedContextFiles;
+    QVector<ContextSnippet> m_contextSnippets;
+    bool m_defaultContextEnabled = true;
+    QPlainTextEdit* m_input = nullptr;
     QLabel* m_status = nullptr;
     QToolButton* m_newTaskButton = nullptr;
     QToolButton* m_reviewButton = nullptr;
     QToolButton* m_resumeButton = nullptr;
     QToolButton* m_deleteTaskButton = nullptr;
     QToolButton* m_sendButton = nullptr;
-    QToolButton* m_stopButton = nullptr;
+    QToolButton* m_overflowButton = nullptr;
+    QMenu* m_overflowMenu = nullptr;
     QTimer* m_readyTimer = nullptr;
     QLabel* m_restrictedLabel = nullptr;
     QToolButton* m_trustButton = nullptr;

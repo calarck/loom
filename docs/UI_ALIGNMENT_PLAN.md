@@ -21,7 +21,7 @@
 ### 1.2 非目标
 
 - **不做像素级 1:1 复刻**：Qt Widgets 与 WebView/CSS 的字体渲染、阴影、滚动条、动画不可能完全一致。
-- **不复制品牌资产**：不使用 OpenIDEA 的名称、Logo、图标主题或 IntelliJ IDEA/JetBrains 的专有资源。
+- **不复制品牌资产**：不使用 OpenIDEA 或 IntelliJ IDEA/JetBrains 的名称、Logo 及专有资源；工作台图标复用 OpenIDEA 打包的 Apache-2.0 expui 图标集，来源见 `resources/icons/README.md`。
 - **不照搬 Web 实现**：不引入 WebView、React、CSS 运行时。
 - **不追求动态跟随上游**：以 OpenIDEA 0.1.58 的设计契约为基线，后续按需同步。
 
@@ -138,7 +138,7 @@
 - 对齐 Islands 框架：
   - 窗口框架底色；
   - 岛屿圆角 10px、间距 6px（紧凑模式 8px/4px）；
-  - 左右条纹 58px；
+  - 左右条纹 40px（按当前对齐截图；OpenIDEA 参考为 58px）；
   - 标题栏/工具栏 40px；
   - 状态栏 32px。
 - 重做中心布局为网格模型：
@@ -432,9 +432,22 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - macOS 保留原生标题栏与交通灯。
   - 剩余：macOS 自绘标题栏、窗口阴影与高 DPI 细节。
 
+- **Phase 3/4/5 续（2026-12-09）**：
+  - 工具窗口锚点扩展到 `bottom` / `bottom-split`，与左右锚点共用同一套条目、移动、浮动和布局持久化逻辑。
+  - 底部标签可拖到左右条纹，条纹按钮可拖到底部标签区；底部左右分栏之间也可互拖。
+  - 终端 ANSI 16 色改为主题 token，终端与运行控制台随主题切换。
+  - 状态栏 token 与 Git 分支指示；diff 视图使用 diff/VCS token 高亮新增、删除、修改、冲突行。
+  - Settings › Appearance 支持导入 IntelliJ `.icls` / `.xml` / `.json` 编辑器配色，导入结果保存为 token 覆盖。
+  - 新增语义图标 registry：插件图标 → 内置资源 → Qt 标准图标回退。
+  - 项目树按扩展名生成文件类型图标（`.py`、`.json`、`.cpp`、`.md`、`.xlsx` 等），不再依赖系统 MIME 关联。
+  - 新增动效契约（80/140/220 ms）与 reduced-motion 开关（设置或 `LOOM_REDUCED_MOTION`），用于工具窗口显示与跨锚点移动。
+  - AI 对话面板改为会话流布局：用户消息右对齐气泡、Agent 回复带角色标题、工具/思考/日志为紧凑弱化行；输入区改为带边框的 composer，模型/模式/工作区选项收进底栏，Enter 发送、Shift+Enter 换行。
+  - AI 面板空状态对齐参考设计：居中显示 “New conversation”、蓝色文本主操作 “New Session” 和说明文字；composer 只在会话开始后出现。
+  - AI 面板头部压缩：Agent 选择器限宽，任务历史行在没有任务时隐藏，操作按钮统一为 24×24 图标按钮，模型/模式改用紧凑下拉。
+  - 底部工具窗口合并为单一容器，默认高度为窗口的 1/6；Terminal / Run / Git / Debug 入口移到左侧条纹底部，Problems / References / Search / Notifications 收进条纹底部的“更多”菜单。
+
 待继续：
 
-- 工具窗口移动、最大化、浮动、命名布局保存。
-- 组件原语与标题栏。
+- 组件原语迁移的全部面板。
 - 对话框、欢迎页、无障碍与截图审查。
 - 参考截图（需要可运行 OpenIDEA 的机器）。

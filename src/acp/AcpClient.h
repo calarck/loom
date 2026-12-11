@@ -42,13 +42,17 @@ public:
     void setResumeSessionId(const QString& sessionId);
     QJsonArray availableModels() const;
     QJsonArray availableModes() const;
+    QJsonArray availableThoughtLevels() const;
     QString currentModelId() const;
     QString currentModeId() const;
+    QString currentThoughtLevelId() const;
 
     void setModel(const QString& modelId);
     void setMode(const QString& modeId);
+    void setThoughtLevel(const QString& levelId);
+    void setConfigOption(const QString& configId, const QString& value);
 
-    void sendPrompt(const QString& text);
+    void sendPrompt(const QString& text, const QStringList& imagePaths = {});
     void cancelTurn();
     void respondPermission(const QJsonValue& requestId, const QString& optionId);
 
@@ -62,6 +66,7 @@ signals:
     void promptFinished(const QString& stopReason);
     void modelsChanged();
     void modesChanged();
+    void thoughtLevelsChanged();
     void capabilitiesChanged();
     void subagentUpdate(const QJsonObject& update);
     void stateChanged(const QString& state);
@@ -84,6 +89,8 @@ private:
     void createSession();
     void loadSessionInternal(const QString& sessionId);
     void applySessionResult(const QJsonObject& sessionObject);
+    void applyConfigOptions(const QJsonArray& options);
+    QString configIdForCategory(const QString& category) const;
 
     JsonRpcTransport* m_transport = nullptr;
     AcpAgentConfig m_config;
@@ -92,8 +99,11 @@ private:
     QString m_sessionId;
     QJsonArray m_availableModels;
     QJsonArray m_availableModes;
+    QJsonArray m_availableThoughtLevels;
+    QJsonArray m_configOptions;
     QString m_currentModelId;
     QString m_currentModeId;
+    QString m_currentThoughtLevelId;
     QString m_resumeSessionId;
     bool m_canLoadSession = false;
     bool m_ready = false;

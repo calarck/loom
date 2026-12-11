@@ -44,6 +44,7 @@ private:
     DapClient* m_client = nullptr;
     QString m_projectRoot;
     QString m_currentFile;
+    QString m_pythonInterpreter;
     QHash<QString, QSet<int>> m_breakpoints;
 
     QListWidget* m_stack = nullptr;

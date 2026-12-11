@@ -9,6 +9,7 @@
 
 #include <QAbstractButton>
 #include <QCryptographicHash>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -17,9 +18,15 @@
 #include <QFileInfo>
 #include <QFileSystemWatcher>
 #include <QFutureWatcher>
+#include <QImage>
+#include <QImageReader>
+#include <QLabel>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QStringConverter>
 #include <QTextCodec>
@@ -27,6 +34,8 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QUrl>
+#include <QVBoxLayout>
+#include <QWheelEvent>
 #include <QtConcurrent/QtConcurrentRun>
 
 #if defined(__linux__)
@@ -117,6 +126,161 @@ QByteArray encodeFile(const QString& text, const QString& encoding, bool bom)
 
     return result;
 }
+
+bool looksBinary(const QByteArray& data)
+{
+    // UTF-16/32 text is full of NUL bytes but is not binary.
+    if (data.startsWith(QByteArrayLiteral("\x00\x00\xFE\xFF")) ||
+        data.startsWith(QByteArrayLiteral("\xFF\xFE\x00\x00")) || data.startsWith(QByteArrayLiteral("\xFE\xFF")) ||
+        data.startsWith(QByteArrayLiteral("\xFF\xFE"))) {
+        return false;
+    }
+
+    const int sample = qMin(data.size(), 8192);
+    if (sample <= 0) {
+        return false;
+    }
+
+    int suspicious = 0;
+    for (int i = 0; i < sample; ++i) {
+        const char byte = data.at(i);
+        if (byte == '\0') {
+            return true;
+        }
+        const uchar value = uchar(byte);
+        if (value < 0x09 || (value > 0x0d && value < 0x20)) {
+            ++suspicious;
+        }
+    }
+    return suspicious * 10 > sample;
+}
+
+class ImageViewer : public QWidget
+{
+public:
+    ImageViewer(QImage image, const QString& path, QWidget* parent = nullptr)
+        : QWidget(parent), m_image(std::move(image)), m_path(path)
+    {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(8, 8, 8, 8);
+        layout->setSpacing(4);
+
+        m_scrollArea = new QScrollArea(this);
+        m_scrollArea->setFrameShape(QFrame::NoFrame);
+        m_scrollArea->setAlignment(Qt::AlignCenter);
+        m_scrollArea->setWidgetResizable(false);
+        m_pixmap = new QLabel(m_scrollArea);
+        m_pixmap->setAlignment(Qt::AlignCenter);
+        m_scrollArea->setWidget(m_pixmap);
+        layout->addWidget(m_scrollArea, 1);
+
+        m_info = new QLabel(this);
+        m_info->setObjectName(QStringLiteral("PanelHint"));
+        m_info->setAlignment(Qt::AlignCenter);
+        m_info->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(m_info);
+
+        for (QWidget* widget :
+             {static_cast<QWidget*>(m_scrollArea), m_scrollArea->viewport(), static_cast<QWidget*>(m_pixmap)}) {
+            widget->installEventFilter(this);
+        }
+
+        updatePixmap();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        updatePixmap();
+    }
+
+    void showEvent(QShowEvent* event) override
+    {
+        QWidget::showEvent(event);
+        updatePixmap();
+    }
+
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Wheel) {
+            auto* wheel = static_cast<QWheelEvent*>(event);
+            if (wheel->modifiers() & Qt::ControlModifier) {
+                const int delta = wheel->angleDelta().y();
+                if (delta != 0) {
+                    m_zoom = qBound(0.1, m_zoom * (delta > 0 ? 1.1 : 1.0 / 1.1), 20.0);
+                    updatePixmap();
+                }
+                return true;
+            }
+        }
+        return QWidget::eventFilter(watched, event);
+    }
+
+private:
+    void updatePixmap()
+    {
+        if (!m_pixmap || !m_scrollArea || m_image.isNull()) {
+            return;
+        }
+
+        const QSize available = m_scrollArea->viewport()->size();
+        if (available.width() <= 0 || available.height() <= 0) {
+            return;
+        }
+
+        const qreal fit = qMin(qreal(available.width()) / m_image.width(),
+                               qreal(available.height()) / m_image.height());
+        const qreal scale = qMax(0.01, qMin(fit, 1.0) * m_zoom);
+        const QSize target(qMax(1, qRound(m_image.width() * scale)),
+                           qMax(1, qRound(m_image.height() * scale)));
+
+        m_pixmap->setPixmap(
+            QPixmap::fromImage(m_image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
+        m_pixmap->resize(target);
+        m_info->setText(QStringLiteral("%1 · %2%").arg(m_path).arg(qRound(scale * 100)));
+    }
+
+    QImage m_image;
+    QString m_path;
+    QScrollArea* m_scrollArea = nullptr;
+    QLabel* m_pixmap = nullptr;
+    QLabel* m_info = nullptr;
+    qreal m_zoom = 1.0;
+};
+
+class BinaryNotice : public QWidget
+{
+public:
+    explicit BinaryNotice(const QString& path, QWidget* parent = nullptr) : QWidget(parent)
+    {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(24, 24, 24, 24);
+        layout->setSpacing(10);
+        layout->addStretch(1);
+
+        auto* title = new QLabel(tr("This file cannot be previewed in the editor."), this);
+        title->setAlignment(Qt::AlignCenter);
+        title->setWordWrap(true);
+        layout->addWidget(title);
+
+        auto* pathLabel = new QLabel(QDir::toNativeSeparators(path), this);
+        pathLabel->setObjectName(QStringLiteral("PanelHint"));
+        pathLabel->setAlignment(Qt::AlignCenter);
+        pathLabel->setWordWrap(true);
+        pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(pathLabel);
+
+        auto* openButton = new QPushButton(tr("Open with Default Application"), this);
+        openButton->setCursor(Qt::PointingHandCursor);
+        connect(openButton, &QPushButton::clicked, this, [path] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        });
+        layout->addWidget(openButton, 0, Qt::AlignHCenter);
+
+        layout->addStretch(1);
+    }
+};
 
 } // namespace
 
@@ -251,6 +415,28 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
         }
         return nullptr;
     }
+
+    for (int i = 0; i < count(); ++i) {
+        if (widget(i)->property("loomFilePath").toString() == absolutePath) {
+            setCurrentIndex(i);
+            return nullptr;
+        }
+    }
+
+    QImageReader imageReader(absolutePath);
+    imageReader.setAutoTransform(true);
+    if (imageReader.canRead()) {
+        const QImage image = imageReader.read();
+        if (!image.isNull()) {
+            auto* viewer = new ImageViewer(image, absolutePath, this);
+            viewer->setProperty("loomFilePath", absolutePath);
+            const int index = addTab(viewer, fileInfo.fileName());
+            setTabToolTip(index, QDir::toNativeSeparators(absolutePath));
+            setCurrentIndex(index);
+            return nullptr;
+        }
+    }
+
     const bool largeFile = fileInfo.size() > m_largeFileThreshold;
 
     if (largeFile) {
@@ -263,11 +449,40 @@ CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
         }
     }
 
+    if (largeFile) {
+        CodeEditor* editor =
+            createEditor(QString(), absolutePath, QStringLiteral("LF"), QFileInfo(absolutePath).fileName(), true);
+        QString virtualError;
+        if (!editor->loadVirtualFile(absolutePath, &virtualError)) {
+            closeTab(indexOf(editor));
+            if (errorMessage) {
+                *errorMessage = virtualError.isEmpty() ? tr("Cannot open large file.") : virtualError;
+            }
+            return nullptr;
+        }
+        if (OpenDocument* doc = documentFor(editor)) {
+            doc->lineEnding = editor->virtualLineEnding();
+            doc->encoding = QStringLiteral("UTF-8");
+            doc->bom = false;
+            doc->diskModified = fileInfo.lastModified().toMSecsSinceEpoch();
+        }
+        return editor;
+    }
+
     QByteArray data = readFileBytes(absolutePath, &error);
     if (!error.isEmpty()) {
         if (errorMessage) {
             *errorMessage = error;
         }
+        return nullptr;
+    }
+
+    if (looksBinary(data)) {
+        auto* notice = new BinaryNotice(absolutePath, this);
+        notice->setProperty("loomFilePath", absolutePath);
+        const int index = addTab(notice, fileInfo.fileName());
+        setTabToolTip(index, QDir::toNativeSeparators(absolutePath));
+        setCurrentIndex(index);
         return nullptr;
     }
 
@@ -471,6 +686,11 @@ void EditorArea::closeTab(int index)
 
     auto* editor = qobject_cast<CodeEditor*>(page);
     if (!editor) {
+        if (page) {
+            removeTab(index);
+            page->deleteLater();
+            emit currentDocumentChanged();
+        }
         return;
     }
 
@@ -507,6 +727,18 @@ void EditorArea::closeTab(int index)
     emit currentDocumentChanged();
 }
 
+bool EditorArea::closeAll()
+{
+    while (count() > 0) {
+        const int before = count();
+        closeTab(0);
+        if (count() == before) {
+            return false;
+        }
+    }
+    return true;
+}
+
 CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, const QString& lineEnding,
                                      const QString& title, bool largeFile)
 {
@@ -537,7 +769,7 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     doc.changeTimer->setInterval(150);
     connect(doc.changeTimer, &QTimer::timeout, this, [this, editor] {
         const OpenDocument* current = documentFor(editor);
-        if (current && !current->path.isEmpty()) {
+        if (current && !current->path.isEmpty() && !current->largeFile) {
             emit documentChanged(current->path, editor->toPlainText());
         }
     });
@@ -554,7 +786,7 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
         editor->setLanguageForPath(path);
     }
 
-    if (!path.isEmpty() && !m_watcher->files().contains(path)) {
+    if (!path.isEmpty() && !largeFile && !m_watcher->files().contains(path)) {
         m_watcher->addPath(path);
     }
 
@@ -599,6 +831,25 @@ void EditorArea::connectEditor(CodeEditor* editor)
             emit breakpointToggled(doc->path, line, enabled);
         }
     });
+    connect(editor, &CodeEditor::runRequested, this, [this, editor] {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit runFileRequested(doc->path);
+        }
+    });
+    connect(editor, &CodeEditor::debugRequested, this, [this, editor] {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit debugFileRequested(doc->path);
+        }
+    });
+    connect(editor, &CodeEditor::addSelectionToContextRequested, this,
+            [this, editor](const QString& text, int startLine, int endLine) {
+                const OpenDocument* doc = documentFor(editor);
+                if (doc && !doc->path.isEmpty() && !text.isEmpty()) {
+                    emit addSelectionToContextRequested(doc->path, text, startLine, endLine);
+                }
+            });
     connect(editor, &CodeEditor::filesDropped, this, [this](const QStringList& paths) {
         for (const QString& path : paths) {
             openFile(path);

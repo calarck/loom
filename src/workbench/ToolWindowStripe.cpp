@@ -16,7 +16,7 @@ namespace loom {
 ToolWindowStripe::ToolWindowStripe(const QString& side, QWidget* parent) : QFrame(parent), m_side(side)
 {
     setObjectName(side == QStringLiteral("left") ? QStringLiteral("leftStripe") : QStringLiteral("rightStripe"));
-    setMinimumWidth(44);
+    setMinimumWidth(40);
     setMaximumWidth(96);
     setAcceptDrops(true);
 
@@ -27,9 +27,9 @@ ToolWindowStripe::ToolWindowStripe(const QString& side, QWidget* parent) : QFram
 
 QVBoxLayout* ToolWindowStripe::buttonLayout() const { return m_layout; }
 
-void ToolWindowStripe::dropToolWindow(const QString& toolWindowId, const QPoint& position)
+void ToolWindowStripe::dropToolWindow(const QString& toolWindowId, const QPoint& position, const QString& source)
 {
-    emit toolWindowDropped(toolWindowId, anchorAt(position));
+    emit toolWindowDropped(toolWindowId, anchorAt(position), source);
 }
 
 void ToolWindowStripe::dragEnterEvent(QDragEnterEvent* event)
@@ -58,7 +58,8 @@ void ToolWindowStripe::dropEvent(QDropEvent* event)
     }
 
     const QString id = QString::fromUtf8(event->mimeData()->data(kToolWindowMimeType));
-    dropToolWindow(id, event->position().toPoint());
+    const QString source = QString::fromUtf8(event->mimeData()->data(kToolWindowSourceMimeType));
+    dropToolWindow(id, event->position().toPoint(), source);
     event->acceptProposedAction();
 }
 

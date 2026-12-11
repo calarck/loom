@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QMimeDatabase>
 
 namespace loom {
 
@@ -38,8 +39,11 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
     m_sessionId.clear();
     m_availableModels = {};
     m_availableModes = {};
+    m_availableThoughtLevels = {};
+    m_configOptions = {};
     m_currentModelId.clear();
     m_currentModeId.clear();
+    m_currentThoughtLevelId.clear();
     m_canLoadSession = false;
     m_ready = false;
     emit stateChanged(QStringLiteral("starting"));
@@ -63,9 +67,13 @@ QJsonArray AcpClient::availableModels() const { return m_availableModels; }
 
 QJsonArray AcpClient::availableModes() const { return m_availableModes; }
 
+QJsonArray AcpClient::availableThoughtLevels() const { return m_availableThoughtLevels; }
+
 QString AcpClient::currentModelId() const { return m_currentModelId; }
 
 QString AcpClient::currentModeId() const { return m_currentModeId; }
+
+QString AcpClient::currentThoughtLevelId() const { return m_currentThoughtLevelId; }
 
 bool AcpClient::canLoadSession() const { return m_canLoadSession; }
 
@@ -74,6 +82,12 @@ void AcpClient::setResumeSessionId(const QString& sessionId) { m_resumeSessionId
 void AcpClient::setModel(const QString& modelId)
 {
     if (!m_ready || modelId.isEmpty() || modelId == m_currentModelId) {
+        return;
+    }
+
+    const QString configId = configIdForCategory(QStringLiteral("model"));
+    if (!configId.isEmpty()) {
+        setConfigOption(configId, modelId);
         return;
     }
 
@@ -95,6 +109,12 @@ void AcpClient::setMode(const QString& modeId)
         return;
     }
 
+    const QString configId = configIdForCategory(QStringLiteral("mode"));
+    if (!configId.isEmpty()) {
+        setConfigOption(configId, modeId);
+        return;
+    }
+
     sendRequest(QStringLiteral("session/set_mode"),
                 QJsonObject{{QStringLiteral("sessionId"), m_sessionId}, {QStringLiteral("modeId"), modeId}},
                 [this, modeId](const QJsonValue&, const QJsonObject& error) {
@@ -107,17 +127,71 @@ void AcpClient::setMode(const QString& modeId)
                 });
 }
 
-void AcpClient::sendPrompt(const QString& text)
+void AcpClient::setThoughtLevel(const QString& levelId)
+{
+    if (!m_ready || levelId.isEmpty() || levelId == m_currentThoughtLevelId) {
+        return;
+    }
+
+    const QString configId = configIdForCategory(QStringLiteral("thought_level"));
+    if (!configId.isEmpty()) {
+        setConfigOption(configId, levelId);
+    }
+}
+
+void AcpClient::setConfigOption(const QString& configId, const QString& value)
+{
+    if (!m_ready || configId.isEmpty()) {
+        return;
+    }
+
+    sendRequest(QStringLiteral("session/set_config_option"),
+                QJsonObject{{QStringLiteral("sessionId"), m_sessionId},
+                            {QStringLiteral("configId"), configId},
+                            {QStringLiteral("value"), value}},
+                [this](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+
+                    const QJsonArray options = result.toObject().value(QStringLiteral("configOptions")).toArray();
+                    if (!options.isEmpty()) {
+                        applyConfigOptions(options);
+                    }
+                    emit modelsChanged();
+                    emit modesChanged();
+                    emit thoughtLevelsChanged();
+                });
+}
+
+void AcpClient::sendPrompt(const QString& text, const QStringList& imagePaths)
 {
     if (!m_ready || m_sessionId.isEmpty()) {
         emit logMessage(tr("Agent is not ready"));
         return;
     }
 
+    QJsonArray prompt{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                  {QStringLiteral("text"), text}}};
+
+    QMimeDatabase mimeDatabase;
+    for (const QString& path : imagePaths) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QString mimeType = mimeDatabase.mimeTypeForFile(path).name();
+        prompt.append(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("image")},
+            {QStringLiteral("mimeType"), mimeType},
+            {QStringLiteral("data"), QString::fromLatin1(file.readAll().toBase64())},
+        });
+    }
+
     const QJsonObject params{
         {QStringLiteral("sessionId"), m_sessionId},
-        {QStringLiteral("prompt"),
-         QJsonArray{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), text}}}},
+        {QStringLiteral("prompt"), prompt},
     };
 
     sendRequest(QStringLiteral("session/prompt"), params, [this](const QJsonValue& result, const QJsonObject& error) {
@@ -230,22 +304,90 @@ void AcpClient::applySessionResult(const QJsonObject& sessionObject)
 {
     m_sessionId = sessionObject.value(QStringLiteral("sessionId")).toString();
 
-    const QJsonObject models = sessionObject.value(QStringLiteral("models")).toObject();
-    if (!models.isEmpty()) {
-        m_availableModels = models.value(QStringLiteral("availableModels")).toArray();
-        m_currentModelId = models.value(QStringLiteral("currentModelId")).toString();
-    }
-    const QJsonObject modes = sessionObject.value(QStringLiteral("modes")).toObject();
-    if (!modes.isEmpty()) {
-        m_availableModes = modes.value(QStringLiteral("availableModes")).toArray();
-        m_currentModeId = modes.value(QStringLiteral("currentModeId")).toString();
+    const QJsonArray configOptions = sessionObject.value(QStringLiteral("configOptions")).toArray();
+    if (!configOptions.isEmpty()) {
+        applyConfigOptions(configOptions);
+    } else {
+        const QJsonObject models = sessionObject.value(QStringLiteral("models")).toObject();
+        if (!models.isEmpty()) {
+            m_availableModels = models.value(QStringLiteral("availableModels")).toArray();
+            m_currentModelId = models.value(QStringLiteral("currentModelId")).toString();
+        }
+        const QJsonObject modes = sessionObject.value(QStringLiteral("modes")).toObject();
+        if (!modes.isEmpty()) {
+            m_availableModes = modes.value(QStringLiteral("availableModes")).toArray();
+            m_currentModeId = modes.value(QStringLiteral("currentModeId")).toString();
+        }
     }
 
     m_ready = true;
     emit ready(m_sessionId);
     emit modelsChanged();
     emit modesChanged();
+    emit thoughtLevelsChanged();
     emit stateChanged(QStringLiteral("ready"));
+}
+
+void AcpClient::applyConfigOptions(const QJsonArray& options)
+{
+    m_configOptions = options;
+    m_availableModels = {};
+    m_availableModes = {};
+    m_availableThoughtLevels = {};
+    m_currentModelId.clear();
+    m_currentModeId.clear();
+    m_currentThoughtLevelId.clear();
+
+    for (const QJsonValue& value : options) {
+        const QJsonObject option = value.toObject();
+        const QString id = option.value(QStringLiteral("id")).toString();
+        const QString category = option.value(QStringLiteral("category")).toString();
+        const QString current = option.value(QStringLiteral("currentValue")).toString();
+
+        QJsonArray entries;
+        for (const QJsonValue& choice : option.value(QStringLiteral("options")).toArray()) {
+            const QJsonObject object = choice.toObject();
+            entries.append(QJsonObject{{QStringLiteral("id"), object.value(QStringLiteral("value"))},
+                                       {QStringLiteral("name"), object.value(QStringLiteral("name"))}});
+        }
+
+        if (category == QStringLiteral("model") || id == QStringLiteral("model")) {
+            m_currentModelId = current;
+            for (const QJsonValue& entry : entries) {
+                m_availableModels.append(QJsonObject{
+                    {QStringLiteral("modelId"), entry.toObject().value(QStringLiteral("id"))},
+                    {QStringLiteral("name"), entry.toObject().value(QStringLiteral("name"))},
+                });
+            }
+        } else if (category == QStringLiteral("mode") || id == QStringLiteral("mode")) {
+            m_currentModeId = current;
+            for (const QJsonValue& entry : entries) {
+                m_availableModes.append(QJsonObject{
+                    {QStringLiteral("modeId"), entry.toObject().value(QStringLiteral("id"))},
+                    {QStringLiteral("name"), entry.toObject().value(QStringLiteral("name"))},
+                });
+            }
+        } else if (category == QStringLiteral("thought_level") || id == QStringLiteral("effort")) {
+            m_currentThoughtLevelId = current;
+            for (const QJsonValue& entry : entries) {
+                m_availableThoughtLevels.append(QJsonObject{
+                    {QStringLiteral("levelId"), entry.toObject().value(QStringLiteral("id"))},
+                    {QStringLiteral("name"), entry.toObject().value(QStringLiteral("name"))},
+                });
+            }
+        }
+    }
+}
+
+QString AcpClient::configIdForCategory(const QString& category) const
+{
+    for (const QJsonValue& value : m_configOptions) {
+        const QJsonObject option = value.toObject();
+        if (option.value(QStringLiteral("category")).toString() == category) {
+            return option.value(QStringLiteral("id")).toString();
+        }
+    }
+    return {};
 }
 
 void AcpClient::onMessage(const QJsonObject& message)
@@ -377,6 +519,17 @@ void AcpClient::handleNotification(const QString& method, const QJsonObject& par
 
     if (kind.startsWith(QStringLiteral("subagent"))) {
         emit subagentUpdate(update);
+        return;
+    }
+
+    if (kind == QStringLiteral("config_option_update")) {
+        const QJsonArray options = update.value(QStringLiteral("configOptions")).toArray();
+        if (!options.isEmpty()) {
+            applyConfigOptions(options);
+            emit modelsChanged();
+            emit modesChanged();
+            emit thoughtLevelsChanged();
+        }
     }
 }
 

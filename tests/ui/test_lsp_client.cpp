@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The Loom IDE contributors
 
+#include "lsp/JsonRpcTransport.h"
+#include "lsp/LanguageServerInstaller.h"
 #include "lsp/LspClient.h"
+#include "lsp/LspManager.h"
+#include "settings/Settings.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -22,6 +27,14 @@ class TestLspClient : public QObject
 private slots:
     void initTestCase();
     void fullSession();
+    void missingServerIsReported();
+    void disabledLanguageIsNotStarted();
+    void typescriptDisabledByJavascriptSetting();
+    void serverLanguagesGroupJavaScriptAndTypeScript();
+    void javascriptAndTypescriptShareOneServer();
+    void installerDetectsExecutableInPath();
+    void shebangInterpreterFromExtraSearchPath();
+    void pythonInterpreterIsSentToServer();
 };
 
 void TestLspClient::initTestCase()
@@ -107,6 +120,315 @@ void TestLspClient::fullSession()
     QCOMPARE(workspaceSymbols.first().name, QStringLiteral("mockSymbol"));
     QCOMPARE(workspaceSymbols.first().location.line, 1);
 
+    client.shutdown();
+}
+
+void TestLspClient::missingServerIsReported()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+
+    const QString filePath = project.filePath(QStringLiteral("sample.py"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("print(1)\n");
+    file.close();
+
+    const QByteArray oldPath = qgetenv("PATH");
+    QTemporaryDir emptyPath;
+    QVERIFY(emptyPath.isValid());
+    qputenv("PATH", emptyPath.path().toLocal8Bit());
+
+    const Settings savedSettings = SettingsService::instance().settings();
+    Settings settings = savedSettings;
+    settings.lspServerOverrides.clear();
+    SettingsService::instance().setSettings(settings);
+
+    {
+        LspManager manager;
+        manager.setWorkspaceRoot(project.path());
+        QSignalSpy missing(&manager, &LspManager::languageServerMissing);
+
+        manager.documentOpened(filePath, QStringLiteral("print(1)\n"));
+        QCOMPARE(missing.count(), 1);
+        QCOMPARE(missing.at(0).at(1).toString(), QStringLiteral("python"));
+        QVERIFY(manager.isServerMissing(filePath));
+
+        manager.documentClosed(filePath);
+        QVERIFY(!manager.isServerMissing(filePath));
+    }
+
+    SettingsService::instance().setSettings(savedSettings);
+    qputenv("PATH", oldPath);
+}
+
+void TestLspClient::disabledLanguageIsNotStarted()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+
+    const QString filePath = project.filePath(QStringLiteral("sample.py"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("print(1)\n");
+    file.close();
+
+    const QByteArray oldPath = qgetenv("PATH");
+    QTemporaryDir emptyPath;
+    QVERIFY(emptyPath.isValid());
+    qputenv("PATH", emptyPath.path().toLocal8Bit());
+
+    const Settings savedSettings = SettingsService::instance().settings();
+    Settings settings = savedSettings;
+    settings.lspServerOverrides.clear();
+    settings.disabledLspLanguages = {QStringLiteral("python")};
+    SettingsService::instance().setSettings(settings);
+
+    {
+        LspManager manager;
+        manager.setWorkspaceRoot(project.path());
+        QSignalSpy missing(&manager, &LspManager::languageServerMissing);
+
+        manager.documentOpened(filePath, QStringLiteral("print(1)\n"));
+        QCOMPARE(missing.count(), 0);
+        QCOMPARE(manager.statusForPath(filePath), QStringLiteral("LSP: off"));
+        QVERIFY(manager.activeLanguages().contains(QStringLiteral("python")));
+
+        Settings reenabled = settings;
+        reenabled.disabledLspLanguages.clear();
+        SettingsService::instance().setSettings(reenabled);
+        manager.setLanguageEnabled(QStringLiteral("python"), true);
+        QCOMPARE(missing.count(), 1);
+    }
+
+    SettingsService::instance().setSettings(savedSettings);
+    qputenv("PATH", oldPath);
+}
+
+void TestLspClient::typescriptDisabledByJavascriptSetting()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+
+    const QString filePath = project.filePath(QStringLiteral("sample.ts"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("const value = 1;\n");
+    file.close();
+
+    const QByteArray oldPath = qgetenv("PATH");
+    QTemporaryDir emptyPath;
+    QVERIFY(emptyPath.isValid());
+    qputenv("PATH", emptyPath.path().toLocal8Bit());
+
+    const Settings savedSettings = SettingsService::instance().settings();
+    Settings settings = savedSettings;
+    settings.lspServerOverrides.clear();
+    settings.disabledLspLanguages = {QStringLiteral("javascript")};
+    SettingsService::instance().setSettings(settings);
+
+    {
+        LspManager manager;
+        manager.setWorkspaceRoot(project.path());
+        QSignalSpy missing(&manager, &LspManager::languageServerMissing);
+
+        manager.documentOpened(filePath, QStringLiteral("const value = 1;\n"));
+        QCOMPARE(missing.count(), 0);
+        QCOMPARE(manager.statusForPath(filePath), QStringLiteral("LSP: off"));
+        QVERIFY(manager.activeLanguages().contains(QStringLiteral("typescript")));
+
+        Settings reenabled = settings;
+        reenabled.disabledLspLanguages.clear();
+        SettingsService::instance().setSettings(reenabled);
+        manager.setLanguageEnabled(QStringLiteral("javascript"), true);
+        QCOMPARE(missing.count(), 1);
+        QCOMPARE(missing.at(0).at(1).toString(), QStringLiteral("typescript"));
+    }
+
+    SettingsService::instance().setSettings(savedSettings);
+    qputenv("PATH", oldPath);
+}
+
+void TestLspClient::serverLanguagesGroupJavaScriptAndTypeScript()
+{
+    const QStringList jsTs{QStringLiteral("javascript"), QStringLiteral("typescript")};
+    QCOMPARE(LspManager::serverLanguageIds(QStringLiteral("javascript")), jsTs);
+    QCOMPARE(LspManager::serverLanguageIds(QStringLiteral("typescript")), jsTs);
+    QCOMPARE(LspManager::serverLanguageIds(QStringLiteral("python")), QStringList{QStringLiteral("python")});
+}
+
+void TestLspClient::javascriptAndTypescriptShareOneServer()
+{
+    QTemporaryDir project;
+    QTemporaryDir bin;
+    QVERIFY(project.isValid());
+    QVERIFY(bin.isValid());
+
+    const QString jsPath = project.filePath(QStringLiteral("sample.js"));
+    const QString tsPath = project.filePath(QStringLiteral("sample.ts"));
+    for (const QString& path : {jsPath, tsPath}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("const value = 1;\n");
+    }
+
+    QTemporaryDir nodeDir;
+    QVERIFY(nodeDir.isValid());
+    const QString fakeNode = nodeDir.filePath(QStringLiteral("node"));
+    QFile nodeFile(fakeNode);
+    QVERIFY(nodeFile.open(QIODevice::WriteOnly));
+    nodeFile.write("#!/bin/sh\n");
+    nodeFile.close();
+    QVERIFY(nodeFile.setPermissions(nodeFile.permissions() | QFileDevice::ExeOwner));
+
+    // Count how often the language server process is started and which node
+    // executable the server sees on PATH.
+    const QString startLog = bin.filePath(QStringLiteral("starts.log"));
+    const QString server = bin.filePath(QStringLiteral("counting-lsp"));
+    QFile serverFile(server);
+    QVERIFY(serverFile.open(QIODevice::WriteOnly));
+    serverFile.write(QStringLiteral("#!/bin/sh\necho start $$ >> '%1'\necho node $(command -v node) >> '%1'\n"
+                                    "exec python3 '%2'\n")
+                         .arg(startLog, QStringLiteral(TEST_FIXTURE_DIR "/mock_lsp.py"))
+                         .toUtf8());
+    serverFile.close();
+    QVERIFY(serverFile.setPermissions(serverFile.permissions() | QFileDevice::ExeOwner));
+
+    const auto logText = [&startLog]() {
+        QFile log(startLog);
+        if (!log.open(QIODevice::ReadOnly)) {
+            return QString();
+        }
+        return QString::fromUtf8(log.readAll());
+    };
+    const auto startCount = [&logText]() {
+        int count = 0;
+        for (const QString& line : logText().split(QLatin1Char('\n'))) {
+            if (line.startsWith(QStringLiteral("start "))) {
+                ++count;
+            }
+        }
+        return count;
+    };
+
+    const Settings savedSettings = SettingsService::instance().settings();
+    Settings settings = savedSettings;
+    settings.lspServerOverrides.clear();
+    settings.lspServerOverrides.insert(QStringLiteral("javascript"), server);
+    settings.lspServerOverrides.insert(QStringLiteral("typescript"), server);
+    settings.disabledLspLanguages.clear();
+    settings.projectNodeVersions.insert(QFileInfo(project.path()).canonicalFilePath(), fakeNode);
+    SettingsService::instance().setSettings(settings);
+
+    {
+        LspManager manager;
+        manager.setWorkspaceRoot(project.path());
+        QSignalSpy missing(&manager, &LspManager::languageServerMissing);
+        QSignalSpy logs(&manager, &LspManager::logMessage);
+
+        manager.documentOpened(jsPath, QStringLiteral("const value = 1;\n"));
+        manager.documentOpened(tsPath, QStringLiteral("const value = 1;\n"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(startCount() >= 1, 10000);
+        QTest::qWait(500);
+        QCOMPARE(startCount(), 1);
+        QCOMPARE(missing.count(), 0);
+        QVERIFY(logText().contains(QStringLiteral("node ") + fakeNode));
+
+        const auto loggedMessages = [&logs]() {
+            QStringList messages;
+            for (const QList<QVariant>& arguments : logs) {
+                messages.append(arguments.at(0).toString());
+            }
+            return messages;
+        };
+
+        // The TypeScript server gets an explicit 2 GB heap limit.
+        QTRY_VERIFY_WITH_TIMEOUT(loggedMessages().contains(QStringLiteral("tsMemory=2048")), 10000);
+
+        // Both documents share the server but keep their own language id.
+        QTRY_VERIFY_WITH_TIMEOUT(loggedMessages().contains(QStringLiteral("opened javascript")), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(loggedMessages().contains(QStringLiteral("opened typescript")), 10000);
+
+        manager.documentClosed(jsPath);
+        manager.documentClosed(tsPath);
+    }
+
+    SettingsService::instance().setSettings(savedSettings);
+}
+
+void TestLspClient::installerDetectsExecutableInPath()
+{
+    QTemporaryDir bin;
+    QVERIFY(bin.isValid());
+
+    const QString executable = bin.filePath(QStringLiteral("basedpyright-langserver"));
+    QFile file(executable);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("#!/bin/sh\n");
+    file.close();
+    QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
+
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", bin.path().toLocal8Bit() + QByteArrayLiteral(":") + oldPath);
+    QCOMPARE(LanguageServerInstaller::detectedExecutable(QStringLiteral("python")), executable);
+    qputenv("PATH", oldPath);
+}
+
+void TestLspClient::shebangInterpreterFromExtraSearchPath()
+{
+    QTemporaryDir project;
+    QTemporaryDir extra;
+    QVERIFY(project.isValid());
+    QVERIFY(extra.isValid());
+
+    // A tiny interpreter that just echoes its argument back.
+    const QString interpreter = extra.filePath(QStringLiteral("loom-test-interpreter"));
+    QVERIFY(QFile::copy(QStringLiteral("/bin/cat"), interpreter));
+    QFile interpreterFile(interpreter);
+    QVERIFY(interpreterFile.setPermissions(interpreterFile.permissions() | QFileDevice::ExeOwner));
+
+    const QString server = project.filePath(QStringLiteral("fake-langserver"));
+    QFile serverFile(server);
+    QVERIFY(serverFile.open(QIODevice::WriteOnly));
+    serverFile.write("#!/usr/bin/env loom-test-interpreter\n");
+    serverFile.close();
+    QVERIFY(serverFile.setPermissions(serverFile.permissions() | QFileDevice::ExeOwner));
+
+    JsonRpcTransport transport;
+    transport.setExtraSearchPaths({extra.path()});
+    QSignalSpy started(&transport, &JsonRpcTransport::started);
+    QString error;
+    QVERIFY2(transport.start(server, {}, project.path(), &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(started.count() > 0, 10000);
+}
+
+void TestLspClient::pythonInterpreterIsSentToServer()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    LspServerConfig config;
+    config.languageId = QStringLiteral("python");
+    config.displayName = QStringLiteral("mock");
+    config.program = QStringLiteral("python3");
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_lsp.py")};
+    config.pythonInterpreter = QStringLiteral("/opt/mock/python");
+    config.rootPath = dir.path();
+
+    LspClient client(config);
+    QSignalSpy initialized(&client, &LspClient::initialized);
+    QString reportedPath;
+    connect(&client, &LspClient::logMessage, this, [&reportedPath](const QString& message) {
+        if (message.startsWith(QStringLiteral("pythonPath="))) {
+            reportedPath = message.mid(QStringLiteral("pythonPath=").size());
+        }
+    });
+
+    QString error;
+    QVERIFY2(client.start(&error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(initialized.count() > 0, 10000);
+    QTRY_COMPARE_WITH_TIMEOUT(reportedPath, QStringLiteral("/opt/mock/python"), 10000);
     client.shutdown();
 }
 

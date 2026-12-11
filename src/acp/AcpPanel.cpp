@@ -3,24 +3,38 @@
 
 #include "acp/AcpPanel.h"
 
+#include "workbench/IconRegistry.h"
 #include "workbench/components/Ui.h"
 
 #include "acp/AcpClient.h"
+#include "acp/AgentChatView.h"
 #include "acp/AgentTaskStore.h"
 #include "settings/Settings.h"
 #include "vcs/DiffReviewDialog.h"
 #include "vcs/GitService.h"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QEvent>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QFontMetrics>
+#include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QMimeDatabase>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -28,61 +42,97 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 namespace loom {
 
 AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this))
 {
+    setAcceptDrops(true);
+    m_useWorktreeEnabled = SettingsService::instance().settings().agentUseWorktree;
+
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(4);
+    root->setSpacing(6);
 
-    auto* topRow = new QHBoxLayout;
-    topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->setSpacing(4);
+    const auto iconButton = [this](const QString& iconName, const QString& tooltip, const QString& objectName) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(objectName);
+        button->setIcon(IconRegistry::instance().icon(iconName));
+        button->setIconSize(QSize(16, 16));
+        button->setToolTip(tooltip);
+        button->setAccessibleName(tooltip);
+        button->setAutoRaise(true);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setFixedSize(24, 24);
+        return button;
+    };
+
+    auto* headerRow = new QHBoxLayout;
+    headerRow->setContentsMargins(0, 0, 0, 0);
+    headerRow->setSpacing(4);
 
     m_agents = ui::comboBox({}, this);
-    topRow->addWidget(m_agents, 1);
+    m_agents->setProperty("loomCompact", true);
+    m_agents->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_agents->setMinimumContentsLength(8);
+    m_agents->setMaximumWidth(140);
+    headerRow->addWidget(m_agents);
+
+    m_worktreeLabel = new QLabel(this);
+    m_worktreeLabel->setObjectName(QStringLiteral("ChatStatus"));
+    m_worktreeLabel->setMaximumWidth(110);
+    m_worktreeLabel->hide();
+    headerRow->addWidget(m_worktreeLabel);
+
+    m_status = new QLabel(this);
+    m_status->setObjectName(QStringLiteral("ChatStatus"));
+    m_status->hide();
+    headerRow->addWidget(m_status, 1);
 
     m_newTaskButton = new QToolButton(this);
-    m_newTaskButton->setText(tr("New Task"));
-    topRow->addWidget(m_newTaskButton);
-
-    m_stopButton = new QToolButton(this);
-    m_stopButton->setText(tr("Stop"));
-    m_stopButton->setObjectName(QStringLiteral("acpStopButton"));
-    topRow->addWidget(m_stopButton);
-
     m_newTaskButton->setObjectName(QStringLiteral("acpNewTaskButton"));
+    m_newTaskButton->setText(tr("New Task"));
+    m_newTaskButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_newTaskButton->setAutoRaise(true);
+    headerRow->addWidget(m_newTaskButton);
 
-    root->addLayout(topRow);
+    m_overflowButton = iconButton(QStringLiteral("more"), tr("More"), QStringLiteral("acpMoreButton"));
+    headerRow->addWidget(m_overflowButton);
 
-    auto* secondRow = new QHBoxLayout;
-    secondRow->setContentsMargins(0, 0, 0, 0);
-    secondRow->setSpacing(4);
+    m_overflowMenu = new QMenu(m_overflowButton);
+    connect(m_overflowButton, &QToolButton::clicked, this,
+            [this] { m_overflowMenu->exec(m_overflowButton->mapToGlobal(QPoint(0, m_overflowButton->height()))); });
+    connect(m_overflowMenu, &QMenu::aboutToShow, this, &AcpPanel::rebuildOverflowMenu);
 
-    m_useWorktree = ui::checkBox(tr("Worktree"), SettingsService::instance().settings().agentUseWorktree, this);
-    m_useWorktree->setToolTip(tr("Run the agent in an isolated git worktree"));
-    secondRow->addWidget(m_useWorktree);
+    root->addLayout(headerRow);
 
-    m_reviewButton = new QToolButton(this);
-    m_reviewButton->setText(tr("Review Changes"));
+    m_taskRow = new QWidget(this);
+    auto* taskRow = new QHBoxLayout(m_taskRow);
+    taskRow->setContentsMargins(0, 0, 0, 0);
+    taskRow->setSpacing(4);
+
+    m_tasks = ui::comboBox({}, m_taskRow);
+    m_tasks->setProperty("loomCompact", true);
+    m_tasks->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_tasks->setMinimumContentsLength(12);
+    taskRow->addWidget(m_tasks, 1);
+
+    m_reviewButton = iconButton(QStringLiteral("git"), tr("Review Changes"), {});
     m_reviewButton->setEnabled(false);
-    secondRow->addWidget(m_reviewButton);
+    taskRow->addWidget(m_reviewButton);
 
-    m_resumeButton = new QToolButton(this);
-    m_resumeButton->setText(tr("Resume"));
+    m_resumeButton = iconButton(QStringLiteral("run"), tr("Resume"), {});
     m_resumeButton->setEnabled(false);
-    secondRow->addWidget(m_resumeButton);
+    taskRow->addWidget(m_resumeButton);
 
-    m_deleteTaskButton = new QToolButton(this);
-    m_deleteTaskButton->setText(tr("Delete"));
-    secondRow->addWidget(m_deleteTaskButton);
-    secondRow->addStretch(1);
+    m_deleteTaskButton = iconButton(QStringLiteral("close"), tr("Delete Task"), {});
+    taskRow->addWidget(m_deleteTaskButton);
 
-    root->addLayout(secondRow);
+    m_taskRow->hide();
 
     auto* restrictedRow = new QHBoxLayout;
     restrictedRow->setContentsMargins(0, 0, 0, 0);
@@ -103,48 +153,98 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     m_trustButton->hide();
     root->addLayout(restrictedRow);
 
-    m_tasks = ui::comboBox({}, this);
-    root->addWidget(m_tasks);
+    m_chat = new AgentChatView(this);
+    m_chat->setEmptyText(tr("Start a task or pick one from history to see the conversation."));
+    root->addWidget(m_chat, 1);
 
-    auto* modelRow = new QHBoxLayout;
-    modelRow->setContentsMargins(0, 0, 0, 0);
-    modelRow->setSpacing(4);
+    auto* composer = new QFrame(this);
+    composer->setObjectName(QStringLiteral("ChatComposer"));
+    auto* composerLayout = new QVBoxLayout(composer);
+    composerLayout->setContentsMargins(6, 4, 6, 4);
+    composerLayout->setSpacing(4);
 
-    m_models = ui::comboBox({}, this);
-    m_models->setEnabled(false);
-    modelRow->addWidget(m_models, 1);
+    m_contextBar = new QWidget(composer);
+    m_contextBar->setObjectName(QStringLiteral("acpContextBar"));
+    m_contextLayout = new QHBoxLayout(m_contextBar);
+    m_contextLayout->setContentsMargins(0, 0, 0, 0);
+    m_contextLayout->setSpacing(4);
+    composerLayout->addWidget(m_contextBar);
+    rebuildContextChips();
 
-    m_modes = ui::comboBox({}, this);
-    m_modes->setEnabled(false);
-    modelRow->addWidget(m_modes, 1);
-
-    root->addLayout(modelRow);
-
-    m_status = new QLabel(tr("ACP: idle"), this);
-    m_status->setObjectName(QStringLiteral("PanelHint"));
-    root->addWidget(m_status);
-
-    m_transcript = new QPlainTextEdit(this);
-    m_transcript->setReadOnly(true);
-    m_transcript->setPlaceholderText(tr("Agent conversation will appear here."));
-    root->addWidget(m_transcript, 1);
-
-    auto* inputRow = new QHBoxLayout;
-    inputRow->setContentsMargins(0, 0, 0, 0);
-    inputRow->setSpacing(4);
-
-    m_input = ui::lineEdit(tr("Ask the agent..."), this);
+    m_input = new QPlainTextEdit(composer);
     m_input->setObjectName(QStringLiteral("acpInput"));
+    m_input->setPlaceholderText(tr("Ask the agent... (Enter to send, Shift+Enter for a new line)"));
+    m_input->setFrameShape(QFrame::NoFrame);
+    m_input->document()->setDocumentMargin(0);
+    m_input->setMaximumHeight(64);
     m_input->setEnabled(false);
-    inputRow->addWidget(m_input, 1);
+    m_input->setAcceptDrops(false);
+    m_input->viewport()->setAcceptDrops(false);
+    m_input->installEventFilter(this);
+    composerLayout->addWidget(m_input);
 
-    m_sendButton = new QToolButton(this);
-    m_sendButton->setObjectName(QStringLiteral("acpSendButton"));
-    m_sendButton->setText(tr("Send"));
+    auto* composerBar = new QHBoxLayout;
+    composerBar->setContentsMargins(0, 0, 0, 0);
+    composerBar->setSpacing(4);
+
+    m_modelButton = new QToolButton(composer);
+    m_modelButton->setObjectName(QStringLiteral("acpModelButton"));
+    m_modelButton->setPopupMode(QToolButton::InstantPopup);
+    m_modelButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_modelButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_modelButton->setMinimumWidth(150);
+    m_modelButton->setEnabled(false);
+    m_modelButton->setToolTip(tr("Select model"));
+    m_modelMenu = new QMenu(m_modelButton);
+    m_modelButton->setMenu(m_modelMenu);
+    composerBar->addWidget(m_modelButton, 1);
+
+    m_modelSearch = ui::lineEdit({}, m_modelMenu);
+    m_modelSearch->setPlaceholderText(tr("Search models..."));
+    m_modelSearch->setClearButtonEnabled(true);
+    m_modelSearch->setMinimumWidth(320);
+    m_modelSearch->addAction(IconRegistry::instance().icon(QStringLiteral("search")), QLineEdit::LeadingPosition);
+    auto* searchAction = new QWidgetAction(m_modelMenu);
+    searchAction->setDefaultWidget(m_modelSearch);
+    m_modelMenu->addAction(searchAction);
+
+    m_modelList = new QListWidget(m_modelMenu);
+    m_modelList->setUniformItemSizes(true);
+    m_modelList->setMinimumWidth(320);
+    m_modelList->setMaximumHeight(320);
+    auto* listAction = new QWidgetAction(m_modelMenu);
+    listAction->setDefaultWidget(m_modelList);
+    m_modelMenu->addAction(listAction);
+
+    m_thoughtLevels = ui::comboBox({}, composer);
+    m_thoughtLevels->setObjectName(QStringLiteral("acpThoughtLevels"));
+    m_thoughtLevels->setProperty("loomCompact", true);
+    m_thoughtLevels->setEnabled(false);
+    m_thoughtLevels->setMinimumContentsLength(5);
+    m_thoughtLevels->setMaximumWidth(84);
+    m_thoughtLevels->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_thoughtLevels->setToolTip(tr("Reasoning effort"));
+    composerBar->addWidget(m_thoughtLevels);
+
+    m_modes = ui::comboBox({}, composer);
+    m_modes->setObjectName(QStringLiteral("acpModes"));
+    m_modes->setProperty("loomCompact", true);
+    m_modes->setEnabled(false);
+    m_modes->setMinimumContentsLength(5);
+    m_modes->setMaximumWidth(68);
+    m_modes->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_modes->setToolTip(tr("Agent mode"));
+    composerBar->addWidget(m_modes);
+
+    m_sendButton = iconButton(QStringLiteral("run"), tr("Send"), QStringLiteral("acpSendButton"));
+    m_sendButton->setParent(composer);
     m_sendButton->setEnabled(false);
-    inputRow->addWidget(m_sendButton);
+    composerBar->addWidget(m_sendButton);
 
-    root->addLayout(inputRow);
+    composerLayout->addLayout(composerBar);
+    m_composer = composer;
+    root->addWidget(m_composer);
+    m_composer->hide();
 
     m_readyTimer = new QTimer(this);
     m_readyTimer->setSingleShot(true);
@@ -152,54 +252,54 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     connect(m_readyTimer, &QTimer::timeout, this, [this] {
         if (m_client && !m_client->isReady()) {
             appendLine(tr("Agent did not become ready. Check that it is installed and signed in."));
-            m_status->setText(tr("ACP: no response"));
+            setStatus(tr("ACP: no response"));
         }
     });
 
     populateAgents();
 
     connect(m_newTaskButton, &QToolButton::clicked, this, &AcpPanel::startTask);
+    connect(m_chat, &AgentChatView::newSessionRequested, this, &AcpPanel::startTask);
+    connect(m_chat, &AgentChatView::fileLinkActivated, this, &AcpPanel::openFileRequested);
     connect(m_reviewButton, &QToolButton::clicked, this, &AcpPanel::reviewChanges);
     connect(m_resumeButton, &QToolButton::clicked, this, &AcpPanel::resumeTask);
     connect(m_deleteTaskButton, &QToolButton::clicked, this, &AcpPanel::deleteSelectedTask);
-    connect(m_stopButton, &QToolButton::clicked, this, &AcpPanel::stop);
-    connect(m_sendButton, &QToolButton::clicked, this, &AcpPanel::sendMessage);
-    connect(m_input, &QLineEdit::returnPressed, this, &AcpPanel::sendMessage);
-
-    connect(m_tasks, &QComboBox::currentIndexChanged, this, [this](int index) {
-        if (index <= 0) {
-            return;
-        }
-
-        const QString id = m_tasks->itemData(index).toString();
-        for (const AgentTask& task : m_savedTasks) {
-            if (task.id != id) {
-                continue;
-            }
-            if (m_currentTask.id == id) {
-                return;
-            }
-            if (m_turnRunning || (m_client && m_client->isReady())) {
-                if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
-                                          QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
-                    reloadTasks(m_currentTask.id);
-                    return;
-                }
-                stop();
-            }
-            showTask(task);
-            return;
+    connect(m_sendButton, &QToolButton::clicked, this, [this] {
+        if (m_turnRunning) {
+            stop();
+        } else {
+            sendMessage();
         }
     });
 
-    connect(m_models, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (!m_client || m_showingHistory) {
+    connect(m_tasks, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (index > 0) {
+            openTask(m_tasks->itemData(index).toString());
+        }
+    });
+
+    connect(m_modelSearch, &QLineEdit::textChanged, this, &AcpPanel::filterModels);
+    connect(m_modelSearch, &QLineEdit::returnPressed, this, [this] {
+        QListWidgetItem* item = m_modelList->currentItem();
+        if (!item || !(item->flags() & Qt::ItemIsEnabled)) {
+            item = m_modelList->item(0);
+        }
+        if (item && (item->flags() & Qt::ItemIsEnabled)) {
+            m_modelMenu->close();
+            applyModelSelection(item->data(Qt::UserRole).toString());
+        }
+    });
+    connect(m_modelList, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        if (!item) {
             return;
         }
-        const QString id = m_models->currentData().toString();
-        m_client->setModel(id);
-        m_currentTask.modelId = id;
-        saveTask();
+        m_modelMenu->close();
+        applyModelSelection(item->data(Qt::UserRole).toString());
+    });
+    connect(m_modelMenu, &QMenu::aboutToShow, this, [this] {
+        m_modelSearch->clear();
+        filterModels({});
+        m_modelSearch->setFocus();
     });
     connect(m_modes, &QComboBox::currentIndexChanged, this, [this](int) {
         if (!m_client || m_showingHistory) {
@@ -209,6 +309,12 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
         m_client->setMode(id);
         m_currentTask.modeId = id;
         saveTask();
+    });
+    connect(m_thoughtLevels, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (!m_client || m_showingHistory) {
+            return;
+        }
+        m_client->setThoughtLevel(m_thoughtLevels->currentData().toString());
     });
 }
 
@@ -222,16 +328,14 @@ AcpPanel::~AcpPanel()
 void AcpPanel::setProjectRoot(const QString& root)
 {
     m_projectRoot = root;
+    if (m_chat) {
+        m_chat->setProjectRoot(root);
+    }
     m_taskStore = std::make_unique<AgentTaskStore>(root + QStringLiteral("/.loom/agent/tasks"));
     reloadTasks();
 }
 
-void AcpPanel::setUseWorktreeDefault(bool enabled)
-{
-    if (m_useWorktree) {
-        m_useWorktree->setChecked(enabled);
-    }
-}
+void AcpPanel::setUseWorktreeEnabled(bool enabled) { m_useWorktreeEnabled = enabled; }
 
 void AcpPanel::setRestricted(bool restricted)
 {
@@ -254,9 +358,10 @@ void AcpPanel::setRestricted(bool restricted)
         m_input->setEnabled(false);
         m_sendButton->setEnabled(false);
         m_resumeButton->setEnabled(false);
-        m_models->setEnabled(false);
+        m_modelButton->setEnabled(false);
+        m_thoughtLevels->setEnabled(false);
         m_modes->setEnabled(false);
-        m_status->setText(tr("ACP: restricted"));
+        setStatus(tr("ACP: restricted"));
     }
 }
 
@@ -280,7 +385,8 @@ void AcpPanel::stop()
     m_queue.clear();
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
-    m_status->setText(tr("ACP: stopped"));
+    updateSendButton();
+    setStatus(tr("ACP: stopped"));
 
     if (!m_currentTask.id.isEmpty()) {
         m_currentTask.status = QStringLiteral("stopped");
@@ -380,6 +486,9 @@ void AcpPanel::startTask()
     if (m_restricted) {
         return;
     }
+    if (m_composer) {
+        m_composer->show();
+    }
 
     if (m_client) {
         m_client->stop();
@@ -389,16 +498,24 @@ void AcpPanel::startTask()
 
     m_turnRunning = false;
     m_queue.clear();
+    m_defaultContextEnabled = true;
+    m_addedContextFiles.clear();
+    m_contextSnippets.clear();
+    rebuildContextChips();
     m_agentTextBuffer.clear();
+    updateSendButton();
     m_resumeSessionId.clear();
     m_showingHistory = false;
-    m_transcript->clear();
+    m_chat->clear();
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
-    m_models->clear();
+    m_modelButton->setText(tr("Model"));
+    m_modelButton->setEnabled(false);
+    m_modelList->clear();
     m_modes->clear();
-    m_models->setEnabled(false);
+    m_thoughtLevels->clear();
     m_modes->setEnabled(false);
+    m_thoughtLevels->setEnabled(false);
 
     m_currentTask = AgentTask{};
     m_currentTask.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -414,9 +531,12 @@ void AcpPanel::startTask()
     m_reviewButton->setEnabled(false);
     m_resumeButton->setEnabled(false);
     m_worktreePath.clear();
+    if (m_worktreeLabel) {
+        m_worktreeLabel->clear();
+        m_worktreeLabel->hide();
+    }
 
-    const bool useWorktree =
-        m_useWorktree && m_useWorktree->isChecked() && QFileInfo::exists(m_projectRoot + QStringLiteral("/.git"));
+    const bool useWorktree = m_useWorktreeEnabled && QFileInfo::exists(m_projectRoot + QStringLiteral("/.git"));
     if (!useWorktree) {
         launchAgent(m_projectRoot, false);
         return;
@@ -429,21 +549,26 @@ void AcpPanel::startTask()
     const QString branch = QStringLiteral("agent/") + slug;
 
     m_newTaskButton->setEnabled(false);
-    m_status->setText(tr("ACP: creating worktree..."));
+    setStatus(tr("ACP: creating worktree..."));
     m_git->setRepositoryRoot(m_projectRoot);
-    m_git->runCommand({QStringLiteral("worktree"), QStringLiteral("add"), QStringLiteral("-b"), branch, path},
-                      [this, path, branch](int code, const QByteArray& output, const QByteArray& error) {
-                          m_newTaskButton->setEnabled(true);
-                          if (code != 0) {
-                              appendLine(
-                                  tr("Worktree failed: %1").arg(QString::fromUtf8(error.isEmpty() ? output : error)));
-                              launchAgent(m_projectRoot, false);
-                              return;
-                          }
-                          m_worktreePath = path;
-                          appendLine(tr("Worktree: %1 (%2)").arg(path, branch));
-                          launchAgent(path, true);
-                      });
+    m_git->runCommand(
+        {QStringLiteral("worktree"), QStringLiteral("add"), QStringLiteral("-b"), branch, path},
+        [this, path, branch](int code, const QByteArray& output, const QByteArray& error) {
+            m_newTaskButton->setEnabled(true);
+            if (code != 0) {
+                appendLine(tr("Worktree failed: %1").arg(QString::fromUtf8(error.isEmpty() ? output : error)));
+                launchAgent(m_projectRoot, false);
+                return;
+            }
+            m_worktreePath = path;
+            if (m_worktreeLabel) {
+                m_worktreeLabel->setText(QFontMetrics(font()).elidedText(QFileInfo(path).fileName(), Qt::ElideMiddle,
+                                                                         m_worktreeLabel->maximumWidth()));
+                m_worktreeLabel->setToolTip(path);
+                m_worktreeLabel->show();
+            }
+            launchAgent(path, true);
+        });
 }
 
 void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
@@ -463,23 +588,19 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     if (executable.isEmpty()) {
         appendLine(
             tr("Agent executable not found: %1\nSet an absolute command in Settings > Agents.").arg(entry.program));
-        m_status->setText(tr("ACP: agent not found"));
+        setStatus(tr("ACP: agent not found"));
         return;
     }
 
-    appendLine(tr("Starting %1...").arg(entry.name));
-
-    const bool resuming = !m_resumeSessionId.isEmpty();
     m_client = new AcpClient(this);
     m_client->setResumeSessionId(m_resumeSessionId);
-    connect(m_client, &AcpClient::ready, this, [this, resuming](const QString& sessionId) {
-        m_status->setText(tr("ACP: ready"));
+    connect(m_client, &AcpClient::ready, this, [this](const QString& sessionId) {
         if (m_readyTimer) {
             m_readyTimer->stop();
         }
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
-        appendLine(resuming ? tr("[resumed session %1]").arg(sessionId) : tr("[session %1]").arg(sessionId));
+        updateSendButton();
         m_resumeSessionId.clear();
 
         m_currentTask.sessionId = sessionId;
@@ -490,31 +611,33 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     });
     connect(m_client, &AcpClient::messageChunk, this, [this](const QString& text) {
         m_agentTextBuffer.append(text);
-        appendChunk(text);
+        m_chat->appendAgentChunk(text);
     });
     connect(m_client, &AcpClient::thoughtChunk, this,
-            [this](const QString& text) { appendChunk(QStringLiteral("\n[thinking] ") + text); });
+            [this](const QString& text) { m_chat->appendThoughtChunk(text); });
     connect(m_client, &AcpClient::toolCallStarted, this,
             [this](const QString& title, const QString& kind, const QString& status) {
-                appendLine(QStringLiteral("\n[tool] %1 (%2, %3)").arg(title, kind, status));
+                m_chat->addToolCall(title, QStringLiteral("%1 · %2").arg(kind, status));
             });
-    connect(m_client, &AcpClient::toolCallUpdated, this, [this](const QString& title, const QString& status) {
-        appendLine(QStringLiteral("[tool] %1: %2").arg(title, status));
-    });
+    connect(m_client, &AcpClient::toolCallUpdated, this,
+            [this](const QString& title, const QString& status) { m_chat->addToolCall(title, status); });
     connect(m_client, &AcpClient::subagentUpdate, this, [this](const QJsonObject& update) {
         const QString kind = update.value(QStringLiteral("sessionUpdate")).toString();
         const QString id =
             update.value(QStringLiteral("subagentId")).toString(update.value(QStringLiteral("id")).toString());
         if (kind.endsWith(QStringLiteral("message_chunk"))) {
             const QJsonObject content = update.value(QStringLiteral("content")).toObject();
-            appendChunk(QStringLiteral("\n[subagent %1] ").arg(id) + content.value(QStringLiteral("text")).toString());
+            m_chat->addNotice(QStringLiteral("[subagent %1] ").arg(id) +
+                              content.value(QStringLiteral("text")).toString());
         } else {
-            appendLine(QStringLiteral("[subagent %1] %2").arg(id, kind));
+            m_chat->addNotice(QStringLiteral("[subagent %1] %2").arg(id, kind));
         }
     });
     connect(m_client, &AcpClient::permissionRequested, this, &AcpPanel::handlePermission);
     connect(m_client, &AcpClient::promptFinished, this, [this](const QString& reason) {
-        appendLine(tr("\n[turn finished: %1]").arg(reason));
+        m_chat->finishAgentMessage();
+        m_chat->finishThought();
+        appendLine(tr("[turn finished: %1]").arg(reason));
         if (!m_agentTextBuffer.isEmpty()) {
             recordMessage(QStringLiteral("agent"), m_agentTextBuffer);
             m_agentTextBuffer.clear();
@@ -527,25 +650,30 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
 
         if (!m_queue.isEmpty() && m_client) {
             const QString next = m_queue.takeFirst();
-            appendLine(tr("[sending queued message]"));
+            m_chat->addUserMessage(next);
+            recordMessage(QStringLiteral("user"), next);
             m_turnRunning = true;
-            m_client->sendPrompt(next);
+            m_client->sendPrompt(promptWithContext(next), imageContextFiles());
         } else {
             reloadTasks(m_currentTask.id);
         }
+        updateSendButton();
     });
     connect(m_client, &AcpClient::stateChanged, this, [this](const QString& state) {
-        m_status->setText(tr("ACP: %1").arg(state));
         if (state == QStringLiteral("error") || state == QStringLiteral("stopped")) {
+            setStatus(tr("ACP: %1").arg(state));
             if (m_readyTimer) {
                 m_readyTimer->stop();
             }
             m_currentTask.status = state;
             saveTask();
+        } else if (state == QStringLiteral("ready")) {
+            setStatus({});
         }
     });
     connect(m_client, &AcpClient::modelsChanged, this, &AcpPanel::updateModelCombos);
     connect(m_client, &AcpClient::modesChanged, this, &AcpPanel::updateModelCombos);
+    connect(m_client, &AcpClient::thoughtLevelsChanged, this, &AcpPanel::updateModelCombos);
     connect(m_client, &AcpClient::logMessage, this,
             [this](const QString& message) { appendLine(QStringLiteral("[log] ") + message); });
     connect(m_client, &AcpClient::fileRead, this,
@@ -580,7 +708,7 @@ void AcpPanel::reviewChanges()
 
 void AcpPanel::sendMessage()
 {
-    const QString text = m_input->text().trimmed();
+    const QString text = m_input->toPlainText().trimmed();
     if (text.isEmpty() || !m_client || m_showingHistory) {
         return;
     }
@@ -589,26 +717,284 @@ void AcpPanel::sendMessage()
 
     if (m_turnRunning) {
         m_queue.append(text);
-        appendLine(tr("[queued] %1").arg(text));
+        appendLine(tr("Queued: %1").arg(text));
         return;
     }
 
     m_turnRunning = true;
-    appendLine(QStringLiteral("You: ") + text);
+    updateSendButton();
+    m_chat->addUserMessage(text);
     recordMessage(QStringLiteral("user"), text);
-    appendChunk(QStringLiteral("\nAgent: "));
-    m_client->sendPrompt(text);
+    m_client->sendPrompt(promptWithContext(text), imageContextFiles());
 }
 
-void AcpPanel::appendLine(const QString& text) { m_transcript->appendPlainText(text); }
-
-void AcpPanel::appendChunk(const QString& text)
+void AcpPanel::setActiveFile(const QString& path)
 {
-    QTextCursor cursor(m_transcript->document());
-    cursor.movePosition(QTextCursor::End);
-    cursor.insertText(text);
-    m_transcript->setTextCursor(cursor);
-    m_transcript->ensureCursorVisible();
+    const QString absolute = path.isEmpty() ? QString() : QFileInfo(path).absoluteFilePath();
+    if (absolute == m_activeFile) {
+        return;
+    }
+    m_activeFile = absolute;
+    rebuildContextChips();
+}
+
+void AcpPanel::addContextFile(const QString& path)
+{
+    const QString absolute = QFileInfo(path).absoluteFilePath();
+    if (absolute.isEmpty() || contextFiles().contains(absolute)) {
+        return;
+    }
+    m_addedContextFiles.append(absolute);
+    rebuildContextChips();
+}
+
+void AcpPanel::addContextSnippet(const QString& path, const QString& text, int startLine, int endLine)
+{
+    if (path.isEmpty() || text.isEmpty()) {
+        return;
+    }
+    m_contextSnippets.append(ContextSnippet{path, text, startLine, endLine});
+    rebuildContextChips();
+}
+
+void AcpPanel::removeContextFile(const QString& path)
+{
+    if (m_defaultContextEnabled && path == m_activeFile) {
+        m_defaultContextEnabled = false;
+    }
+    m_addedContextFiles.removeAll(path);
+    rebuildContextChips();
+}
+
+QStringList AcpPanel::contextFiles() const
+{
+    QStringList files;
+    if (m_defaultContextEnabled && !m_activeFile.isEmpty()) {
+        files.append(m_activeFile);
+    }
+    for (const QString& file : m_addedContextFiles) {
+        if (!files.contains(file)) {
+            files.append(file);
+        }
+    }
+    return files;
+}
+
+QString AcpPanel::promptWithContext(const QString& text) const
+{
+    const QStringList images = imageContextFiles();
+    QStringList textFiles;
+    for (const QString& file : contextFiles()) {
+        if (!images.contains(file)) {
+            textFiles.append(file);
+        }
+    }
+
+    QString prompt;
+    if (!textFiles.isEmpty()) {
+        prompt += tr("Context files:") + QLatin1Char('\n');
+        for (const QString& file : textFiles) {
+            prompt += QStringLiteral("- ") + file + QLatin1Char('\n');
+        }
+    }
+
+    for (const ContextSnippet& snippet : m_contextSnippets) {
+        if (!prompt.isEmpty()) {
+            prompt += QLatin1Char('\n');
+        }
+        prompt += tr("[Selection from %1, lines %2-%3]")
+                      .arg(snippet.path)
+                      .arg(snippet.startLine + 1)
+                      .arg(snippet.endLine + 1) +
+                  QLatin1Char('\n');
+        prompt += snippet.text + QLatin1Char('\n');
+        prompt += tr("[End selection]") + QLatin1Char('\n');
+    }
+
+    if (prompt.isEmpty()) {
+        return text;
+    }
+    return prompt + QLatin1Char('\n') + text;
+}
+
+QStringList AcpPanel::imageContextFiles() const
+{
+    QStringList images;
+    const QMimeDatabase mimeDatabase;
+    for (const QString& file : contextFiles()) {
+        if (mimeDatabase.mimeTypeForFile(file).name().startsWith(QStringLiteral("image/"))) {
+            images.append(file);
+        }
+    }
+    return images;
+}
+
+void AcpPanel::rebuildContextChips()
+{
+    if (!m_contextLayout || !m_contextBar) {
+        return;
+    }
+
+    while (QLayoutItem* item = m_contextLayout->takeAt(0)) {
+        if (QWidget* widget = item->widget()) {
+            widget->deleteLater();
+        }
+        delete item;
+    }
+
+    for (const QString& file : contextFiles()) {
+        auto* chip = new QFrame(m_contextBar);
+        chip->setObjectName(QStringLiteral("ContextChip"));
+        auto* chipLayout = new QHBoxLayout(chip);
+        chipLayout->setContentsMargins(6, 1, 2, 1);
+        chipLayout->setSpacing(2);
+
+        auto* label = new QLabel(QFileInfo(file).fileName(), chip);
+        label->setObjectName(QStringLiteral("acpContextFile"));
+        label->setToolTip(file);
+        chipLayout->addWidget(label);
+
+        auto* remove = new QToolButton(chip);
+        remove->setObjectName(QStringLiteral("acpContextRemove"));
+        remove->setText(QStringLiteral("×"));
+        remove->setAutoRaise(true);
+        remove->setToolTip(tr("Remove from context"));
+        connect(remove, &QToolButton::clicked, this, [this, file] { removeContextFile(file); });
+        chipLayout->addWidget(remove);
+
+        m_contextLayout->addWidget(chip);
+    }
+
+    for (int index = 0; index < m_contextSnippets.size(); ++index) {
+        const ContextSnippet snippet = m_contextSnippets.at(index);
+        auto* chip = new QFrame(m_contextBar);
+        chip->setObjectName(QStringLiteral("ContextChip"));
+        auto* chipLayout = new QHBoxLayout(chip);
+        chipLayout->setContentsMargins(6, 1, 2, 1);
+        chipLayout->setSpacing(2);
+
+        auto* label = new QLabel(
+            QStringLiteral("%1:%2").arg(QFileInfo(snippet.path).fileName()).arg(snippet.startLine + 1), chip);
+        label->setObjectName(QStringLiteral("acpContextSnippet"));
+        label->setToolTip(snippet.text.left(400));
+        chipLayout->addWidget(label);
+
+        auto* remove = new QToolButton(chip);
+        remove->setObjectName(QStringLiteral("acpContextRemove"));
+        remove->setText(QStringLiteral("×"));
+        remove->setAutoRaise(true);
+        remove->setToolTip(tr("Remove from context"));
+        connect(remove, &QToolButton::clicked, this, [this, index] {
+            if (index >= 0 && index < m_contextSnippets.size()) {
+                m_contextSnippets.removeAt(index);
+            }
+            rebuildContextChips();
+        });
+        chipLayout->addWidget(remove);
+
+        m_contextLayout->addWidget(chip);
+    }
+
+    auto* addButton = new QToolButton(m_contextBar);
+    addButton->setObjectName(QStringLiteral("acpContextAdd"));
+    addButton->setText(QStringLiteral("+"));
+    addButton->setAutoRaise(true);
+    addButton->setToolTip(tr("Add files to context"));
+    connect(addButton, &QToolButton::clicked, this, [this] {
+        const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Add Files to Context"), m_projectRoot);
+        for (const QString& path : paths) {
+            addContextFile(path);
+        }
+    });
+    m_contextLayout->addWidget(addButton);
+    m_contextLayout->addStretch(1);
+}
+
+void AcpPanel::appendLine(const QString& text)
+{
+    if (m_chat) {
+        m_chat->addNotice(text);
+    }
+}
+
+void AcpPanel::setStatus(const QString& text)
+{
+    if (!m_status) {
+        return;
+    }
+    m_status->setText(text);
+    m_status->setVisible(!text.isEmpty() && text != tr("ACP: idle"));
+}
+
+void AcpPanel::updateSendButton()
+{
+    if (!m_sendButton) {
+        return;
+    }
+    const QString iconName = m_turnRunning ? QStringLiteral("stop") : QStringLiteral("run");
+    const QString tooltip = m_turnRunning ? tr("Stop") : tr("Send");
+    m_sendButton->setIcon(IconRegistry::instance().icon(iconName));
+    m_sendButton->setToolTip(tooltip);
+    m_sendButton->setAccessibleName(tooltip);
+}
+
+void AcpPanel::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QWidget::dragEnterEvent(event);
+}
+
+void AcpPanel::dropEvent(QDropEvent* event)
+{
+    if (!event->mimeData()->hasUrls()) {
+        QWidget::dropEvent(event);
+        return;
+    }
+
+    for (const QUrl& url : event->mimeData()->urls()) {
+        const QString path = url.toLocalFile();
+        if (url.isLocalFile() && QFileInfo(path).isFile()) {
+            addContextFile(path);
+        }
+    }
+    event->acceptProposedAction();
+}
+
+bool AcpPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_input && (watched == m_input || watched == m_input->viewport()) &&
+        (event->type() == QEvent::DragEnter || event->type() == QEvent::Drop)) {
+        const QMimeData* mimeData = event->type() == QEvent::DragEnter
+                                        ? static_cast<QDragEnterEvent*>(event)->mimeData()
+                                        : static_cast<QDropEvent*>(event)->mimeData();
+        if (mimeData && mimeData->hasUrls()) {
+            if (event->type() == QEvent::DragEnter) {
+                static_cast<QDragEnterEvent*>(event)->acceptProposedAction();
+            } else {
+                for (const QUrl& url : mimeData->urls()) {
+                    const QString path = url.toLocalFile();
+                    if (url.isLocalFile() && QFileInfo(path).isFile()) {
+                        addContextFile(path);
+                    }
+                }
+                static_cast<QDropEvent*>(event)->acceptProposedAction();
+            }
+            return true;
+        }
+    }
+
+    if (watched == m_input && event->type() == QEvent::KeyPress) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter) &&
+            !(keyEvent->modifiers() & Qt::ShiftModifier)) {
+            sendMessage();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void AcpPanel::handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options)
@@ -657,11 +1043,17 @@ void AcpPanel::showTask(const AgentTask& task)
 {
     m_currentTask = task;
     m_showingHistory = true;
+    if (m_composer) {
+        m_composer->show();
+    }
 
-    m_transcript->clear();
+    m_chat->clear();
     for (const AgentTaskMessage& message : task.messages) {
-        m_transcript->appendPlainText((message.role == QStringLiteral("user") ? tr("You: ") : tr("Agent: ")) +
-                                      message.text);
+        if (message.role == QStringLiteral("user")) {
+            m_chat->addUserMessage(message.text);
+        } else {
+            m_chat->addAgentMessage(message.text);
+        }
     }
 
     bool agentAvailable = false;
@@ -674,9 +1066,10 @@ void AcpPanel::showTask(const AgentTask& task)
     m_resumeButton->setEnabled(!task.sessionId.isEmpty() && agentAvailable);
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
-    m_models->setEnabled(false);
+    m_modelButton->setEnabled(false);
+    m_thoughtLevels->setEnabled(false);
     m_modes->setEnabled(false);
-    m_status->setText(tr("ACP: history (%1)").arg(task.status));
+    setStatus(tr("ACP: history (%1)").arg(task.status));
 }
 
 void AcpPanel::resumeTask()
@@ -707,6 +1100,7 @@ void AcpPanel::resumeTask()
     m_showingHistory = false;
     m_turnRunning = false;
     m_queue.clear();
+    updateSendButton();
 
     const QString directory =
         QFileInfo(m_currentTask.workingDirectory).isDir() ? m_currentTask.workingDirectory : m_projectRoot;
@@ -739,17 +1133,24 @@ void AcpPanel::updateModelCombos()
         return;
     }
 
-    const QSignalBlocker modelBlocker(m_models);
     const QSignalBlocker modeBlocker(m_modes);
+    const QSignalBlocker thoughtBlocker(m_thoughtLevels);
 
-    m_models->clear();
+    QString currentModelName;
     for (const QJsonValue& value : m_client->availableModels()) {
         const QJsonObject object = value.toObject();
-        const QString id = object.value(QStringLiteral("modelId")).toString();
-        m_models->addItem(object.value(QStringLiteral("name")).toString(id), id);
+        if (object.value(QStringLiteral("modelId")).toString() == m_client->currentModelId()) {
+            currentModelName = object.value(QStringLiteral("name")).toString();
+            break;
+        }
     }
-    m_models->setCurrentIndex(m_models->findData(m_client->currentModelId()));
-    m_models->setEnabled(m_models->count() > 0);
+
+    const QString currentId = m_client->currentModelId();
+    const QString shortName = currentId.section(QLatin1Char('/'), -1);
+    m_modelButton->setText(shortName.isEmpty() ? tr("Model") : shortName);
+    m_modelButton->setToolTip(currentModelName.isEmpty() ? currentId : currentModelName);
+    m_modelButton->setEnabled(!m_client->availableModels().isEmpty());
+    filterModels(m_modelSearch ? m_modelSearch->text() : QString());
 
     m_modes->clear();
     for (const QJsonValue& value : m_client->availableModes()) {
@@ -757,13 +1158,136 @@ void AcpPanel::updateModelCombos()
         const QString id = object.value(QStringLiteral("modeId")).toString();
         m_modes->addItem(object.value(QStringLiteral("name")).toString(id), id);
     }
-    m_modes->setCurrentIndex(m_modes->findData(m_client->currentModeId()));
+    int modeIndex = m_modes->findData(m_client->currentModeId());
+    if (modeIndex < 0 && !m_client->currentModeId().isEmpty()) {
+        m_modes->addItem(m_client->currentModeId(), m_client->currentModeId());
+        modeIndex = m_modes->count() - 1;
+    }
+    m_modes->setCurrentIndex(modeIndex);
     m_modes->setEnabled(m_modes->count() > 0);
+
+    m_thoughtLevels->clear();
+    for (const QJsonValue& value : m_client->availableThoughtLevels()) {
+        const QJsonObject object = value.toObject();
+        const QString id = object.value(QStringLiteral("levelId")).toString();
+        m_thoughtLevels->addItem(object.value(QStringLiteral("name")).toString(id), id);
+    }
+    int thoughtIndex = m_thoughtLevels->findData(m_client->currentThoughtLevelId());
+    if (thoughtIndex < 0 && !m_client->currentThoughtLevelId().isEmpty()) {
+        m_thoughtLevels->addItem(m_client->currentThoughtLevelId(), m_client->currentThoughtLevelId());
+        thoughtIndex = m_thoughtLevels->count() - 1;
+    }
+    m_thoughtLevels->setCurrentIndex(thoughtIndex);
+    m_thoughtLevels->setEnabled(m_thoughtLevels->count() > 0);
+    m_thoughtLevels->setVisible(m_thoughtLevels->count() > 0);
+
+    m_modes->setVisible(m_modes->count() > 0);
+}
+
+void AcpPanel::filterModels(const QString& text)
+{
+    if (!m_modelList || !m_client) {
+        return;
+    }
+
+    m_modelList->clear();
+    const QString needle = text.trimmed();
+    for (const QJsonValue& value : m_client->availableModels()) {
+        const QJsonObject object = value.toObject();
+        const QString id = object.value(QStringLiteral("modelId")).toString();
+        const QString name = object.value(QStringLiteral("name")).toString(id);
+        if (!needle.isEmpty() && !name.contains(needle, Qt::CaseInsensitive) &&
+            !id.contains(needle, Qt::CaseInsensitive)) {
+            continue;
+        }
+
+        auto* item = new QListWidgetItem(name, m_modelList);
+        item->setData(Qt::UserRole, id);
+        item->setToolTip(id);
+        if (id == m_client->currentModelId()) {
+            m_modelList->setCurrentItem(item);
+        }
+    }
+
+    if (m_modelList->count() == 0) {
+        auto* empty = new QListWidgetItem(tr("No matching models"), m_modelList);
+        empty->setFlags(Qt::NoItemFlags);
+    }
+}
+
+void AcpPanel::applyModelSelection(const QString& modelId)
+{
+    if (!m_client || m_showingHistory || modelId.isEmpty()) {
+        return;
+    }
+    m_client->setModel(modelId);
+    m_currentTask.modelId = modelId;
+    saveTask();
+}
+
+void AcpPanel::openTask(const QString& id)
+{
+    if (id.isEmpty()) {
+        return;
+    }
+    for (const AgentTask& task : m_savedTasks) {
+        if (task.id != id) {
+            continue;
+        }
+        if (m_currentTask.id == id) {
+            return;
+        }
+        if (m_turnRunning || (m_client && m_client->isReady())) {
+            if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
+                                      QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+                reloadTasks(m_currentTask.id);
+                return;
+            }
+            stop();
+        }
+        showTask(task);
+        return;
+    }
+}
+
+void AcpPanel::rebuildOverflowMenu()
+{
+    if (!m_overflowMenu) {
+        return;
+    }
+    m_overflowMenu->clear();
+
+    QMenu* history = m_overflowMenu->addMenu(tr("History"));
+    history->setEnabled(!m_savedTasks.isEmpty());
+    for (const AgentTask& task : m_savedTasks) {
+        QAction* action = history->addAction(QStringLiteral("%1 [%2]").arg(task.name, task.status));
+        action->setCheckable(true);
+        action->setChecked(task.id == m_currentTask.id);
+        connect(action, &QAction::triggered, this, [this, id = task.id] { openTask(id); });
+    }
+    if (m_savedTasks.isEmpty()) {
+        QAction* empty = history->addAction(tr("No saved tasks"));
+        empty->setEnabled(false);
+    }
+
+    m_overflowMenu->addSeparator();
+
+    QAction* review = m_overflowMenu->addAction(tr("Review Changes"));
+    review->setEnabled(!m_activeTaskDirectory.isEmpty());
+    connect(review, &QAction::triggered, this, &AcpPanel::reviewChanges);
+
+    QAction* resume = m_overflowMenu->addAction(tr("Resume"));
+    resume->setEnabled(!m_currentTask.sessionId.isEmpty());
+    connect(resume, &QAction::triggered, this, &AcpPanel::resumeTask);
+
+    QAction* remove = m_overflowMenu->addAction(tr("Delete Task"));
+    remove->setEnabled(!m_currentTask.id.isEmpty());
+    connect(remove, &QAction::triggered, this, &AcpPanel::deleteSelectedTask);
 }
 
 void AcpPanel::deleteSelectedTask()
 {
-    const QString id = m_tasks->currentData().toString();
+    const QString id = m_currentTask.id;
     if (id.isEmpty()) {
         return;
     }
@@ -783,7 +1307,10 @@ void AcpPanel::deleteSelectedTask()
     }
     if (m_currentTask.id == id) {
         m_currentTask = AgentTask{};
-        m_transcript->clear();
+        m_chat->clear();
+        if (m_composer) {
+            m_composer->hide();
+        }
     }
     reloadTasks();
 }

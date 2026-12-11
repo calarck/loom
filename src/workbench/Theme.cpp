@@ -102,6 +102,48 @@ QJsonObject Theme::snapshot(Variant variant)
         {QStringLiteral("diffAdded"), color(tokens.diffAdded)},
         {QStringLiteral("diffDeleted"), color(tokens.diffDeleted)},
         {QStringLiteral("diffConflict"), color(tokens.diffConflict)},
+        {QStringLiteral("statusBar"), color(tokens.statusBar)},
+        {QStringLiteral("statusBarText"), color(tokens.statusBarText)},
+        {QStringLiteral("statusBarHover"), color(tokens.statusBarHover)},
+        {QStringLiteral("statusBarBorder"), color(tokens.statusBarBorder)},
+        {QStringLiteral("statusBarWarning"), color(tokens.statusBarWarning)},
+        {QStringLiteral("statusBarError"), color(tokens.statusBarError)},
+        {QStringLiteral("vcsRenamed"), color(tokens.vcsRenamed)},
+        {QStringLiteral("vcsIgnored"), color(tokens.vcsIgnored)},
+        {QStringLiteral("diffModified"), color(tokens.diffModified)},
+        {QStringLiteral("diffAddedStrong"), color(tokens.diffAddedStrong)},
+        {QStringLiteral("diffDeletedStrong"), color(tokens.diffDeletedStrong)},
+        {QStringLiteral("diffGutterAdded"), color(tokens.diffGutterAdded)},
+        {QStringLiteral("diffGutterDeleted"), color(tokens.diffGutterDeleted)},
+        {QStringLiteral("diffGutterModified"), color(tokens.diffGutterModified)},
+    };
+
+    const QJsonObject terminalObject{
+        {QStringLiteral("foreground"), color(tokens.terminal.foreground)},
+        {QStringLiteral("background"), color(tokens.terminal.background)},
+        {QStringLiteral("black"), color(tokens.terminal.black)},
+        {QStringLiteral("red"), color(tokens.terminal.red)},
+        {QStringLiteral("green"), color(tokens.terminal.green)},
+        {QStringLiteral("yellow"), color(tokens.terminal.yellow)},
+        {QStringLiteral("blue"), color(tokens.terminal.blue)},
+        {QStringLiteral("magenta"), color(tokens.terminal.magenta)},
+        {QStringLiteral("cyan"), color(tokens.terminal.cyan)},
+        {QStringLiteral("white"), color(tokens.terminal.white)},
+        {QStringLiteral("brightBlack"), color(tokens.terminal.brightBlack)},
+        {QStringLiteral("brightRed"), color(tokens.terminal.brightRed)},
+        {QStringLiteral("brightGreen"), color(tokens.terminal.brightGreen)},
+        {QStringLiteral("brightYellow"), color(tokens.terminal.brightYellow)},
+        {QStringLiteral("brightBlue"), color(tokens.terminal.brightBlue)},
+        {QStringLiteral("brightMagenta"), color(tokens.terminal.brightMagenta)},
+        {QStringLiteral("brightCyan"), color(tokens.terminal.brightCyan)},
+        {QStringLiteral("brightWhite"), color(tokens.terminal.brightWhite)},
+    };
+
+    const QJsonObject motionObject{
+        {QStringLiteral("fast"), 80},
+        {QStringLiteral("normal"), 140},
+        {QStringLiteral("slow"), 220},
+        {QStringLiteral("reducedMotion"), false},
     };
 
     const QJsonObject syntaxObject{
@@ -168,16 +210,15 @@ QJsonObject Theme::snapshot(Variant variant)
     };
 
     return QJsonObject{
-        {QStringLiteral("name"), Theme::name(variant)},
-        {QStringLiteral("ui"), ui},
-        {QStringLiteral("syntax"), syntaxObject},
-        {QStringLiteral("metrics"), metricsObject},
+        {QStringLiteral("name"), Theme::name(variant)}, {QStringLiteral("ui"), ui},
+        {QStringLiteral("terminal"), terminalObject},   {QStringLiteral("syntax"), syntaxObject},
+        {QStringLiteral("metrics"), metricsObject},     {QStringLiteral("motion"), motionObject},
     };
 }
 
-SyntaxColors Theme::syntaxColors(Variant variant)
+static SyntaxColors baseSyntaxColors(Theme::Variant variant)
 {
-    if (variant == Variant::Light) {
+    if (variant == Theme::Variant::Light) {
         return SyntaxColors{
             .keyword = QColor(QStringLiteral("#0033b3")),
             .string = QColor(QStringLiteral("#067d17")),
@@ -221,7 +262,7 @@ SyntaxColors Theme::syntaxColors(Variant variant)
         };
     }
 
-    if (variant == Variant::HighContrast) {
+    if (variant == Theme::Variant::HighContrast) {
         return SyntaxColors{
             .keyword = QColor(QStringLiteral("#ffd700")),
             .string = QColor(QStringLiteral("#7ee787")),
@@ -308,11 +349,184 @@ SyntaxColors Theme::syntaxColors(Variant variant)
     };
 }
 
-ThemeTokens Theme::tokens(Variant variant)
+namespace {
+void applyColorOverride(QColor& color, const QString& key)
+{
+    if (Theme::tokenOverrides().contains(key)) {
+        color = Theme::tokenOverrides().value(key);
+    }
+}
+} // namespace
+
+SyntaxColors Theme::syntaxColors(Variant variant)
+{
+    SyntaxColors result = baseSyntaxColors(variant);
+    applyColorOverride(result.keyword, QStringLiteral("syntax.keyword"));
+    applyColorOverride(result.string, QStringLiteral("syntax.string"));
+    applyColorOverride(result.comment, QStringLiteral("syntax.comment"));
+    applyColorOverride(result.number, QStringLiteral("syntax.number"));
+    applyColorOverride(result.type, QStringLiteral("syntax.type"));
+    applyColorOverride(result.function, QStringLiteral("syntax.function"));
+    applyColorOverride(result.variable, QStringLiteral("syntax.variable"));
+    applyColorOverride(result.constant, QStringLiteral("syntax.constant"));
+    applyColorOverride(result.operatorColor, QStringLiteral("syntax.operator"));
+    applyColorOverride(result.punctuation, QStringLiteral("syntax.punctuation"));
+    applyColorOverride(result.preprocessor, QStringLiteral("syntax.preprocessor"));
+    applyColorOverride(result.property, QStringLiteral("syntax.property"));
+    applyColorOverride(result.namespaceColor, QStringLiteral("syntax.namespace"));
+    applyColorOverride(result.label, QStringLiteral("syntax.label"));
+    applyColorOverride(result.builtin, QStringLiteral("syntax.builtin"));
+    applyColorOverride(result.annotation, QStringLiteral("syntax.annotation"));
+    applyColorOverride(result.attribute, QStringLiteral("syntax.attribute"));
+    applyColorOverride(result.boolean, QStringLiteral("syntax.boolean"));
+    applyColorOverride(result.className, QStringLiteral("syntax.className"));
+    applyColorOverride(result.decorator, QStringLiteral("syntax.decorator"));
+    applyColorOverride(result.docComment, QStringLiteral("syntax.docComment"));
+    applyColorOverride(result.docCommentTag, QStringLiteral("syntax.docCommentTag"));
+    applyColorOverride(result.docMarkup, QStringLiteral("syntax.docMarkup"));
+    applyColorOverride(result.docstring, QStringLiteral("syntax.docstring"));
+    applyColorOverride(result.escape, QStringLiteral("syntax.escape"));
+    applyColorOverride(result.functionCall, QStringLiteral("syntax.functionCall"));
+    applyColorOverride(result.global, QStringLiteral("syntax.global"));
+    applyColorOverride(result.invalid, QStringLiteral("syntax.invalid"));
+    applyColorOverride(result.keywordArg, QStringLiteral("syntax.keywordArg"));
+    applyColorOverride(result.link, QStringLiteral("syntax.link"));
+    applyColorOverride(result.markupCode, QStringLiteral("syntax.markupCode"));
+    applyColorOverride(result.markupHeading, QStringLiteral("syntax.markupHeading"));
+    applyColorOverride(result.parameter, QStringLiteral("syntax.parameter"));
+    applyColorOverride(result.predefined, QStringLiteral("syntax.predefined"));
+    applyColorOverride(result.regexp, QStringLiteral("syntax.regexp"));
+    applyColorOverride(result.self, QStringLiteral("syntax.self"));
+    applyColorOverride(result.tag, QStringLiteral("syntax.tag"));
+    applyColorOverride(result.todo, QStringLiteral("syntax.todo"));
+    applyColorOverride(result.typeParameter, QStringLiteral("syntax.typeParameter"));
+    return result;
+}
+
+QColor TerminalColors::ansi(int index) const
+{
+    const QColor colors[16]{
+        black,       red,       green,       yellow,       blue,       magenta,       cyan,       white,
+        brightBlack, brightRed, brightGreen, brightYellow, brightBlue, brightMagenta, brightCyan, brightWhite,
+    };
+    return colors[qBound(0, index, 15)];
+}
+
+static void applyExtendedTokens(ThemeTokens& tokens, Theme::Variant variant)
+{
+    if (variant == Theme::Variant::Light) {
+        tokens.statusBar = QColor(QStringLiteral("#e9eaee"));
+        tokens.statusBarText = QColor(QStringLiteral("#5f6269"));
+        tokens.statusBarHover = QColor(QStringLiteral("#dfe2e8"));
+        tokens.statusBarBorder = QColor(QStringLiteral("#d1d3d9"));
+        tokens.statusBarWarning = QColor(QStringLiteral("#a56906"));
+        tokens.statusBarError = QColor(QStringLiteral("#c54e58"));
+        tokens.vcsRenamed = QColor(QStringLiteral("#a56906"));
+        tokens.vcsIgnored = QColor(QStringLiteral("#9fa2a8"));
+        tokens.diffModified = QColor(QStringLiteral("#fff3c8"));
+        tokens.diffAddedStrong = QColor(QStringLiteral("#b7e1bb"));
+        tokens.diffDeletedStrong = QColor(QStringLiteral("#f0b8bc"));
+        tokens.diffGutterAdded = QColor(QStringLiteral("#338555"));
+        tokens.diffGutterDeleted = QColor(QStringLiteral("#c54e58"));
+        tokens.diffGutterModified = QColor(QStringLiteral("#2f5eb9"));
+        tokens.terminal = TerminalColors{
+            .foreground = tokens.editorText,
+            .background = tokens.editorBackground,
+            .black = QColor(QStringLiteral("#000000")),
+            .red = QColor(QStringLiteral("#c93645")),
+            .green = QColor(QStringLiteral("#357d1f")),
+            .yellow = QColor(QStringLiteral("#b2a400")),
+            .blue = QColor(QStringLiteral("#225cd6")),
+            .magenta = QColor(QStringLiteral("#6e32e5")),
+            .cyan = QColor(QStringLiteral("#007a80")),
+            .white = QColor(QStringLiteral("#bec0c5")),
+            .brightBlack = QColor(QStringLiteral("#6c707e")),
+            .brightRed = QColor(QStringLiteral("#ff5462")),
+            .brightGreen = QColor(QStringLiteral("#3dcc3d")),
+            .brightYellow = QColor(QStringLiteral("#d4bb00")),
+            .brightBlue = QColor(QStringLiteral("#009dff")),
+            .brightMagenta = QColor(QStringLiteral("#d659ff")),
+            .brightCyan = QColor(QStringLiteral("#31c4b3")),
+            .brightWhite = QColor(QStringLiteral("#d2d4d9")),
+        };
+    } else if (variant == Theme::Variant::HighContrast) {
+        tokens.statusBar = QColor(QStringLiteral("#000000"));
+        tokens.statusBarText = QColor(QStringLiteral("#ffffff"));
+        tokens.statusBarHover = QColor(QStringLiteral("#1f1f1f"));
+        tokens.statusBarBorder = QColor(QStringLiteral("#ffffff"));
+        tokens.statusBarWarning = QColor(QStringLiteral("#ffd700"));
+        tokens.statusBarError = QColor(QStringLiteral("#ff7b72"));
+        tokens.vcsRenamed = QColor(QStringLiteral("#ffd700"));
+        tokens.vcsIgnored = QColor(QStringLiteral("#808080"));
+        tokens.diffModified = QColor(QStringLiteral("#3a2a00"));
+        tokens.diffAddedStrong = QColor(QStringLiteral("#1a5a1a"));
+        tokens.diffDeletedStrong = QColor(QStringLiteral("#5a1a1a"));
+        tokens.diffGutterAdded = QColor(QStringLiteral("#7ee787"));
+        tokens.diffGutterDeleted = QColor(QStringLiteral("#ff7b72"));
+        tokens.diffGutterModified = QColor(QStringLiteral("#79c0ff"));
+        tokens.terminal = TerminalColors{
+            .foreground = QColor(QStringLiteral("#ffffff")),
+            .background = QColor(QStringLiteral("#000000")),
+            .black = QColor(QStringLiteral("#000000")),
+            .red = QColor(QStringLiteral("#ff6b7a")),
+            .green = QColor(QStringLiteral("#67ff59")),
+            .yellow = QColor(QStringLiteral("#ffec1a")),
+            .blue = QColor(QStringLiteral("#3399ff")),
+            .magenta = QColor(QStringLiteral("#d970ff")),
+            .cyan = QColor(QStringLiteral("#40ffe9")),
+            .white = QColor(QStringLiteral("#ced0d6")),
+            .brightBlack = QColor(QStringLiteral("#808080")),
+            .brightRed = QColor(QStringLiteral("#ff9aa3")),
+            .brightGreen = QColor(QStringLiteral("#a0ff99")),
+            .brightYellow = QColor(QStringLiteral("#fff27a")),
+            .brightBlue = QColor(QStringLiteral("#80c2ff")),
+            .brightMagenta = QColor(QStringLiteral("#eaa8ff")),
+            .brightCyan = QColor(QStringLiteral("#8afff2")),
+            .brightWhite = QColor(QStringLiteral("#ffffff")),
+        };
+    } else {
+        tokens.statusBar = QColor(QStringLiteral("#26282c"));
+        tokens.statusBarText = QColor(QStringLiteral("#9fa2a8"));
+        tokens.statusBarHover = QColor(QStringLiteral("#2e2f30"));
+        tokens.statusBarBorder = QColor(QStringLiteral("#26282c"));
+        tokens.statusBarWarning = QColor(QStringLiteral("#d59637"));
+        tokens.statusBarError = QColor(QStringLiteral("#f57e84"));
+        tokens.vcsRenamed = QColor(QStringLiteral("#d59637"));
+        tokens.vcsIgnored = QColor(QStringLiteral("#5f6269"));
+        tokens.diffModified = QColor(QStringLiteral("#4a3a1f"));
+        tokens.diffAddedStrong = QColor(QStringLiteral("#3d6b46"));
+        tokens.diffDeletedStrong = QColor(QStringLiteral("#7a3a3a"));
+        tokens.diffGutterAdded = QColor(QStringLiteral("#73bd79"));
+        tokens.diffGutterDeleted = QColor(QStringLiteral("#e06c75"));
+        tokens.diffGutterModified = QColor(QStringLiteral("#70aeff"));
+        tokens.terminal = TerminalColors{
+            .foreground = tokens.editorText,
+            .background = tokens.editorBackground,
+            .black = QColor(QStringLiteral("#000000")),
+            .red = QColor(QStringLiteral("#f27481")),
+            .green = QColor(QStringLiteral("#6bcc62")),
+            .yellow = QColor(QStringLiteral("#e0ce70")),
+            .blue = QColor(QStringLiteral("#5594fa")),
+            .magenta = QColor(QStringLiteral("#c092fa")),
+            .cyan = QColor(QStringLiteral("#47ccbd")),
+            .white = QColor(QStringLiteral("#ced0d6")),
+            .brightBlack = QColor(QStringLiteral("#4e5157")),
+            .brightRed = QColor(QStringLiteral("#ff6b7a")),
+            .brightGreen = QColor(QStringLiteral("#67ff59")),
+            .brightYellow = QColor(QStringLiteral("#ffec1a")),
+            .brightBlue = QColor(QStringLiteral("#3399ff")),
+            .brightMagenta = QColor(QStringLiteral("#d970ff")),
+            .brightCyan = QColor(QStringLiteral("#40ffe9")),
+            .brightWhite = QColor(QStringLiteral("#ffffff")),
+        };
+    }
+}
+
+static ThemeTokens baseTokens(Theme::Variant variant)
 {
     ThemeTokens result;
 
-    if (variant == Variant::Light) {
+    if (variant == Theme::Variant::Light) {
         result = ThemeTokens{
             .frame = QColor(QStringLiteral("#e9eaee")),
             .island = QColor(QStringLiteral("#ffffff")),
@@ -342,10 +556,10 @@ ThemeTokens Theme::tokens(Variant variant)
             .tabHover = QColor(QStringLiteral("#f0f2f5")),
             .tabSelected = QColor(QStringLiteral("#ffffff")),
             .tabSelectedInactive = QColor(QStringLiteral("#f7f8f9")),
-            .border = QColor(QStringLiteral("#e9eaee")),
-            .borderPopup = QColor(QStringLiteral("#d1d3d9")),
-            .borderStrong = QColor(QStringLiteral("#d1d3d9")),
-            .borderWindow = QColor(QStringLiteral("#d1d3d9")),
+            .border = QColor(QStringLiteral("#d1d3d9")),
+            .borderPopup = QColor(QStringLiteral("#c9ccd1")),
+            .borderStrong = QColor(QStringLiteral("#b9bdc4")),
+            .borderWindow = QColor(QStringLiteral("#c9ccd1")),
             .controlOff = QColor(QStringLiteral("#9fa2a8")),
             .text = QColor(QStringLiteral("#1f2329")),
             .textStrong = QColor(QStringLiteral("#000000")),
@@ -372,7 +586,7 @@ ThemeTokens Theme::tokens(Variant variant)
             .diffDeleted = QColor(QStringLiteral("#f5d7d9")),
             .diffConflict = QColor(QStringLiteral("#f5e6c8")),
         };
-    } else if (variant == Variant::HighContrast) {
+    } else if (variant == Theme::Variant::HighContrast) {
         result = ThemeTokens{
             .frame = QColor(QStringLiteral("#000000")),
             .island = QColor(QStringLiteral("#0a0a0a")),
@@ -494,24 +708,106 @@ ThemeTokens Theme::tokens(Variant variant)
         };
     }
 
-    const auto apply = [](QColor& color, const QString& key) {
-        if (s_tokenOverrides.contains(key)) {
-            color = s_tokenOverrides.value(key);
-        }
-    };
+    return result;
+}
 
-    apply(result.frame, QStringLiteral("frame"));
-    apply(result.island, QStringLiteral("island"));
-    apply(result.elevated, QStringLiteral("elevated"));
-    apply(result.text, QStringLiteral("text"));
-    apply(result.textMuted, QStringLiteral("textMuted"));
-    apply(result.accent, QStringLiteral("accent"));
-    apply(result.border, QStringLiteral("border"));
-    apply(result.selection, QStringLiteral("selection"));
-    apply(result.editorBackground, QStringLiteral("editorBackground"));
-    apply(result.editorText, QStringLiteral("editorText"));
-    apply(result.editorCurrentLine, QStringLiteral("editorCurrentLine"));
-    apply(result.editorGutter, QStringLiteral("editorGutter"));
+ThemeTokens Theme::tokens(Variant variant)
+{
+    ThemeTokens result = baseTokens(variant);
+    applyExtendedTokens(result, variant);
+
+    const auto apply = [](QColor& color, const char* key) { applyColorOverride(color, QLatin1String(key)); };
+
+    apply(result.frame, "frame");
+    apply(result.island, "island");
+    apply(result.elevated, "elevated");
+    apply(result.popup, "popup");
+    apply(result.floatingToolbar, "floatingToolbar");
+    apply(result.input, "input");
+    apply(result.editorBackground, "editorBackground");
+    apply(result.editorText, "editorText");
+    apply(result.editorCurrentLine, "editorCurrentLine");
+    apply(result.editorGutter, "editorGutter");
+    apply(result.hover, "hover");
+    apply(result.active, "active");
+    apply(result.selection, "selection");
+    apply(result.selectionStrong, "selectionStrong");
+    apply(result.searchMatch, "searchMatch");
+    apply(result.searchMatchCurrent, "searchMatchCurrent");
+    apply(result.matchedBrace, "matchedBrace");
+    apply(result.inlay, "inlay");
+    apply(result.stripe, "stripe");
+    apply(result.stripeHover, "stripeHover");
+    apply(result.stripeSelected, "stripeSelected");
+    apply(result.stripeSelectedActive, "stripeSelectedActive");
+    apply(result.toolbarHover, "toolbarHover");
+    apply(result.toolbarPressed, "toolbarPressed");
+    apply(result.toolbarSelected, "toolbarSelected");
+    apply(result.tabHover, "tabHover");
+    apply(result.tabSelected, "tabSelected");
+    apply(result.tabSelectedInactive, "tabSelectedInactive");
+    apply(result.statusBar, "statusBar");
+    apply(result.statusBarText, "statusBarText");
+    apply(result.statusBarHover, "statusBarHover");
+    apply(result.statusBarBorder, "statusBarBorder");
+    apply(result.statusBarWarning, "statusBarWarning");
+    apply(result.statusBarError, "statusBarError");
+    apply(result.border, "border");
+    apply(result.borderPopup, "borderPopup");
+    apply(result.borderStrong, "borderStrong");
+    apply(result.borderWindow, "borderWindow");
+    apply(result.controlOff, "controlOff");
+    apply(result.text, "text");
+    apply(result.textStrong, "textStrong");
+    apply(result.textSecondary, "textSecondary");
+    apply(result.textMuted, "textMuted");
+    apply(result.textFaint, "textFaint");
+    apply(result.textGutter, "textGutter");
+    apply(result.textIcon, "textIcon");
+    apply(result.textOnAccent, "textOnAccent");
+    apply(result.accent, "accent");
+    apply(result.accentHover, "accentHover");
+    apply(result.accentSoft, "accentSoft");
+    apply(result.link, "link");
+    apply(result.danger, "danger");
+    apply(result.warning, "warning");
+    apply(result.success, "success");
+    apply(result.info, "info");
+    apply(result.vcsModified, "vcsModified");
+    apply(result.vcsAdded, "vcsAdded");
+    apply(result.vcsDeleted, "vcsDeleted");
+    apply(result.vcsUntracked, "vcsUntracked");
+    apply(result.vcsConflict, "vcsConflict");
+    apply(result.vcsRenamed, "vcsRenamed");
+    apply(result.vcsIgnored, "vcsIgnored");
+    apply(result.diffAdded, "diffAdded");
+    apply(result.diffDeleted, "diffDeleted");
+    apply(result.diffModified, "diffModified");
+    apply(result.diffConflict, "diffConflict");
+    apply(result.diffAddedStrong, "diffAddedStrong");
+    apply(result.diffDeletedStrong, "diffDeletedStrong");
+    apply(result.diffGutterAdded, "diffGutterAdded");
+    apply(result.diffGutterDeleted, "diffGutterDeleted");
+    apply(result.diffGutterModified, "diffGutterModified");
+
+    apply(result.terminal.foreground, "terminal.foreground");
+    apply(result.terminal.background, "terminal.background");
+    apply(result.terminal.black, "ansi.black");
+    apply(result.terminal.red, "ansi.red");
+    apply(result.terminal.green, "ansi.green");
+    apply(result.terminal.yellow, "ansi.yellow");
+    apply(result.terminal.blue, "ansi.blue");
+    apply(result.terminal.magenta, "ansi.magenta");
+    apply(result.terminal.cyan, "ansi.cyan");
+    apply(result.terminal.white, "ansi.white");
+    apply(result.terminal.brightBlack, "ansi.brightBlack");
+    apply(result.terminal.brightRed, "ansi.brightRed");
+    apply(result.terminal.brightGreen, "ansi.brightGreen");
+    apply(result.terminal.brightYellow, "ansi.brightYellow");
+    apply(result.terminal.brightBlue, "ansi.brightBlue");
+    apply(result.terminal.brightMagenta, "ansi.brightMagenta");
+    apply(result.terminal.brightCyan, "ansi.brightCyan");
+    apply(result.terminal.brightWhite, "ansi.brightWhite");
 
     return result;
 }
@@ -551,6 +847,7 @@ void Theme::apply(QApplication& app, Variant variant)
 QString Theme::styleSheet(Variant variant)
 {
     const ThemeTokens t = tokens(variant);
+    const ThemeMetrics m = metrics();
 
     QString qss = QStringLiteral(R"QSS(
 QWidget {
@@ -562,6 +859,7 @@ QMainWindow, QWidget#Frame {
 }
 QFrame#Island {
     background: {island};
+    border: 1px solid {border};
     border-radius: 10px;
 }
 QFrame#Stripe {
@@ -578,17 +876,31 @@ QLabel#PanelHint {
     padding: 4px 10px;
 }
 QLabel#StatusItem {
-    color: {textMuted};
-    font-size: 12px;
+    color: {statusBarText};
+    font-size: {fontSizeLabel}px;
+    min-height: 20px;
     padding: 0 8px;
+}
+QLabel#StatusItem:hover {
+    background: {statusBarHover};
+    color: {text};
+}
+QLabel#StatusItem[statusRole="warning"] {
+    color: {statusBarWarning};
+}
+QLabel#StatusItem[statusRole="error"] {
+    color: {statusBarError};
 }
 QMenuBar {
     background: {frame};
     color: {text};
 }
+QMenuBar#mainMenuBar {
+    background: transparent;
+}
 QMenuBar::item {
     background: transparent;
-    padding: 4px 8px;
+    padding: 3px 8px;
 }
 QMenuBar::item:selected {
     background: {selection};
@@ -621,8 +933,8 @@ QToolButton {
     background: transparent;
     color: {textMuted};
     border: none;
-    border-radius: 6px;
-    padding: 5px 8px;
+    border-radius: 4px;
+    padding: 3px 6px;
 }
 QToolButton:hover {
     background: {selection};
@@ -649,7 +961,7 @@ QTreeView {
     outline: 0;
 }
 QTreeView::item {
-    height: 24px;
+    height: {rowHeight}px;
 }
 QTreeView::item:hover {
     background: {selection};
@@ -665,7 +977,7 @@ QHeaderView::section {
     padding: 4px;
 }
 QTabWidget::pane {
-    border: none;
+    border: 1px solid {border};
     background: {island};
     border-radius: 10px;
     top: -1px;
@@ -676,9 +988,9 @@ QTabBar {
 QTabBar::tab {
     background: transparent;
     color: {textMuted};
-    padding: 0 8px;
-    margin: 2px;
-    border-radius: 6px;
+    padding: 0 10px;
+    margin: 2px 2px 0 2px;
+    border-radius: 6px 6px 0 0;
 }
 QTabBar::tab:hover {
     background: {tabHover};
@@ -902,6 +1214,10 @@ QComboBox#LoomComboBox {
     border-radius: 4px;
     padding: 4px 8px;
 }
+QComboBox#LoomComboBox[loomCompact="true"] {
+    padding: 1px 6px;
+    min-height: 18px;
+}
 QComboBox#LoomComboBox:hover {
     border-color: {accent};
 }
@@ -1035,9 +1351,15 @@ QLabel#projectTitle {
     font-size: 12px;
     padding: 0 8px;
 }
-QStatusBar {
-    background: {frame};
+QToolButton#runConfigurationButton {
     color: {textMuted};
+    font-size: 12px;
+    padding: 0 4px;
+}
+QStatusBar {
+    background: {statusBar};
+    color: {statusBarText};
+    border-top: 1px solid {statusBarBorder};
 }
 QStatusBar::item {
     border: none;
@@ -1047,6 +1369,118 @@ QToolTip {
     color: {text};
     border: 1px solid {borderPopup};
     padding: 4px;
+}
+QScrollArea#AgentChatView {
+    background: transparent;
+    border: none;
+}
+QWidget#AgentChatContent {
+    background: transparent;
+}
+QWidget#ChatEmpty {
+    background: transparent;
+}
+QLabel#ChatEmptyTitle {
+    color: {text};
+    font-size: 14px;
+    font-weight: 600;
+}
+QLabel#ChatEmptyHint {
+    color: {textMuted};
+    font-size: 12px;
+}
+QPushButton#ChatEmptyAction {
+    background: transparent;
+    color: {accent};
+    border: none;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-weight: 500;
+}
+QPushButton#ChatEmptyAction:hover {
+    background: {hover};
+}
+QPushButton#ChatEmptyAction:pressed {
+    background: {selection};
+}
+QFrame#ChatUserBubble {
+    background: {hover};
+    border-radius: 8px;
+}
+QLabel#ChatUserText {
+    color: {text};
+}
+QLabel#ChatRole {
+    color: {textMuted};
+    font-size: {fontSizeTiny}px;
+    font-weight: 600;
+}
+QLabel#ChatAgentText {
+    color: {text};
+}
+QLabel#ChatThought {
+    color: {textMuted};
+    font-style: italic;
+}
+QLabel#ChatTool {
+    color: {textMuted};
+    font-size: {fontSizeLabel}px;
+}
+QLabel#ChatNotice {
+    color: {textFaint};
+    font-size: {fontSizeTiny}px;
+}
+QLabel#ChatStatus {
+    color: {textMuted};
+    font-size: {fontSizeTiny}px;
+}
+QFrame#ContextChip {
+    background: {hover};
+    border-radius: 6px;
+}
+QFrame#ContextChip QLabel {
+    color: {textMuted};
+    font-size: {fontSizeTiny}px;
+}
+QFrame#ContextChip QToolButton {
+    color: {textMuted};
+    border: none;
+    background: transparent;
+}
+QFrame#ChatComposer {
+    background: {elevated};
+    border: 1px solid {borderPopup};
+    border-radius: 10px;
+}
+QFrame#ChatComposer QPlainTextEdit {
+    background: transparent;
+    color: {text};
+    border: none;
+    padding: 4px 2px;
+    selection-background-color: {selection};
+}
+QFrame#ChatComposer QComboBox {
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 2px 6px;
+    font-size: {fontSizeTiny}px;
+}
+QFrame#ChatComposer QComboBox:hover {
+    background: {hover};
+    border-radius: 4px;
+}
+QToolButton#acpSendButton {
+    background: {accent};
+    color: {textOnAccent};
+    border-radius: 6px;
+    padding: 4px;
+}
+QToolButton#acpSendButton:hover {
+    background: {accentHover};
+}
+QToolButton#acpSendButton:disabled {
+    background: {elevated};
+    color: {textFaint};
 }
 )QSS");
 
@@ -1077,6 +1511,15 @@ QToolTip {
     substitute("{selection}", t.selection);
     substitute("{editor}", t.editorBackground);
     substitute("{editorText}", t.editorText);
+    substitute("{statusBar}", t.statusBar);
+    substitute("{statusBarText}", t.statusBarText);
+    substitute("{statusBarHover}", t.statusBarHover);
+    substitute("{statusBarBorder}", t.statusBarBorder);
+    substitute("{statusBarWarning}", t.statusBarWarning);
+    substitute("{statusBarError}", t.statusBarError);
+    qss.replace(QLatin1String("{rowHeight}"), QString::number(m.rowHeight));
+    qss.replace(QLatin1String("{fontSizeLabel}"), QString::number(m.fontSizeLabel));
+    qss.replace(QLatin1String("{fontSizeTiny}"), QString::number(m.fontSizeTiny));
 
     return qss;
 }

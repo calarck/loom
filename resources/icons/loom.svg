@@ -1,0 +1,19 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 The Loom IDE contributors -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="loomBg" x1="18" y1="12" x2="112" y2="118" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2F4FD8"/>
+      <stop offset="0.55" stop-color="#5B3FD1"/>
+      <stop offset="1" stop-color="#8B3FD1"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#loomBg)"/>
+  <g stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.32">
+    <path d="M68 26v78"/>
+    <path d="M86 26v78"/>
+    <path d="M26 64h78"/>
+  </g>
+  <path d="M46 30v62" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"/>
+  <path d="M46 92h48" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"/>
+</svg>

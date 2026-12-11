@@ -4,6 +4,8 @@
 #include "lsp/LspManager.h"
 
 #include "core/LanguageDetector.h"
+#include "core/NodeRuntime.h"
+#include "lsp/LanguageServerInstaller.h"
 #include "lsp/LspClient.h"
 #include "settings/Settings.h"
 
@@ -42,6 +44,20 @@ void LspManager::documentOpened(const QString& path, const QString& text)
         return;
     }
 
+    const QStringList disabledLanguages = SettingsService::instance().settings().disabledLspLanguages;
+    bool disabled = false;
+    for (const QString& serverLanguage : serverLanguageIds(languageId)) {
+        disabled = disabled || disabledLanguages.contains(serverLanguage);
+    }
+    if (disabled) {
+        const QString rootPath = projectRootFor(path, languageId);
+        const QString key = clientKey(languageId, rootPath);
+        m_documents.insert(path, DocumentBinding{key, languageId, text});
+        m_clientDocumentCounts[key] += 1;
+        updateStatus(path, tr("LSP: off"));
+        return;
+    }
+
     LspClient* client = ensureClient(path, languageId);
     if (!client) {
         return;
@@ -49,19 +65,20 @@ void LspManager::documentOpened(const QString& path, const QString& text)
 
     const QString rootPath = projectRootFor(path, languageId);
     const QString key = clientKey(languageId, rootPath);
-    m_documents.insert(path, DocumentBinding{key, languageId});
+    m_documents.insert(path, DocumentBinding{key, languageId, text});
     m_clientDocumentCounts[key] += 1;
-    client->openDocument(path, text);
+    client->openDocument(path, text, languageId);
     updateStatus(path, client->isReady() ? tr("LSP: ready") : tr("LSP: starting"));
 }
 
 void LspManager::documentChanged(const QString& path, const QString& text)
 {
-    const auto it = m_documents.constFind(path);
-    if (it == m_documents.cend()) {
+    auto it = m_documents.find(path);
+    if (it == m_documents.end()) {
         return;
     }
 
+    it->text = text;
     if (LspClient* client = m_clients.value(it->clientKey)) {
         client->changeDocument(path, text);
     }
@@ -69,10 +86,11 @@ void LspManager::documentChanged(const QString& path, const QString& text)
 
 void LspManager::documentSaved(const QString& path, const QString& text)
 {
-    const auto it = m_documents.constFind(path);
-    if (it == m_documents.cend()) {
+    auto it = m_documents.find(path);
+    if (it == m_documents.end()) {
         return;
     }
+    it->text = text;
     if (LspClient* client = m_clients.value(it->clientKey)) {
         client->saveDocument(path, text);
     }
@@ -80,8 +98,13 @@ void LspManager::documentSaved(const QString& path, const QString& text)
 
 void LspManager::documentClosed(const QString& path)
 {
+    const bool wasMissing = m_missingServers.remove(path);
     auto it = m_documents.find(path);
     if (it == m_documents.end()) {
+        if (wasMissing) {
+            m_status.remove(path);
+            emit statusChanged(path, tr("LSP: off"));
+        }
         return;
     }
 
@@ -94,6 +117,10 @@ void LspManager::documentClosed(const QString& path)
     m_clientDocumentCounts[key] -= 1;
     if (m_clientDocumentCounts.value(key) <= 0) {
         m_clientDocumentCounts.remove(key);
+        if (LspClient* client = m_clients.take(key)) {
+            client->shutdown();
+            QTimer::singleShot(2000, client, &QObject::deleteLater);
+        }
     }
 
     m_status.remove(path);
@@ -200,11 +227,94 @@ void LspManager::requestRename(const QString& path, int line, int character, con
     }
 }
 
+QStringList LspManager::serverLanguageIds(const QString& languageId)
+{
+    if (languageId == QStringLiteral("javascript") || languageId == QStringLiteral("typescript")) {
+        return {QStringLiteral("javascript"), QStringLiteral("typescript")};
+    }
+    return {languageId};
+}
+
+void LspManager::restartLanguage(const QString& languageId)
+{
+    const QStringList languages = serverLanguageIds(languageId);
+    QHash<QString, QString> documents;
+    for (auto it = m_documents.begin(); it != m_documents.end();) {
+        if (languages.contains(it->languageId)) {
+            documents.insert(it.key(), it->text);
+            it = m_documents.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto it = m_clients.begin(); it != m_clients.end();) {
+        if (languages.contains(it.value()->config().languageId)) {
+            LspClient* client = it.value();
+            it = m_clients.erase(it);
+            client->shutdown();
+            QTimer::singleShot(2000, client, &QObject::deleteLater);
+        } else {
+            ++it;
+        }
+    }
+
+    m_clientDocumentCounts.clear();
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        m_clientDocumentCounts[it->clientKey] += 1;
+    }
+
+    for (auto it = documents.cbegin(); it != documents.cend(); ++it) {
+        documentOpened(it.key(), it.value());
+    }
+}
+
+void LspManager::setLanguageEnabled(const QString& languageId, bool enabled)
+{
+    if (enabled) {
+        restartLanguage(languageId);
+        return;
+    }
+
+    const QStringList languages = serverLanguageIds(languageId);
+    for (auto it = m_clients.begin(); it != m_clients.end();) {
+        if (languages.contains(it.value()->config().languageId)) {
+            LspClient* client = it.value();
+            it = m_clients.erase(it);
+            client->shutdown();
+            QTimer::singleShot(2000, client, &QObject::deleteLater);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        if (languages.contains(it->languageId)) {
+            updateStatus(it.key(), tr("LSP: off"));
+        }
+    }
+}
+
+QStringList LspManager::activeLanguages() const
+{
+    QStringList languages;
+    for (const DocumentBinding& binding : m_documents) {
+        if (!languages.contains(binding.languageId)) {
+            languages.append(binding.languageId);
+        }
+    }
+    return languages;
+}
+
 QString LspManager::statusForPath(const QString& path) const { return m_status.value(path, tr("LSP: off")); }
+
+bool LspManager::isServerMissing(const QString& path) const { return m_missingServers.contains(path); }
 
 QString LspManager::clientKey(const QString& languageId, const QString& rootPath) const
 {
-    return languageId + QLatin1Char('|') + rootPath;
+    // vtsls serves both JavaScript and TypeScript, so both language ids share
+    // one client (and one server process) per project root.
+    return serverLanguageIds(languageId).first() + QLatin1Char('|') + rootPath;
 }
 
 QString LspManager::projectRootFor(const QString& path, const QString& languageId) const
@@ -241,10 +351,7 @@ QString LspManager::projectRootFor(const QString& path, const QString& languageI
 
 QStringList LspManager::serverCandidates(const QString& languageId) const
 {
-    if (languageId == QStringLiteral("python")) {
-        return {QStringLiteral("basedpyright-langserver"), QStringLiteral("pyright-langserver"), QStringLiteral("ty")};
-    }
-    return {QStringLiteral("vtsls"), QStringLiteral("typescript-language-server")};
+    return LanguageServerInstaller::executableCandidates(languageId);
 }
 
 QString LspManager::findServer(const QString& languageId, const QString& rootPath) const
@@ -261,6 +368,11 @@ QString LspManager::findServer(const QString& languageId, const QString& rootPat
     }
 
     const QStringList candidates = serverCandidates(languageId);
+    const QString managed = LanguageServerInstaller::managedExecutable(languageId);
+    if (!managed.isEmpty()) {
+        return managed;
+    }
+
     const QStringList localDirectories{
         rootPath + QStringLiteral("/node_modules/.bin"),
         rootPath + QStringLiteral("/.venv/bin"),
@@ -288,24 +400,47 @@ LspClient* LspManager::ensureClient(const QString& path, const QString& language
 {
     const QString rootPath = projectRootFor(path, languageId);
     const QString key = clientKey(languageId, rootPath);
+    const QString serverLanguage = serverLanguageIds(languageId).first();
 
     if (LspClient* existing = m_clients.value(key)) {
         return existing;
     }
 
-    const QString program = findServer(languageId, rootPath);
+    const QString program = findServer(serverLanguage, rootPath);
     if (program.isEmpty()) {
-        updateStatus(path, tr("LSP: missing %1").arg(serverCandidates(languageId).value(0)));
+        const QStringList candidates = serverCandidates(serverLanguage);
+        m_missingServers.insert(path);
+        updateStatus(path, tr("LSP: missing %1").arg(candidates.value(0)));
+        emit languageServerMissing(path, languageId, candidates);
         return nullptr;
     }
 
     LspServerConfig config;
-    config.languageId = languageId;
+    config.languageId = serverLanguage;
     config.displayName = QFileInfo(program).fileName();
     config.program = program;
     config.arguments = program.endsWith(QStringLiteral("ty")) ? QStringList{QStringLiteral("server")}
                                                               : QStringList{QStringLiteral("--stdio")};
     config.rootPath = rootPath;
+    if (serverLanguage == QStringLiteral("python")) {
+        config.pythonInterpreter =
+            SettingsService::instance().settings().projectInterpreters.value(QFileInfo(rootPath).canonicalFilePath());
+    }
+
+    // Language servers installed by Loom are launched through their shebang
+    // (#!/usr/bin/env node), so the bundled Node runtime has to be on PATH even
+    // when the IDE itself was started from a desktop launcher.
+    const QString managed = LanguageServerInstaller::managedExecutable(serverLanguage);
+    if (!managed.isEmpty() && program == managed) {
+        config.extraSearchPaths.append(LanguageServerInstaller::runtimeBinDirectory());
+    }
+
+    // A project-specific Node.js runtime takes precedence over the bundled one.
+    const QString projectNode =
+        projectNodeExecutable(SettingsService::instance().settings(), QFileInfo(rootPath).canonicalFilePath());
+    if (!projectNode.isEmpty()) {
+        config.extraSearchPaths.prepend(nodeBinDirectory(projectNode));
+    }
 
     auto* client = new LspClient(config, this);
     connectClient(client);
@@ -317,6 +452,7 @@ LspClient* LspManager::ensureClient(const QString& path, const QString& language
         return nullptr;
     }
 
+    m_missingServers.remove(path);
     m_clients.insert(key, client);
     return client;
 }

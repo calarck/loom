@@ -3,10 +3,12 @@
 
 #include "editor/CodeEditor.h"
 
+#include "core/LargeFileBuffer.h"
 #include "editor/FindReplaceBar.h"
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
 
+#include <QContextMenuEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFontDatabase>
@@ -14,11 +16,14 @@
 #include <QFrame>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTextBlock>
 #include <QTextBrowser>
 #include <QUrl>
@@ -88,6 +93,157 @@ CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent), m_lineNumberAr
     connect(m_foldTimer, &QTimer::timeout, this, &CodeEditor::updateFoldRanges);
     connect(this, &QPlainTextEdit::textChanged, this, &CodeEditor::scheduleFoldUpdate);
     updateFoldRanges();
+}
+
+CodeEditor::~CodeEditor() = default;
+
+bool CodeEditor::loadVirtualFile(const QString& path, QString* errorMessage)
+{
+    auto buffer = std::make_unique<LargeFileBuffer>();
+    if (!buffer->open(path, errorMessage)) {
+        return false;
+    }
+
+    m_virtualBuffer = std::move(buffer);
+    m_virtualPageLines.clear();
+    m_virtualFirstPage = -1;
+    m_virtualLastPage = -1;
+
+    const int lineSpacing = qMax(1, fontMetrics().lineSpacing());
+    const int viewportHeight = viewport() ? qMax(1, viewport()->height()) : 600;
+    const int linesPerScreen = qMax(20, viewportHeight / lineSpacing);
+    m_virtualPageLineCount = qMax(80, linesPerScreen * 2);
+
+    setLargeFileMode(true);
+    clear();
+    appendNextVirtualPage();
+    verticalScrollBar()->setValue(0);
+    connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &CodeEditor::onVirtualScroll, Qt::UniqueConnection);
+    document()->setModified(false);
+    return true;
+}
+
+bool CodeEditor::isVirtualFile() const { return m_virtualBuffer && m_virtualBuffer->isOpen(); }
+
+QString CodeEditor::virtualLineEnding() const
+{
+    return m_virtualBuffer ? m_virtualBuffer->lineEnding() : QStringLiteral("LF");
+}
+
+QPair<int, int> CodeEditor::loadedPageRange() const { return {m_virtualFirstPage, m_virtualLastPage}; }
+
+int CodeEditor::virtualPageLineCount() const { return m_virtualPageLineCount; }
+
+void CodeEditor::appendNextVirtualPage()
+{
+    if (!m_virtualBuffer || m_virtualPageLineCount <= 0) {
+        return;
+    }
+
+    const int next = m_virtualLastPage + 1;
+    if (next >= m_virtualBuffer->pageCount(m_virtualPageLineCount)) {
+        return;
+    }
+
+    const QStringList lines = m_virtualBuffer->readLines(next * m_virtualPageLineCount, m_virtualPageLineCount);
+    if (lines.isEmpty()) {
+        return;
+    }
+
+    QTextCursor cursor(document());
+    cursor.movePosition(QTextCursor::End);
+    if (!document()->isEmpty()) {
+        cursor.insertText(QStringLiteral("\n"));
+    }
+    cursor.insertText(lines.join(QLatin1Char('\n')));
+
+    m_virtualPageLines.insert(next, lines.size());
+    if (m_virtualFirstPage < 0) {
+        m_virtualFirstPage = next;
+    }
+    m_virtualLastPage = next;
+
+    while (m_virtualLastPage - m_virtualFirstPage + 1 > 3) {
+        const int count = m_virtualPageLines.value(m_virtualFirstPage);
+        const int oldValue = verticalScrollBar()->value();
+        {
+            const QSignalBlocker blocker(verticalScrollBar());
+            QTextCursor remove(document());
+            remove.movePosition(QTextCursor::Start);
+            remove.movePosition(QTextCursor::NextBlock, QTextCursor::KeepAnchor, count);
+            remove.removeSelectedText();
+            verticalScrollBar()->setValue(qMax(0, oldValue - count));
+        }
+        m_virtualPageLines.remove(m_virtualFirstPage);
+        ++m_virtualFirstPage;
+    }
+
+    document()->setModified(false);
+}
+
+void CodeEditor::prependPreviousVirtualPage()
+{
+    if (!m_virtualBuffer || m_virtualPageLineCount <= 0 || m_virtualFirstPage <= 0) {
+        return;
+    }
+
+    const int previous = m_virtualFirstPage - 1;
+    const QStringList lines = m_virtualBuffer->readLines(previous * m_virtualPageLineCount, m_virtualPageLineCount);
+    if (lines.isEmpty()) {
+        return;
+    }
+
+    const int oldValue = verticalScrollBar()->value();
+    QTextCursor cursor(document());
+    cursor.movePosition(QTextCursor::Start);
+    cursor.insertText(lines.join(QLatin1Char('\n')) + QLatin1Char('\n'));
+
+    m_virtualPageLines.insert(previous, lines.size());
+    m_virtualFirstPage = previous;
+
+    while (m_virtualLastPage - m_virtualFirstPage + 1 > 3) {
+        const int count = m_virtualPageLines.value(m_virtualLastPage);
+        const int startBlock = document()->blockCount() - count;
+        int position = document()->findBlockByNumber(startBlock).position();
+        if (position > 0) {
+            --position;
+        }
+        {
+            const QSignalBlocker blocker(verticalScrollBar());
+            QTextCursor remove(document());
+            remove.setPosition(position);
+            remove.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+            remove.removeSelectedText();
+        }
+        m_virtualPageLines.remove(m_virtualLastPage);
+        --m_virtualLastPage;
+    }
+
+    {
+        const QSignalBlocker blocker(verticalScrollBar());
+        verticalScrollBar()->setValue(qMin(verticalScrollBar()->maximum(), oldValue + lines.size()));
+    }
+
+    document()->setModified(false);
+}
+
+void CodeEditor::onVirtualScroll(int)
+{
+    if (!m_virtualBuffer || m_virtualAdjustingScroll) {
+        return;
+    }
+
+    const int maximum = verticalScrollBar()->maximum();
+    if (maximum <= 0) {
+        return;
+    }
+
+    const int value = verticalScrollBar()->value();
+    if (value >= maximum * 3 / 4) {
+        appendNextVirtualPage();
+    } else if (value <= maximum / 4) {
+        prependPreviousVirtualPage();
+    }
 }
 
 void CodeEditor::setLanguageForPath(const QString& path)
@@ -182,7 +338,8 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
 
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
-            const QString number = QString::number(blockNumber + 1);
+            const int lineOffset = m_virtualBuffer ? m_virtualFirstPage * m_virtualPageLineCount : 0;
+            const QString number = QString::number(blockNumber + lineOffset + 1);
             painter.setPen(palette().color(QPalette::PlaceholderText));
             painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(), Qt::AlignRight, number);
 
@@ -789,6 +946,35 @@ void CodeEditor::mousePressEvent(QMouseEvent* event)
     }
 
     QPlainTextEdit::mousePressEvent(event);
+}
+
+void CodeEditor::contextMenuEvent(QContextMenuEvent* event)
+{
+    QMenu* menu = createStandardContextMenu();
+    menu->addSeparator();
+    QAction* runAction = menu->addAction(tr("Run"));
+    QAction* debugAction = menu->addAction(tr("Debug"));
+    QAction* addSelectionAction = menu->addAction(tr("Add Selection to AI Context"));
+    addSelectionAction->setEnabled(textCursor().hasSelection());
+
+    QAction* chosen = menu->exec(event->globalPos());
+    const bool run = chosen == runAction;
+    const bool debug = chosen == debugAction;
+    const bool addSelection = chosen == addSelectionAction;
+    const QTextCursor cursor = textCursor();
+    const int startLine = document()->findBlock(cursor.selectionStart()).blockNumber();
+    const int endLine = document()->findBlock(cursor.selectionEnd()).blockNumber();
+    const QString selected =
+        cursor.selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+    delete menu;
+
+    if (run) {
+        emit runRequested();
+    } else if (debug) {
+        emit debugRequested();
+    } else if (addSelection) {
+        emit addSelectionToContextRequested(selected, startLine, endLine);
+    }
 }
 
 void CodeEditor::dragEnterEvent(QDragEnterEvent* event)

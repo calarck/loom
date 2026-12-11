@@ -5,9 +5,13 @@
 
 #include "core/EditorTypes.h"
 
+#include <QHash>
+#include <QPair>
 #include <QPlainTextEdit>
 #include <QSet>
 #include <QStringList>
+
+#include <memory>
 
 class QDragEnterEvent;
 class QDropEvent;
@@ -19,6 +23,7 @@ class QTimer;
 namespace loom {
 
 class FindReplaceBar;
+class LargeFileBuffer;
 class TreeSitterHighlighter;
 
 class CodeEditor : public QPlainTextEdit
@@ -27,6 +32,7 @@ class CodeEditor : public QPlainTextEdit
 
 public:
     explicit CodeEditor(QWidget* parent = nullptr);
+    ~CodeEditor() override;
 
     int lineNumberAreaWidth() const;
     void lineNumberAreaPaintEvent(QPaintEvent* event);
@@ -39,6 +45,11 @@ public:
     void setDiagnostics(const QVector<Diagnostic>& diagnostics);
     void setLargeFileMode(bool enabled);
     bool isLargeFileMode() const;
+    bool loadVirtualFile(const QString& path, QString* errorMessage = nullptr);
+    bool isVirtualFile() const;
+    QString virtualLineEnding() const;
+    QPair<int, int> loadedPageRange() const;
+    int virtualPageLineCount() const;
     void showCompletion(const QVector<CompletionItem>& items);
     void showHover(const QString& markdown);
     void hideHover();
@@ -57,8 +68,12 @@ public:
 signals:
     void breakpointToggled(int line, bool enabled);
     void filesDropped(const QStringList& paths);
+    void runRequested();
+    void debugRequested();
+    void addSelectionToContextRequested(const QString& text, int startLine, int endLine);
 
 protected:
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -70,6 +85,7 @@ private slots:
     void updateLineNumberAreaWidth(int newBlockCount);
     void updateLineNumberArea(const QRect& rect, int dy);
     void highlightCurrentLine();
+    void onVirtualScroll(int value);
 
 private:
     void updateExtraSelections();
@@ -98,6 +114,14 @@ private:
     QTimer* m_foldTimer = nullptr;
     int m_tabSize = 4;
     bool m_largeFileMode = false;
+    std::unique_ptr<LargeFileBuffer> m_virtualBuffer;
+    QHash<int, int> m_virtualPageLines;
+    int m_virtualPageLineCount = 0;
+    int m_virtualFirstPage = -1;
+    int m_virtualLastPage = -1;
+    bool m_virtualAdjustingScroll = false;
+    void appendNextVirtualPage();
+    void prependPreviousVirtualPage();
     void positionFindBar();
 };
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The Loom IDE contributors
 
 #include "acp/AcpPanel.h"
+#include "acp/AgentChatView.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorArea.h"
 #include "editor/EditorAreaContainer.h"
@@ -9,9 +10,14 @@
 #include "keymap/ActionRegistry.h"
 #include "settings/Settings.h"
 #include "workbench/BreadcrumbBar.h"
+#include "workbench/CompactItemDelegate.h"
+#include "workbench/IconRegistry.h"
 #include "workbench/LayoutManagerDialog.h"
 #include "workbench/MainWindow.h"
+#include "workbench/ProjectFileSystemModel.h"
+#include "workbench/PythonInterpreterDialog.h"
 #include "workbench/ToolWindowStripe.h"
+#include "workbench/ToolWindowTabWidget.h"
 #include "workbench/components/Ui.h"
 
 #include <QAction>
@@ -24,24 +30,31 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QImage>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
+#include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStringConverter>
+#include <QStyle>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QUrl>
+#include <QWheelEvent>
 #include <QtTest/QtTest>
 
 using namespace loom;
@@ -61,18 +74,39 @@ private slots:
     void folding();
     void multiCursor();
     void closeLastTab();
+    void closeAllTabs();
+    void switchingProjectClosesOldDocuments();
+    void switchingProjectKeepsOnlyNewSessionFiles();
+    void sessionRestoreStaysInsideProject();
+    void pythonEnvironmentDetection();
+    void editorContextMenuActions();
+    void bottomToolWindowUsesFifthOfHeight();
+    void bottomToolWindowExpandsToFifthOfHeight();
     void dropFileOpensTab();
     void largeFilePolicy();
+    void virtualLargeFilePaging();
     void toolWindowStripes();
     void lastProjectRestored();
     void acpRestrictedState();
+    void acpContextChips();
+    void chatViewFollowsOutput();
+    void chatViewLinksFileReferences();
+    void imagePreviewAndBinaryFiles();
+    void imageZoomWithCtrlWheel();
     void fixedMetrics();
+    void topToolbarLayout();
     void tabMetrics();
     void toolWindowHeaderActions();
+    void rightDockCollapses();
+    void leftDockCollapses();
+    void bottomToolWindowCollapses();
     void toolWindowMove();
     void namedLayouts();
     void stripeWidths();
     void stripeDrop();
+    void crossAnchorDrop();
+    void iconRegistry();
+    void fileTypeIcons();
     void componentPrimitives();
     void windowChrome();
     void layoutManagerDialog();
@@ -286,6 +320,241 @@ void TestEditorArea::closeLastTab()
     QCOMPARE(area.tabText(0), QStringLiteral("Untitled 1"));
 }
 
+void TestEditorArea::closeAllTabs()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString first = dir.filePath(QStringLiteral("first.txt"));
+    const QString second = dir.filePath(QStringLiteral("second.txt"));
+    for (const QString& path : {first, second}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("content\n");
+    }
+
+    EditorArea area;
+    QVERIFY(area.openFile(first) != nullptr);
+    QVERIFY(area.openFile(second) != nullptr);
+    QCOMPARE(area.count(), 2);
+
+    QVERIFY(area.closeAll());
+    QCOMPARE(area.count(), 0);
+    QVERIFY(area.openPaths().isEmpty());
+}
+
+void TestEditorArea::switchingProjectClosesOldDocuments()
+{
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QVERIFY(first.isValid());
+    QVERIFY(second.isValid());
+
+    const QString oldFile = first.filePath(QStringLiteral("old.txt"));
+    QFile oldDocument(oldFile);
+    QVERIFY(oldDocument.open(QIODevice::WriteOnly));
+    oldDocument.write("old\n");
+    oldDocument.close();
+
+    SettingsService& service = SettingsService::instance();
+    QTemporaryDir settingsDir;
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = first.path();
+    settings.projectTrust.insert(QFileInfo(second.path()).canonicalFilePath(), QStringLiteral("trusted"));
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    window.openPath(oldFile);
+    auto* editorArea = window.findChild<EditorAreaContainer*>();
+    QVERIFY(editorArea != nullptr);
+    QCOMPARE(editorArea->openPaths().size(), 1);
+
+    window.openFolderPath(second.path());
+    QVERIFY(editorArea->openPaths().isEmpty());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::switchingProjectKeepsOnlyNewSessionFiles()
+{
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QTemporaryDir settingsDir;
+    QVERIFY(first.isValid());
+    QVERIFY(second.isValid());
+    QVERIFY(settingsDir.isValid());
+
+    const QString oldFile = first.filePath(QStringLiteral("old.txt"));
+    const QString newFile = second.filePath(QStringLiteral("new.txt"));
+    for (const QString& path : {oldFile, newFile}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("content\n");
+    }
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = first.path();
+    settings.projectTrust.insert(QFileInfo(second.path()).canonicalFilePath(), QStringLiteral("trusted"));
+    ProjectSession session;
+    session.openFiles = {newFile};
+    session.activeFile = newFile;
+    settings.projectSessions.insert(QFileInfo(second.path()).canonicalFilePath(), session);
+    service.setSettings(settings);
+
+    MainWindow window(true, false);
+    window.openPath(oldFile);
+    auto* editorArea = window.findChild<EditorAreaContainer*>();
+    QVERIFY(editorArea != nullptr);
+    QCOMPARE(editorArea->openPaths(), QStringList{oldFile});
+
+    window.openFolderPath(second.path());
+    QCOMPARE(editorArea->openPaths(), QStringList{newFile});
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::sessionRestoreStaysInsideProject()
+{
+    QTemporaryDir project;
+    QTemporaryDir other;
+    QTemporaryDir settingsDir;
+    QVERIFY(project.isValid());
+    QVERIFY(other.isValid());
+    QVERIFY(settingsDir.isValid());
+
+    const QString inside = project.filePath(QStringLiteral("inside.txt"));
+    const QString outside = other.filePath(QStringLiteral("outside.txt"));
+    for (const QString& path : {inside, outside}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("content\n");
+    }
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    const QString root = QFileInfo(project.path()).canonicalFilePath();
+    Settings settings;
+    settings.lastProject = project.path();
+    settings.projectTrust.insert(root, QStringLiteral("trusted"));
+    ProjectSession session;
+    session.openFiles = {inside, outside};
+    session.activeFile = outside;
+    settings.projectSessions.insert(root, session);
+    service.setSettings(settings);
+
+    MainWindow window(true, false);
+    window.openFolderPath(project.path());
+    auto* editorArea = window.findChild<EditorAreaContainer*>();
+    QVERIFY(editorArea != nullptr);
+    QCOMPARE(editorArea->openPaths(), QStringList{inside});
+    QCOMPARE(editorArea->currentPath(), inside);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::pythonEnvironmentDetection()
+{
+    QTemporaryDir project;
+    QVERIFY(project.isValid());
+
+    const QString venvPython = project.filePath(QStringLiteral(".venv/bin/python"));
+    QVERIFY(QDir().mkpath(QFileInfo(venvPython).absolutePath()));
+    QFile file(venvPython);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("#!/bin/sh\n");
+    file.close();
+    QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
+
+    const QVector<PythonEnvironment> environments = PythonInterpreterDialog::detectEnvironments(project.path());
+    const QString expected = QFileInfo(venvPython).canonicalFilePath();
+    bool found = false;
+    for (const PythonEnvironment& environment : environments) {
+        if (environment.path == expected) {
+            found = true;
+            break;
+        }
+    }
+    QVERIFY(found);
+}
+
+void TestEditorArea::editorContextMenuActions()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString path = dir.filePath(QStringLiteral("script.py"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("print(1)\n");
+    file.close();
+
+    EditorArea area;
+    CodeEditor* editor = area.openFile(path);
+    QVERIFY(editor != nullptr);
+
+    QSignalSpy run(&area, &EditorArea::runFileRequested);
+    QSignalSpy debug(&area, &EditorArea::debugFileRequested);
+    QVERIFY(QMetaObject::invokeMethod(editor, "runRequested"));
+    QVERIFY(QMetaObject::invokeMethod(editor, "debugRequested"));
+
+    QCOMPARE(run.count(), 1);
+    QCOMPARE(run.at(0).at(0).toString(), path);
+    QCOMPARE(debug.count(), 1);
+    QCOMPARE(debug.at(0).at(0).toString(), path);
+
+    QSignalSpy selection(&area, &EditorArea::addSelectionToContextRequested);
+    QVERIFY(QMetaObject::invokeMethod(editor, "addSelectionToContextRequested",
+                                      Q_ARG(QString, QStringLiteral("selected")), Q_ARG(int, 2), Q_ARG(int, 4)));
+    QCOMPARE(selection.count(), 1);
+    QCOMPARE(selection.at(0).at(0).toString(), path);
+    QCOMPARE(selection.at(0).at(1).toString(), QStringLiteral("selected"));
+    QCOMPARE(selection.at(0).at(2).toInt(), 2);
+    QCOMPARE(selection.at(0).at(3).toInt(), 4);
+}
+
+void TestEditorArea::bottomToolWindowUsesFifthOfHeight()
+{
+    for (const QSize& size : {QSize(1440, 900), QSize(1920, 1032)}) {
+        MainWindow window(false);
+        window.resize(size);
+        window.show();
+        QTest::qWait(100);
+
+        auto* bottom = window.findChild<QWidget*>(QStringLiteral("bottomTabs"));
+        QVERIFY(bottom != nullptr);
+        const int limit = size.height() / 5 + 30;
+        QVERIFY2(bottom->height() <= limit, qPrintable(QStringLiteral("bottom height at %1x%2: %3")
+                                                           .arg(size.width())
+                                                           .arg(size.height())
+                                                           .arg(bottom->height())));
+    }
+}
+
+void TestEditorArea::bottomToolWindowExpandsToFifthOfHeight()
+{
+    MainWindow window(false);
+    window.resize(1440, 900);
+    window.show();
+    QTest::qWait(100);
+
+    auto* toggle = window.findChild<QToolButton*>(QStringLiteral("bottomToolWindowToggle"));
+    QVERIFY(toggle != nullptr);
+    toggle->click();
+    QTest::qWait(100);
+
+    auto* bottom = window.findChild<QWidget*>(QStringLiteral("bottomTabs"));
+    QVERIFY(bottom != nullptr);
+    QVERIFY(!bottom->isHidden());
+    QVERIFY2(bottom->height() <= window.height() / 5 + 30,
+             qPrintable(QStringLiteral("bottom height: %1").arg(bottom->height())));
+}
+
 void TestEditorArea::dropFileOpensTab()
 {
     QTemporaryDir dir;
@@ -341,6 +610,71 @@ void TestEditorArea::largeFilePolicy()
     QString error;
     QVERIFY(area.openFile(dir.filePath(QStringLiteral("huge.json")), &error) == nullptr);
     QVERIFY(!error.isEmpty());
+}
+
+void TestEditorArea::virtualLargeFilePaging()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("many-lines.txt"));
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    for (int line = 0; line < 500; ++line) {
+        file.write(QStringLiteral("line %1: the quick brown fox\n").arg(line).toUtf8());
+    }
+    file.close();
+
+    EditorArea area;
+    area.setLargeFileLimitsForTests(1024, 100000);
+
+    CodeEditor* editor = area.openFile(path);
+    QVERIFY(editor != nullptr);
+    QVERIFY(editor->isVirtualFile());
+    QVERIFY(editor->isLargeFileMode());
+
+    const int pageLines = editor->virtualPageLineCount();
+    QVERIFY(pageLines >= 80);
+
+    QPair<int, int> range = editor->loadedPageRange();
+    QCOMPARE(range.first, 0);
+    QCOMPARE(range.second, 0);
+
+    QScrollBar* bar = editor->verticalScrollBar();
+    QVERIFY(bar->maximum() > 0);
+
+    for (int step = 0; step < 6; ++step) {
+        bar->setValue(bar->maximum());
+        QTest::qWait(20);
+        range = editor->loadedPageRange();
+        QVERIFY(range.second - range.first + 1 <= 3);
+    }
+    QVERIFY(range.second >= 3);
+    QVERIFY(editor->document()->blockCount() <= 3 * pageLines + 3);
+
+    const int firstBefore = range.first;
+    bar->setValue(0);
+    QTest::qWait(20);
+    range = editor->loadedPageRange();
+    QVERIFY(range.first < firstBefore);
+    QVERIFY(range.second - range.first + 1 <= 3);
+    QVERIFY(editor->document()->blockCount() <= 3 * pageLines + 3);
+    QVERIFY2(bar->value() > 0, qPrintable(QStringLiteral("value after prepend=%1").arg(bar->value())));
+
+    int guard = 0;
+    while (range.first > 0 && guard++ < 20) {
+        const int previousFirst = range.first;
+        bar->setValue(0);
+        QTest::qWait(20);
+        range = editor->loadedPageRange();
+        QVERIFY2(range.first < previousFirst, qPrintable(QStringLiteral("first=%1 previous=%2 value=%3 max=%4")
+                                                             .arg(range.first)
+                                                             .arg(previousFirst)
+                                                             .arg(bar->value())
+                                                             .arg(bar->maximum())));
+        QVERIFY(range.second - range.first + 1 <= 3);
+    }
+    QCOMPARE(range.first, 0);
 }
 
 void TestEditorArea::toolWindowStripes()
@@ -418,6 +752,159 @@ void TestEditorArea::lastProjectRestored()
     service.setConfigPathForTests({});
 }
 
+void TestEditorArea::chatViewFollowsOutput()
+{
+    AgentChatView view;
+    view.resize(300, 180);
+    view.show();
+
+    for (int i = 0; i < 30; ++i) {
+        view.addNotice(QStringLiteral("line %1").arg(i));
+    }
+    QTest::qWait(50);
+
+    QScrollBar* bar = view.verticalScrollBar();
+    QVERIFY(bar->maximum() > 0);
+    QCOMPARE(bar->value(), bar->maximum());
+
+    view.addUserMessage(QStringLiteral("a question"));
+    QTest::qWait(50);
+    QCOMPARE(bar->value(), bar->maximum());
+}
+
+void TestEditorArea::chatViewLinksFileReferences()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString relativePath = QStringLiteral("src/example.ts");
+    const QString filePath = dir.filePath(relativePath);
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("src")));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("const value = 1;\n");
+    file.close();
+
+    AgentChatView view;
+    view.setProjectRoot(dir.path());
+    QSignalSpy opened(&view, &AgentChatView::fileLinkActivated);
+    view.addAgentMessage(QStringLiteral("The problem is in %1:12:3.").arg(relativePath));
+
+    auto* label = view.findChild<QLabel*>(QStringLiteral("ChatAgentText"));
+    QVERIFY(label != nullptr);
+    QCOMPARE(label->textFormat(), Qt::RichText);
+
+    const QRegularExpression hrefPattern(QStringLiteral("href=\"([^\"]+)\""));
+    const QRegularExpressionMatch match = hrefPattern.match(label->text());
+    QVERIFY(match.hasMatch());
+
+    label->linkActivated(match.captured(1));
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(opened.at(0).at(0).toString(), QFileInfo(filePath).canonicalFilePath());
+    QCOMPARE(opened.at(0).at(1).toInt(), 12);
+    QCOMPARE(opened.at(0).at(2).toInt(), 3);
+}
+
+void TestEditorArea::imagePreviewAndBinaryFiles()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString imagePath = dir.filePath(QStringLiteral("sample.png"));
+    QImage image(12, 8, QImage::Format_ARGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(imagePath));
+
+    const QString binaryPath = dir.filePath(QStringLiteral("sample.bin"));
+    QFile binary(binaryPath);
+    QVERIFY(binary.open(QIODevice::WriteOnly));
+    binary.write(QByteArray("\x00\x01\x02\x03\xff\xfe", 6));
+    binary.close();
+
+    EditorArea area;
+    QString error;
+    QVERIFY(area.openFile(imagePath, &error) == nullptr);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(area.count(), 1);
+    area.closeTab(0);
+    QCOMPARE(area.count(), 0);
+
+    error.clear();
+    QVERIFY(area.openFile(binaryPath, &error) == nullptr);
+    QVERIFY(error.isEmpty());
+    QCOMPARE(area.count(), 1);
+    QVERIFY(area.findChild<QPushButton*>() != nullptr);
+    area.closeTab(0);
+    QCOMPARE(area.count(), 0);
+}
+
+void TestEditorArea::imageZoomWithCtrlWheel()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString imagePath = dir.filePath(QStringLiteral("zoom.png"));
+    QImage image(100, 50, QImage::Format_ARGB32);
+    image.fill(Qt::blue);
+    QVERIFY(image.save(imagePath));
+
+    EditorArea area;
+    area.resize(400, 300);
+    area.show();
+    area.openFile(imagePath);
+    QTest::qWait(50);
+
+    QLabel* preview = nullptr;
+    for (QLabel* label : area.findChildren<QLabel*>()) {
+        if (!label->pixmap().isNull()) {
+            preview = label;
+            break;
+        }
+    }
+    QVERIFY(preview != nullptr);
+    const QSize before = preview->pixmap().size();
+
+    QWheelEvent event(QPointF(10, 10), QPointF(10, 10), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::ControlModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(preview, &event);
+    QTest::qWait(10);
+
+    QVERIFY(preview->pixmap().width() > before.width());
+}
+
+void TestEditorArea::acpContextChips()
+{
+    AcpPanel panel;
+    panel.setActiveFile(QStringLiteral("/tmp/demo.py"));
+    QTest::qWait(10);
+
+    auto* fileLabel = panel.findChild<QLabel*>(QStringLiteral("acpContextFile"));
+    QVERIFY(fileLabel != nullptr);
+    QCOMPARE(fileLabel->text(), QStringLiteral("demo.py"));
+
+    auto* remove = panel.findChild<QToolButton*>(QStringLiteral("acpContextRemove"));
+    QVERIFY(remove != nullptr);
+    remove->click();
+    QTest::qWait(20);
+    QVERIFY(panel.findChild<QLabel*>(QStringLiteral("acpContextFile")) == nullptr);
+
+    panel.addContextFile(QStringLiteral("/tmp/other.py"));
+    QTest::qWait(20);
+    auto* added = panel.findChild<QLabel*>(QStringLiteral("acpContextFile"));
+    QVERIFY(added != nullptr);
+    QCOMPARE(added->text(), QStringLiteral("other.py"));
+
+    panel.addContextSnippet(QStringLiteral("/tmp/demo.py"), QStringLiteral("selected text"), 2, 4);
+    QTest::qWait(20);
+    auto* snippet = panel.findChild<QLabel*>(QStringLiteral("acpContextSnippet"));
+    QVERIFY(snippet != nullptr);
+    QCOMPARE(snippet->text(), QStringLiteral("demo.py:3"));
+    auto* snippetRemove = snippet->parentWidget()->findChild<QToolButton*>(QStringLiteral("acpContextRemove"));
+    QVERIFY(snippetRemove != nullptr);
+    snippetRemove->click();
+    QTest::qWait(20);
+    QVERIFY(panel.findChild<QLabel*>(QStringLiteral("acpContextSnippet")) == nullptr);
+}
+
 void TestEditorArea::acpRestrictedState()
 {
     AcpPanel panel;
@@ -455,17 +942,49 @@ void TestEditorArea::fixedMetrics()
     QVERIFY(toolbar != nullptr);
 
     const ThemeMetrics metrics = Theme::metrics();
-    QCOMPARE(leftStripe->minimumWidth(), 44);
+    QCOMPARE(leftStripe->minimumWidth(), 40);
     QCOMPARE(leftStripe->maximumWidth(), 96);
-    QCOMPARE(rightStripe->minimumWidth(), 44);
+    QCOMPARE(rightStripe->minimumWidth(), 28);
     QCOMPARE(rightStripe->maximumWidth(), 96);
     QCOMPARE(toolbar->height(), metrics.titleBarHeight);
     QCOMPARE(window.statusBar()->height(), metrics.statusBarHeight);
+
+    auto* projectTree = window.findChild<QTreeView*>(QStringLiteral("projectTree"));
+    QVERIFY(projectTree != nullptr);
+    QVERIFY(dynamic_cast<CompactItemDelegate*>(projectTree->itemDelegate()) != nullptr);
+    QCOMPARE(CompactItemDelegate::kIconTextGap, 2);
 
     auto* toolTabBar = qobject_cast<EditorTabBar*>(window.findChild<QTabBar*>(QStringLiteral("toolTabBar")));
     QVERIFY(toolTabBar != nullptr);
     QCOMPARE(toolTabBar->minimumHeight(), metrics.tabBarHeight);
     QCOMPARE(toolTabBar->tabSizeHint(0).height(), metrics.tabHeight);
+}
+
+void TestEditorArea::topToolbarLayout()
+{
+    MainWindow window(false);
+    window.show();
+    QTest::qWait(100);
+
+    auto* toolbar = window.findChild<QToolBar*>(QStringLiteral("mainToolBar"));
+    auto* title = window.findChild<QLabel*>(QStringLiteral("projectTitle"));
+    auto* runButton = window.findChild<QToolButton*>(QStringLiteral("mainRunButton"));
+    auto* debugButton = window.findChild<QToolButton*>(QStringLiteral("mainDebugButton"));
+    QVERIFY(toolbar == nullptr);
+    QVERIFY(title != nullptr);
+    QVERIFY(runButton != nullptr);
+    QVERIFY(debugButton != nullptr);
+    QVERIFY(!runButton->icon().isNull());
+    QVERIFY(!debugButton->icon().isNull());
+
+    const int titleCenter = title->x() + title->width() / 2;
+    const int parentCenter = title->parentWidget()->width() / 2;
+    QVERIFY2(qAbs(titleCenter - parentCenter) <= 2,
+             qPrintable(QStringLiteral("titleCenter=%1 parentCenter=%2").arg(titleCenter).arg(parentCenter)));
+
+    const int gap = runButton->x() - (title->x() + title->width());
+    QCOMPARE(gap, 30);
+    QCOMPARE(debugButton->x() - (runButton->x() + runButton->width()), 10);
 }
 
 void TestEditorArea::tabMetrics()
@@ -512,6 +1031,152 @@ void TestEditorArea::toolWindowHeaderActions()
     QVERIFY(centerSplitter->isHidden());
     maximizeButton->click();
     QVERIFY(!centerSplitter->isHidden());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::rightDockCollapses()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.show();
+    QTest::qWait(100);
+
+    auto* mainSplitter = window.findChild<QSplitter*>(QStringLiteral("mainSplitter"));
+    auto* aiButton = window.findChild<QToolButton*>(QStringLiteral("aiStripeButton"));
+    QVERIFY(mainSplitter != nullptr);
+    QVERIFY(aiButton != nullptr);
+
+    const QList<int> expanded = mainSplitter->sizes();
+    aiButton->click();
+    QTest::qWait(50);
+    const QList<int> collapsed = mainSplitter->sizes();
+    QVERIFY2(collapsed.at(2) < expanded.at(2),
+             qPrintable(QStringLiteral("collapsed=%1 expanded=%2").arg(collapsed.at(2)).arg(expanded.at(2))));
+    auto* rightDockSplitter = window.findChild<QSplitter*>(QStringLiteral("rightDockSplitter"));
+    QVERIFY(rightDockSplitter != nullptr);
+    QVERIFY2(collapsed.at(2) <= 30, qPrintable(QStringLiteral("collapsed right=%1 dockMin=%2 dockSizes=%3")
+                                                   .arg(collapsed.at(2))
+                                                   .arg(rightDockSplitter->minimumSizeHint().width())
+                                                   .arg(QStringList([&] {
+                                                            QStringList values;
+                                                            for (int value : rightDockSplitter->sizes()) {
+                                                                values.append(QString::number(value));
+                                                            }
+                                                            return values;
+                                                        }())
+                                                            .join(QLatin1Char(',')))));
+    QVERIFY(collapsed.at(1) > expanded.at(1));
+
+    aiButton->click();
+    QTest::qWait(50);
+    const QList<int> restored = mainSplitter->sizes();
+    QVERIFY(qAbs(restored.at(2) - expanded.at(2)) <= 2);
+    QVERIFY(qAbs(restored.at(1) - expanded.at(1)) <= 2);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::leftDockCollapses()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.show();
+    QTest::qWait(100);
+
+    auto* mainSplitter = window.findChild<QSplitter*>(QStringLiteral("mainSplitter"));
+    auto* projectButton = window.findChild<QToolButton*>(QStringLiteral("projectStripeButton"));
+    QVERIFY(mainSplitter != nullptr);
+    QVERIFY(projectButton != nullptr);
+
+    const QList<int> expanded = mainSplitter->sizes();
+    projectButton->click();
+    QTest::qWait(50);
+    const QList<int> collapsed = mainSplitter->sizes();
+    QVERIFY2(collapsed.at(0) <= 30, qPrintable(QStringLiteral("collapsed left=%1").arg(collapsed.at(0))));
+    QVERIFY(collapsed.at(1) > expanded.at(1));
+
+    projectButton->click();
+    QTest::qWait(50);
+    const QList<int> restored = mainSplitter->sizes();
+    QVERIFY(qAbs(restored.at(0) - expanded.at(0)) <= 2);
+    QVERIFY(qAbs(restored.at(1) - expanded.at(1)) <= 2);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::bottomToolWindowCollapses()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.show();
+    QTest::qWait(100);
+
+    auto* centerSplitter = window.findChild<QSplitter*>(QStringLiteral("centerSplitter"));
+    auto* bottomSplitter = window.findChild<ToolWindowTabWidget*>(QStringLiteral("bottomTabs"));
+    auto* toggle = window.findChild<QToolButton*>(QStringLiteral("bottomToolWindowToggle"));
+    QVERIFY(centerSplitter != nullptr);
+    QVERIFY(toggle != nullptr);
+
+    const QList<int> initiallyCollapsed = centerSplitter->sizes();
+    QVERIFY(initiallyCollapsed.size() == 3);
+    QCOMPARE(initiallyCollapsed.at(2), 0);
+    if (bottomSplitter) {
+        QVERIFY(bottomSplitter->isHidden());
+    }
+
+    toggle->click();
+    QTest::qWait(50);
+    const QList<int> expanded = centerSplitter->sizes();
+    QVERIFY(expanded.at(2) > 0);
+    QVERIFY(expanded.at(1) < initiallyCollapsed.at(1));
+
+    toggle->click();
+    QTest::qWait(50);
+    const QList<int> collapsed = centerSplitter->sizes();
+    QCOMPARE(collapsed.at(2), 0);
+    QVERIFY(collapsed.at(1) > expanded.at(1));
+    if (bottomSplitter) {
+        QVERIFY(bottomSplitter->isHidden());
+    }
+
+    toggle->click();
+    QTest::qWait(50);
+    const QList<int> restored = centerSplitter->sizes();
+    QVERIFY(qAbs(restored.at(1) - expanded.at(1)) <= 2);
+    QVERIFY(qAbs(restored.at(2) - expanded.at(2)) <= 2);
+
+    auto* tabs = bottomSplitter;
+    QVERIFY(tabs != nullptr);
+    const auto clickAndCheck = [&window, tabs](const QString& buttonName, const QString& tabText) {
+        auto* button = window.findChild<QToolButton*>(buttonName);
+        QVERIFY(button != nullptr);
+        button->click();
+        QTest::qWait(20);
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), tabText);
+    };
+    clickAndCheck(QStringLiteral("terminalStripeButton"), QStringLiteral("Terminal"));
+    clickAndCheck(QStringLiteral("runStripeButton"), QStringLiteral("Run"));
+    clickAndCheck(QStringLiteral("debugStripeButton"), QStringLiteral("Debug"));
+    clickAndCheck(QStringLiteral("gitStripeButton"), QStringLiteral("Git"));
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
@@ -609,16 +1274,17 @@ void TestEditorArea::stripeWidths()
     QVERIFY(leftSplitter != nullptr);
     QVERIFY(rightSplitter != nullptr);
 
-    QCOMPARE(leftStripe->minimumWidth(), 44);
+    QCOMPARE(leftStripe->minimumWidth(), 40);
     QCOMPARE(leftStripe->maximumWidth(), 96);
-    QCOMPARE(rightStripe->minimumWidth(), 44);
+    QCOMPARE(rightStripe->minimumWidth(), 28);
     QCOMPARE(rightStripe->maximumWidth(), 96);
 
     window.show();
     QTest::qWait(100);
 
+    QCOMPARE(rightSplitter->sizes().last(), 28);
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("leftStripeMoreButton")) != nullptr);
-    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("rightStripeMoreButton")) != nullptr);
+    QVERIFY(window.findChild<QToolButton*>(QStringLiteral("rightStripeMoreButton")) == nullptr);
 
     QTest::qWait(100);
     service.setSettings(Settings{});
@@ -645,6 +1311,125 @@ void TestEditorArea::stripeDrop()
     QTest::qWait(100);
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
+}
+
+void TestEditorArea::crossAnchorDrop()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+
+    auto* bottomRight = window.findChild<ToolWindowTabWidget*>(QStringLiteral("bottomTabs"));
+    auto* rightStripe = window.findChild<ToolWindowStripe*>(QStringLiteral("rightStripe"));
+    auto* rightArea = window.findChild<QStackedWidget*>(QStringLiteral("rightToolArea"));
+    QVERIFY(bottomRight != nullptr);
+    QVERIFY(rightStripe != nullptr);
+    QVERIFY(rightArea != nullptr);
+
+    QWidget* terminal = nullptr;
+    for (int index = 0; index < bottomRight->count(); ++index) {
+        if (bottomRight->widget(index)->property("loomToolWindowId").toString() == QStringLiteral("terminal")) {
+            terminal = bottomRight->widget(index);
+            break;
+        }
+    }
+    QVERIFY(terminal != nullptr);
+
+    // Bottom -> side.
+    rightStripe->dropToolWindow(QStringLiteral("terminal"), QPoint(10, 10));
+    QCOMPARE(bottomRight->indexOf(terminal), -1);
+    QCOMPARE(rightArea->indexOf(terminal) >= 0, true);
+    QCOMPARE(SettingsService::instance().settings().toolWindowAnchors.value(QStringLiteral("terminal")),
+             QStringLiteral("right"));
+
+    // Side -> bottom.
+    rightStripe->dropToolWindow(QStringLiteral("structure"), QPoint(10, 10), QStringLiteral("side"));
+    auto* structureButton = window.findChild<QToolButton*>(QStringLiteral("structureStripeButton"));
+    QVERIFY(structureButton != nullptr);
+    QCOMPARE(structureButton->parentWidget()->objectName(), QStringLiteral("rightStripe"));
+
+    bottomRight->dropToolWindow(QStringLiteral("structure"));
+    QCOMPARE(SettingsService::instance().settings().toolWindowAnchors.value(QStringLiteral("structure")),
+             QStringLiteral("bottom"));
+    QVERIFY(structureButton->isHidden());
+    QVERIFY(bottomRight->indexOf(window.findChild<QWidget*>(QStringLiteral("structurePanel"))) >= 0);
+
+    QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::iconRegistry()
+{
+    IconRegistry& registry = IconRegistry::instance();
+    QVERIFY(!registry.icon(QStringLiteral("save")).isNull());
+    QVERIFY(registry.names().contains(QStringLiteral("save")));
+
+    // Bundled expui icons must actually render, not silently fall back to the
+    // Qt style icon (which would happen if the SVG icon engine is unavailable).
+    QVERIFY(QFile::exists(QStringLiteral(":/icons/more.svg")));
+    QVERIFY(QFile::exists(QStringLiteral(":/icons/more_dark.svg")));
+    QVERIFY(!QIcon(QStringLiteral(":/icons/more.svg")).pixmap(16, 16).isNull());
+
+    bool resolved = false;
+    QPixmap pixmap(4, 4);
+    pixmap.fill(Qt::red);
+    QIcon custom;
+    custom.addPixmap(pixmap);
+    registry.setPluginIconResolver([&resolved](const QString& name) {
+        if (name == QStringLiteral("save")) {
+            resolved = true;
+            QPixmap marker(2, 2);
+            marker.fill(Qt::green);
+            QIcon icon;
+            icon.addPixmap(marker);
+            return icon;
+        }
+        return QIcon();
+    });
+    QVERIFY(!registry.icon(QStringLiteral("save")).isNull());
+    QVERIFY(resolved);
+    registry.setPluginIconResolver({});
+
+    QVERIFY(!registry.icon(QStringLiteral("not-a-real-icon"), QStyle::SP_FileIcon).isNull());
+}
+
+void TestEditorArea::fileTypeIcons()
+{
+    IconRegistry& registry = IconRegistry::instance();
+    const QIcon python = registry.fileIcon(QStringLiteral("/tmp/example.py"));
+    const QIcon json = registry.fileIcon(QStringLiteral("/tmp/example.json"));
+    const QIcon spreadsheet = registry.fileIcon(QStringLiteral("/tmp/example.xlsx"));
+
+    QVERIFY(!python.isNull());
+    QVERIFY(!json.isNull());
+    QVERIFY(!spreadsheet.isNull());
+    QVERIFY(python.cacheKey() != json.cacheKey());
+    QVERIFY(json.cacheKey() != spreadsheet.cacheKey());
+    QCOMPARE(registry.fileIcon(QStringLiteral("/tmp/other.py")).cacheKey(), python.cacheKey());
+
+    // Known file types resolve to the bundled expui icon instead of the
+    // procedurally drawn fallback.
+    QVERIFY(QFile::exists(QStringLiteral(":/icons/fileTypes/python.svg")));
+    QVERIFY(!QIcon(QStringLiteral(":/icons/fileTypes/python.svg")).pixmap(16, 16).isNull());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("sample.json"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("{}\n");
+    file.close();
+
+    ProjectFileSystemModel model;
+    model.setRootPath(dir.path());
+    const QModelIndex index = model.index(path);
+    QTRY_VERIFY(index.isValid());
+    QTRY_VERIFY(!model.data(index, Qt::DecorationRole).value<QIcon>().isNull());
 }
 
 void TestEditorArea::componentPrimitives()
