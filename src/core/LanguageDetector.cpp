@@ -56,6 +56,9 @@ QString syntaxLanguageIdForPath(const QString& path)
         suffix == QStringLiteral("jsx")) {
         return QStringLiteral("javascript");
     }
+    if (suffix == QStringLiteral("java")) {
+        return QStringLiteral("java");
+    }
 
     const auto extra = extraLanguages().constFind(suffix);
     if (extra != extraLanguages().cend() && !extra->syntaxId.isEmpty()) {
@@ -123,6 +126,9 @@ QString languageNameForPath(const QString& path)
     }
     if (suffix == QStringLiteral("css")) {
         return QStringLiteral("CSS");
+    }
+    if (suffix == QStringLiteral("java")) {
+        return QStringLiteral("Java");
     }
 
     const auto extra = extraLanguages().constFind(suffix);

@@ -70,6 +70,8 @@ signals:
     void filesDropped(const QStringList& paths);
     void runRequested();
     void debugRequested();
+    void definitionRequested();
+    void referencesRequested();
     void addSelectionToContextRequested(const QString& text, int startLine, int endLine);
 
 protected:

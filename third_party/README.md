@@ -8,6 +8,7 @@ All vendored code is unmodified except where noted. Keep this file in sync when 
 | `tree-sitter-cpp/` | 0.23.4 | MIT | PyPI sdist `tree-sitter-cpp==0.23.4` |
 | `tree-sitter-python/` | 0.25.0 | MIT | npm `tree-sitter-python@0.25.0` (the PyPI sdist omits `scanner.c`) |
 | `tree-sitter-javascript/` | 0.25.0 | MIT | PyPI sdist `tree-sitter-javascript==0.25.0` |
+| `tree-sitter-java/` | 0.23.5 | MIT | GitHub tarball `tree-sitter-java` v0.23.5 |
 | `tree-sitter-grammars/include/` | ABI headers | MIT | `tree-sitter-python` 0.25.0 |
 
 ## C++ grammar compatibility header
@@ -22,9 +23,12 @@ The C++ grammar is ABI 14 and its generated `parser.c` uses the old names. The
 struct layout is otherwise the current one, so the older grammar can be linked
 against the current Tree-sitter runtime. No generated parser code is modified.
 
+`tree-sitter-java/include/tree_sitter/parser.h` is the same compatibility header,
+because the Java grammar is also ABI 14.
+
 ## Highlight queries
 
-`resources/syntax/{python,javascript}/highlights.scm` come from the matching
+`resources/syntax/{python,javascript,java}/highlights.scm` come from the matching
 grammar packages. `resources/syntax/cpp/highlights.scm` is written for Loom and
 is licensed with the project (GPL-3.0-or-later).
 

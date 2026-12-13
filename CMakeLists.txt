@@ -109,8 +109,12 @@ loom_add_grammar(ts-grammar-cpp cpp)
 target_include_directories(ts-grammar-cpp BEFORE PRIVATE third_party/tree-sitter-cpp/include)
 loom_add_grammar(ts-grammar-python python)
 loom_add_grammar(ts-grammar-javascript javascript)
+loom_add_grammar(ts-grammar-java java)
+# tree-sitter-java is generated for ABI 14 and uses the pre-ABI-15 field names;
+# its compatibility header restores them.
+target_include_directories(ts-grammar-java BEFORE PRIVATE third_party/tree-sitter-java/include)
 
-foreach(target tree-sitter ts-grammar-cpp ts-grammar-python ts-grammar-javascript)
+foreach(target tree-sitter ts-grammar-cpp ts-grammar-python ts-grammar-javascript ts-grammar-java)
     if(MSVC)
         target_compile_options(${target} PRIVATE /w)
     else()
@@ -164,6 +168,21 @@ add_library(loom_lib STATIC
     src/editor/SyntaxLanguage.h
     src/editor/TreeSitterHighlighter.cpp
     src/editor/TreeSitterHighlighter.h
+    src/java/ClassFile.cpp
+    src/java/ClassFile.h
+    src/java/JavaIndex.cpp
+    src/java/JavaIndex.h
+    src/java/JavaNavigator.cpp
+    src/java/JavaNavigator.h
+    src/java/JavaProject.cpp
+    src/java/JavaProject.h
+    src/java/JavaService.cpp
+    src/java/JavaService.h
+    src/java/JavaSourceFile.cpp
+    src/java/JavaSourceFile.h
+    src/java/JavaTypes.h
+    src/java/ZipArchive.cpp
+    src/java/ZipArchive.h
     src/keymap/ActionRegistry.cpp
     src/keymap/ActionRegistry.h
     src/lsp/ArchiveExtractor.cpp
@@ -284,6 +303,7 @@ target_link_libraries(loom_lib PUBLIC
     ts-grammar-cpp
     ts-grammar-python
     ts-grammar-javascript
+    ts-grammar-java
 )
 
 if(UNIX AND NOT APPLE)
@@ -388,6 +408,16 @@ add_executable(loom_unit_tests
 )
 target_link_libraries(loom_unit_tests PRIVATE loom_lib Catch2::Catch2WithMain)
 add_test(NAME loom_unit_tests COMMAND loom_unit_tests)
+
+add_executable(loom_java_tests
+    tests/unit/test_java_model.cpp
+    tests/unit/test_java_navigator.cpp
+)
+target_link_libraries(loom_java_tests PRIVATE loom_lib Catch2::Catch2WithMain)
+target_compile_definitions(loom_java_tests PRIVATE
+    TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+)
+add_test(NAME loom_java_tests COMMAND loom_java_tests)
 
 add_executable(loom_lsp_tests
     tests/ui/test_lsp_client.cpp

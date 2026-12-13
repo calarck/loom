@@ -3,6 +3,10 @@
         <file alias="cpp/highlights.scm">syntax/cpp/highlights.scm</file>
         <file alias="python/highlights.scm">syntax/python/highlights.scm</file>
         <file alias="javascript/highlights.scm">syntax/javascript/highlights.scm</file>
+        <file alias="java/highlights.scm">syntax/java/highlights.scm</file>
+    </qresource>
+    <qresource prefix="/java">
+        <file alias="cfr.jar">java/cfr.jar</file>
     </qresource>
     <qresource prefix="/tools">
         <file alias="node-dap-adapter.js">node-dap-adapter.js</file>

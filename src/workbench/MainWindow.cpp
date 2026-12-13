@@ -10,6 +10,7 @@
 #include "editor/CodeEditor.h"
 #include "editor/EditorAreaContainer.h"
 #include "editor/EditorTabBar.h"
+#include "java/JavaService.h"
 #include "keymap/ActionRegistry.h"
 #include "lsp/LanguageServerInstaller.h"
 #include "lsp/LspManager.h"
@@ -48,6 +49,8 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
@@ -79,9 +82,11 @@
 #include <QPolygonF>
 #include <QProcess>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
@@ -269,10 +274,47 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     m_lspManager = new LspManager(this);
     m_lspManager->setWorkspaceRoot(m_projectRoot);
 
+    m_javaService = new java::JavaService(this);
+    connect(m_javaService, &java::JavaService::statusChanged, this,
+            [this](const QString& status) { statusBar()->showMessage(status, 4000); });
+    connect(m_javaService, &java::JavaService::decompiled, this,
+            [this](const QString& path, bool success, const QString& message) {
+                if (!success && !message.isEmpty()) {
+                    statusBar()->showMessage(message, 4000);
+                }
+                openReadOnlyJavaSource(path, -1, 0, m_pendingJavaJumps.take(path));
+            });
+    connect(m_javaService, &java::JavaService::referencesFound, this,
+            [this](const QString& path, const QVector<java::Location>& locations) {
+                QVector<SourceLocation> converted;
+                converted.reserve(locations.size());
+                for (const java::Location& location : locations) {
+                    converted.append(SourceLocation{location.path, location.line, location.column});
+                }
+                onReferencesReady(path, converted);
+            });
+    connect(m_javaService, &java::JavaService::navigationTargetsReady, this,
+            [this](const QString&, const QVector<java::Location>& locations) {
+                if (locations.isEmpty()) {
+                    statusBar()->showMessage(tr("No Java definition or references found"), 3000);
+                    return;
+                }
+                if (locations.size() == 1) {
+                    openJavaLocation(locations.first());
+                    return;
+                }
+                showLocationPicker(locations);
+            });
+    m_javaService->setProjectRoot(m_projectRoot);
+
     connect(m_editorArea, &EditorAreaContainer::documentOpened, m_lspManager, &LspManager::documentOpened);
     connect(m_editorArea, &EditorAreaContainer::documentChanged, m_lspManager, &LspManager::documentChanged);
     connect(m_editorArea, &EditorAreaContainer::documentSaved, m_lspManager, &LspManager::documentSaved);
     connect(m_editorArea, &EditorAreaContainer::documentClosed, m_lspManager, &LspManager::documentClosed);
+    connect(m_editorArea, &EditorAreaContainer::definitionRequested, this,
+            [this](const QString&) { triggerNavigationChoice(); });
+    connect(m_editorArea, &EditorAreaContainer::referencesRequested, this,
+            [this](const QString&) { triggerReferences(); });
     connect(m_lspManager, &LspManager::diagnosticsReady, this, &MainWindow::onDiagnosticsReady);
     connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorAreaContainer::applyDiagnostics);
     connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
@@ -618,6 +660,10 @@ void MainWindow::createActions()
     m_definitionAction->setShortcuts({QKeySequence(QStringLiteral("Ctrl+B")), QKeySequence(Qt::Key_F12)});
     connect(m_definitionAction, &QAction::triggered, this, &MainWindow::triggerDefinition);
 
+    m_implementationAction = new QAction(tr("Go to &Implementation"), this);
+    m_implementationAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+B")));
+    connect(m_implementationAction, &QAction::triggered, this, &MainWindow::triggerImplementation);
+
     m_hoverAction = new QAction(tr("&Quick Documentation"), this);
     m_hoverAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
     connect(m_hoverAction, &QAction::triggered, this, &MainWindow::triggerHover);
@@ -767,6 +813,8 @@ void MainWindow::createActions()
                                      {QKeySequence(QStringLiteral("Ctrl+Space"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.definition"), m_definitionAction, tr("Edit"),
                                      {QKeySequence(QStringLiteral("Ctrl+B"))});
+    m_actionRegistry->registerAction(QStringLiteral("edit.implementation"), m_implementationAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Alt+B"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.hover"), m_hoverAction, tr("Edit"),
                                      {QKeySequence(QStringLiteral("Ctrl+Q"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.documentSymbols"), m_documentSymbolsAction, tr("Edit"),
@@ -887,6 +935,7 @@ void MainWindow::createMenus()
     editMenu->addSeparator();
     editMenu->addAction(m_completionAction);
     editMenu->addAction(m_definitionAction);
+    editMenu->addAction(m_implementationAction);
     editMenu->addAction(m_hoverAction);
     editMenu->addAction(m_documentSymbolsAction);
     editMenu->addAction(m_workspaceSymbolsAction);
@@ -1913,6 +1962,9 @@ void MainWindow::openFolderPath(const QString& dir)
     if (m_lspManager) {
         m_lspManager->setWorkspaceRoot(dir);
     }
+    if (m_javaService) {
+        m_javaService->setProjectRoot(dir);
+    }
     if (m_terminal) {
         m_terminal->setWorkingDirectory(dir);
     }
@@ -2638,7 +2690,7 @@ void MainWindow::triggerCompletion()
 void MainWindow::triggerDefinition()
 {
     CodeEditor* editor = currentEditor();
-    if (!editor || !m_lspManager || !m_editorArea) {
+    if (!editor || !m_editorArea) {
         return;
     }
 
@@ -2648,7 +2700,122 @@ void MainWindow::triggerDefinition()
     }
 
     const QTextCursor cursor = editor->textCursor();
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+        const java::Location location =
+            m_javaService->findDefinition(path, editor->toPlainText(), cursor.blockNumber(), cursor.positionInBlock());
+        if (location.isValid()) {
+            openJavaLocation(location);
+            return;
+        }
+        if (!m_javaService->isIndexReady()) {
+            statusBar()->showMessage(tr("Java index is still being built"), 3000);
+        } else {
+            statusBar()->showMessage(tr("No Java definition found"), 3000);
+        }
+        return;
+    }
+
+    if (!m_lspManager) {
+        return;
+    }
     m_lspManager->requestDefinition(path, cursor.blockNumber(), cursor.positionInBlock());
+}
+
+void MainWindow::triggerNavigationChoice()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_editorArea) {
+        return;
+    }
+    const QString path = m_editorArea->currentPath();
+    if (path.isEmpty()) {
+        return;
+    }
+
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+        if (!m_javaService->isIndexReady()) {
+            statusBar()->showMessage(tr("Java index is still being built"), 3000);
+            return;
+        }
+        const QTextCursor cursor = editor->textCursor();
+        m_javaService->requestNavigationTargets(path, editor->toPlainText(), cursor.blockNumber(),
+                                                cursor.positionInBlock());
+        return;
+    }
+
+    triggerDefinition();
+}
+
+void MainWindow::triggerImplementation()
+{
+    CodeEditor* editor = currentEditor();
+    if (!editor || !m_editorArea || !m_javaService) {
+        return;
+    }
+    const QString path = m_editorArea->currentPath();
+    if (!path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+        return;
+    }
+    if (!m_javaService->isIndexReady()) {
+        statusBar()->showMessage(tr("Java index is still being built"), 3000);
+        return;
+    }
+
+    const QTextCursor cursor = editor->textCursor();
+    const QString text = editor->toPlainText();
+    const int line = cursor.blockNumber();
+    const int character = cursor.positionInBlock();
+
+    QVector<java::Location> locations = m_javaService->findImplementations(path, text, line, character);
+    const QVector<java::Location> beans = m_javaService->findSpringBeans(path, text, line, character);
+    for (const java::Location& bean : beans) {
+        bool duplicate = false;
+        for (const java::Location& existing : locations) {
+            if (existing.path == bean.path && existing.entry == bean.entry && existing.line == bean.line) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            locations.append(bean);
+        }
+    }
+
+    if (locations.isEmpty()) {
+        statusBar()->showMessage(tr("No implementation or bean found"), 3000);
+        return;
+    }
+    if (locations.size() == 1) {
+        openJavaLocation(locations.first());
+        return;
+    }
+    showLocationPicker(locations);
+}
+
+void MainWindow::showLocationPicker(const QVector<java::Location>& locations)
+{
+    QMenu menu(this);
+    QVector<QAction*> actions;
+    for (const java::Location& location : locations) {
+        const QString detail = QStringLiteral("%1:%2").arg(QFileInfo(location.path).fileName()).arg(location.line + 1);
+        const QString label =
+            location.label.isEmpty() ? detail : location.label + QStringLiteral("  (") + detail + QLatin1Char(')');
+        actions.append(menu.addAction(label));
+    }
+
+    QPoint position = QCursor::pos();
+    if (CodeEditor* editor = currentEditor()) {
+        const QSize size = menu.sizeHint();
+        position = editor->mapToGlobal(editor->rect().center()) - QPoint(size.width() / 2, size.height() / 2);
+    }
+    QAction* chosen = menu.exec(position);
+    if (!chosen) {
+        return;
+    }
+    const int index = actions.indexOf(chosen);
+    if (index >= 0) {
+        openJavaLocation(locations[index]);
+    }
 }
 
 void MainWindow::triggerHover()
@@ -2795,6 +2962,87 @@ void MainWindow::openLocation(const QString& path, int line, int character)
     }
 }
 
+void MainWindow::openJavaLocation(const java::Location& location)
+{
+    if (!location.isValid()) {
+        return;
+    }
+    if (!location.isArchiveEntry()) {
+        CodeEditor* editor = m_editorArea ? m_editorArea->openFile(location.path) : nullptr;
+        if (!editor) {
+            statusBar()->showMessage(tr("Cannot open %1").arg(QDir::toNativeSeparators(location.path)), 5000);
+            return;
+        }
+        editor->jumpTo(location.line, location.column);
+        return;
+    }
+
+    const QString cacheDir =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("java-src"));
+    const QByteArray key =
+        QCryptographicHash::hash((location.path + QLatin1Char('!') + location.entry).toUtf8(), QCryptographicHash::Sha1)
+            .toHex();
+    const QString directory = QDir(cacheDir).filePath(QString::fromUtf8(key));
+    QDir().mkpath(directory);
+    QString fileName = QFileInfo(location.entry).fileName();
+    if (fileName.endsWith(QStringLiteral(".class"))) {
+        fileName.chop(int(QStringLiteral(".class").size()));
+    }
+    fileName += QStringLiteral(".java");
+    const QString target = QDir(directory).filePath(fileName);
+
+    QString error;
+    const QString source = m_javaService ? m_javaService->readSource(location, &error) : QString();
+    if (!source.isEmpty()) {
+        QFile file(target);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            statusBar()->showMessage(tr("Cannot write %1").arg(target), 5000);
+            return;
+        }
+        file.write(source.toUtf8());
+        file.close();
+        openReadOnlyJavaSource(target, location.line, location.column, QString());
+        return;
+    }
+
+    if (!m_javaService) {
+        statusBar()->showMessage(error, 5000);
+        return;
+    }
+
+    const QString member = location.label.section(QLatin1Char('#'), 1).section(QLatin1Char('('), 0, 0).trimmed();
+    m_pendingJavaJumps.insert(target, member);
+    if (QFileInfo(target).size() > 0) {
+        openReadOnlyJavaSource(target, -1, 0, member);
+        return;
+    }
+    statusBar()->showMessage(tr("Decompiling %1...").arg(location.label), 3000);
+    m_javaService->decompile(location, target);
+}
+
+void MainWindow::openReadOnlyJavaSource(const QString& path, int line, int column, const QString& member)
+{
+    if (!m_editorArea) {
+        return;
+    }
+    CodeEditor* editor = m_editorArea->openFile(path);
+    if (!editor) {
+        statusBar()->showMessage(tr("Cannot open %1").arg(QDir::toNativeSeparators(path)), 5000);
+        return;
+    }
+    editor->setReadOnly(true);
+    if (line < 0 && !member.isEmpty()) {
+        const QString content = editor->toPlainText();
+        const QRegularExpression pattern(QStringLiteral("\\b") + QRegularExpression::escape(member) +
+                                         QStringLiteral("\\b"));
+        const QRegularExpressionMatch match = pattern.match(content);
+        if (match.hasMatch()) {
+            line = content.left(match.capturedStart()).count(QLatin1Char('\n'));
+        }
+    }
+    editor->jumpTo(qMax(0, line), column);
+}
+
 void MainWindow::rebuildProblems()
 {
     if (!m_problemsTree) {
@@ -2887,7 +3135,7 @@ void MainWindow::triggerFormatting()
 void MainWindow::triggerReferences()
 {
     CodeEditor* editor = currentEditor();
-    if (!editor || !m_lspManager || !m_editorArea) {
+    if (!editor || !m_editorArea) {
         return;
     }
 
@@ -2897,6 +3145,18 @@ void MainWindow::triggerReferences()
     }
 
     const QTextCursor cursor = editor->textCursor();
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+        if (!m_javaService->isIndexReady()) {
+            statusBar()->showMessage(tr("Java index is still being built"), 3000);
+            return;
+        }
+        m_javaService->requestReferences(path, editor->toPlainText(), cursor.blockNumber(), cursor.positionInBlock());
+        return;
+    }
+
+    if (!m_lspManager) {
+        return;
+    }
     m_lspManager->requestReferences(path, cursor.blockNumber(), cursor.positionInBlock());
 }
 

@@ -229,11 +229,10 @@ private:
             return;
         }
 
-        const qreal fit = qMin(qreal(available.width()) / m_image.width(),
-                               qreal(available.height()) / m_image.height());
+        const qreal fit =
+            qMin(qreal(available.width()) / m_image.width(), qreal(available.height()) / m_image.height());
         const qreal scale = qMax(0.01, qMin(fit, 1.0) * m_zoom);
-        const QSize target(qMax(1, qRound(m_image.width() * scale)),
-                           qMax(1, qRound(m_image.height() * scale)));
+        const QSize target(qMax(1, qRound(m_image.width() * scale)), qMax(1, qRound(m_image.height() * scale)));
 
         m_pixmap->setPixmap(
             QPixmap::fromImage(m_image.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)));
@@ -273,9 +272,8 @@ public:
 
         auto* openButton = new QPushButton(tr("Open with Default Application"), this);
         openButton->setCursor(Qt::PointingHandCursor);
-        connect(openButton, &QPushButton::clicked, this, [path] {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-        });
+        connect(openButton, &QPushButton::clicked, this,
+                [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
         layout->addWidget(openButton, 0, Qt::AlignHCenter);
 
         layout->addStretch(1);
@@ -841,6 +839,18 @@ void EditorArea::connectEditor(CodeEditor* editor)
         const OpenDocument* doc = documentFor(editor);
         if (doc && !doc->path.isEmpty()) {
             emit debugFileRequested(doc->path);
+        }
+    });
+    connect(editor, &CodeEditor::definitionRequested, this, [this, editor] {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit definitionRequested(doc->path);
+        }
+    });
+    connect(editor, &CodeEditor::referencesRequested, this, [this, editor] {
+        const OpenDocument* doc = documentFor(editor);
+        if (doc && !doc->path.isEmpty()) {
+            emit referencesRequested(doc->path);
         }
     });
     connect(editor, &CodeEditor::addSelectionToContextRequested, this,

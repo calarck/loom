@@ -10,6 +10,7 @@
 #include <QFileInfo>
 
 extern "C" const TSLanguage* tree_sitter_cpp(void);
+extern "C" const TSLanguage* tree_sitter_java(void);
 extern "C" const TSLanguage* tree_sitter_javascript(void);
 extern "C" const TSLanguage* tree_sitter_python(void);
 
@@ -25,6 +26,9 @@ const TSLanguage* grammarForId(const QString& id)
     }
     if (id == QStringLiteral("javascript")) {
         return tree_sitter_javascript();
+    }
+    if (id == QStringLiteral("java")) {
+        return tree_sitter_java();
     }
     return nullptr;
 }

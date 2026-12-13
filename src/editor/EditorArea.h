@@ -85,6 +85,8 @@ signals:
     void breakpointToggled(const QString& path, int line, bool enabled);
     void runFileRequested(const QString& path);
     void debugFileRequested(const QString& path);
+    void definitionRequested(const QString& path);
+    void referencesRequested(const QString& path);
     void addSelectionToContextRequested(const QString& path, const QString& text, int startLine, int endLine);
     void welcomeOpenProjectRequested(const QString& path);
     void welcomeOpenFolderRequested();

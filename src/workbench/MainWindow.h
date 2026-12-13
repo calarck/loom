@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/EditorTypes.h"
+#include "java/JavaTypes.h"
 #include "workbench/Theme.h"
 
 #include <QHash>
@@ -34,6 +35,11 @@ class QTreeWidget;
 class QVBoxLayout;
 
 namespace loom {
+
+namespace java {
+class JavaService;
+struct Location;
+} // namespace java
 
 class AcpPanel;
 class ActionRegistry;
@@ -142,6 +148,9 @@ private:
     void rebuildRecentProjectsMenu();
     void triggerCompletion();
     void triggerDefinition();
+    void triggerNavigationChoice();
+    void triggerImplementation();
+    void showLocationPicker(const QVector<java::Location>& locations);
     void triggerHover();
     void triggerDocumentSymbols();
     void triggerWorkspaceSymbols();
@@ -162,6 +171,8 @@ private:
     void onRenameReady(const QString& path, const WorkspaceEdit& edit);
     void rebuildProblems();
     void openLocation(const QString& path, int line, int character);
+    void openJavaLocation(const java::Location& location);
+    void openReadOnlyJavaSource(const QString& path, int line, int column, const QString& member);
 
     void updateWindowTitle();
     void updateStatusBar();
@@ -179,6 +190,7 @@ private:
     ActionRegistry* m_actionRegistry = nullptr;
     PluginManager* m_pluginManager = nullptr;
     LspManager* m_lspManager = nullptr;
+    java::JavaService* m_javaService = nullptr;
     QSet<QString> m_notifiedMissingLsp;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;
@@ -297,7 +309,9 @@ private:
     QAction* m_toggleThemeAction = nullptr;
     QAction* m_completionAction = nullptr;
     QAction* m_definitionAction = nullptr;
+    QAction* m_implementationAction = nullptr;
     QAction* m_hoverAction = nullptr;
+    QHash<QString, QString> m_pendingJavaJumps;
     QAction* m_documentSymbolsAction = nullptr;
     QAction* m_workspaceSymbolsAction = nullptr;
     QAction* m_codeActionAction = nullptr;

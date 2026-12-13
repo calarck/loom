@@ -255,6 +255,8 @@ void EditorAreaContainer::connectArea(EditorArea* area)
     connect(area, &EditorArea::breakpointToggled, this, &EditorAreaContainer::breakpointToggled);
     connect(area, &EditorArea::runFileRequested, this, &EditorAreaContainer::runFileRequested);
     connect(area, &EditorArea::debugFileRequested, this, &EditorAreaContainer::debugFileRequested);
+    connect(area, &EditorArea::definitionRequested, this, &EditorAreaContainer::definitionRequested);
+    connect(area, &EditorArea::referencesRequested, this, &EditorAreaContainer::referencesRequested);
     connect(area, &EditorArea::addSelectionToContextRequested, this,
             &EditorAreaContainer::addSelectionToContextRequested);
     connect(area, &EditorArea::welcomeOpenProjectRequested, this, &EditorAreaContainer::welcomeOpenProjectRequested);

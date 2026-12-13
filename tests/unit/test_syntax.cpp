@@ -41,6 +41,9 @@ TEST_CASE("each bundled grammar produces highlight spans")
          QStringLiteral("def greet(name: str) -> str:\n    # comment\n    return f\"hello {name}\"\n")},
         {QStringLiteral("javascript"),
          QStringLiteral("export function add(a, b) {\n  // comment\n  return a + b;\n}\n")},
+        {QStringLiteral("java"),
+         QStringLiteral("package demo;\n\n// comment\npublic class Greeter {\n    private String name = \"x\";\n"
+                        "    public String greet() { return name; }\n}\n")},
     };
 
     for (auto it = samples.cbegin(); it != samples.cend(); ++it) {

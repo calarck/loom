@@ -935,6 +935,21 @@ void CodeEditor::keyPressEvent(QKeyEvent* event)
 
 void CodeEditor::mousePressEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier) &&
+        (event->modifiers() & Qt::AltModifier)) {
+        setFocus(Qt::MouseFocusReason);
+        setTextCursor(cursorForPosition(event->position().toPoint()));
+        emit referencesRequested();
+        event->accept();
+        return;
+    }
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) {
+        setFocus(Qt::MouseFocusReason);
+        setTextCursor(cursorForPosition(event->position().toPoint()));
+        emit definitionRequested();
+        event->accept();
+        return;
+    }
     if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::AltModifier)) {
         addCursor(cursorForPosition(event->position().toPoint()).position());
         event->accept();
@@ -964,8 +979,7 @@ void CodeEditor::contextMenuEvent(QContextMenuEvent* event)
     const QTextCursor cursor = textCursor();
     const int startLine = document()->findBlock(cursor.selectionStart()).blockNumber();
     const int endLine = document()->findBlock(cursor.selectionEnd()).blockNumber();
-    const QString selected =
-        cursor.selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+    const QString selected = cursor.selectedText().replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
     delete menu;
 
     if (run) {
