@@ -57,7 +57,7 @@ void TestLspClient::fullSession()
     LspServerConfig config;
     config.languageId = QStringLiteral("python");
     config.displayName = QStringLiteral("mock");
-    config.program = QStringLiteral("python3");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
     config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_lsp.py")};
     config.rootPath = dir.path();
 
@@ -259,6 +259,9 @@ void TestLspClient::serverLanguagesGroupJavaScriptAndTypeScript()
 
 void TestLspClient::javascriptAndTypescriptShareOneServer()
 {
+#ifdef Q_OS_WIN
+    QSKIP("Relies on POSIX shell scripts for the fake server");
+#endif
     QTemporaryDir project;
     QTemporaryDir bin;
     QVERIFY(project.isValid());
@@ -362,7 +365,12 @@ void TestLspClient::installerDetectsExecutableInPath()
     QTemporaryDir bin;
     QVERIFY(bin.isValid());
 
-    const QString executable = bin.filePath(QStringLiteral("basedpyright-langserver"));
+#ifdef Q_OS_WIN
+    const QString executableName = QStringLiteral("basedpyright-langserver.exe");
+#else
+    const QString executableName = QStringLiteral("basedpyright-langserver");
+#endif
+    const QString executable = bin.filePath(executableName);
     QFile file(executable);
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write("#!/bin/sh\n");
@@ -370,13 +378,16 @@ void TestLspClient::installerDetectsExecutableInPath()
     QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
 
     const QByteArray oldPath = qgetenv("PATH");
-    qputenv("PATH", bin.path().toLocal8Bit() + QByteArrayLiteral(":") + oldPath);
+    qputenv("PATH", bin.path().toLocal8Bit() + QDir::listSeparator().toLatin1() + oldPath);
     QCOMPARE(LanguageServerInstaller::detectedExecutable(QStringLiteral("python")), executable);
     qputenv("PATH", oldPath);
 }
 
 void TestLspClient::shebangInterpreterFromExtraSearchPath()
 {
+#ifdef Q_OS_WIN
+    QSKIP("Shebang scripts cannot be executed directly on Windows");
+#endif
     QTemporaryDir project;
     QTemporaryDir extra;
     QVERIFY(project.isValid());
@@ -411,7 +422,7 @@ void TestLspClient::pythonInterpreterIsSentToServer()
     LspServerConfig config;
     config.languageId = QStringLiteral("python");
     config.displayName = QStringLiteral("mock");
-    config.program = QStringLiteral("python3");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
     config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_lsp.py")};
     config.pythonInterpreter = QStringLiteral("/opt/mock/python");
     config.rootPath = dir.path();

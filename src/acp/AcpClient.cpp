@@ -575,13 +575,21 @@ void AcpClient::replyError(const QJsonValue& id, int code, const QString& messag
 
 bool AcpClient::pathAllowed(const QString& path) const
 {
-    const QString root = QFileInfo(m_config.workingDirectory).canonicalFilePath();
-    QString target = QFileInfo(path).canonicalFilePath();
+    // Qt paths use '/' even on Windows, where canonical paths may also differ in drive-letter case.
+    const QString root = QDir::fromNativeSeparators(QFileInfo(m_config.workingDirectory).canonicalFilePath());
+    QString target = QDir::fromNativeSeparators(QFileInfo(path).canonicalFilePath());
     if (target.isEmpty()) {
-        target = QFileInfo(path).absoluteFilePath();
+        target = QDir::fromNativeSeparators(QFileInfo(path).absoluteFilePath());
     }
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
+#endif
 
-    return !root.isEmpty() && (target == root || target.startsWith(root + QDir::separator()));
+    return !root.isEmpty() &&
+           (target.compare(root, kPathCase) == 0 ||
+            target.startsWith(root + QLatin1Char('/'), kPathCase));
 }
 
 } // namespace loom

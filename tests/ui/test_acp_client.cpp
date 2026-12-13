@@ -40,7 +40,7 @@ void TestAcpClient::promptPermissionAndFileRead()
     AcpAgentConfig config;
     config.id = QStringLiteral("mock");
     config.name = QStringLiteral("Mock Agent");
-    config.program = QStringLiteral("python3");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
     config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py"), filePath};
     config.workingDirectory = dir.path();
 
@@ -115,7 +115,7 @@ void TestAcpClient::resumeSession()
     AcpAgentConfig config;
     config.id = QStringLiteral("mock");
     config.name = QStringLiteral("Mock Agent");
-    config.program = QStringLiteral("python3");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
     config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
     config.workingDirectory = dir.path();
 

@@ -397,6 +397,26 @@ include(CPack)
 
 enable_testing()
 
+# The mock language servers and agents used by the tests are Python scripts.
+# On Windows the interpreter is python.exe; python3.exe is usually only the
+# Microsoft Store alias, which never starts a real process.
+if(WIN32)
+    set(LOOM_TEST_PYTHON "python")
+else()
+    set(LOOM_TEST_PYTHON "python3")
+endif()
+
+# windeployqt only deploys qwindows.dll. Qt hangs on Windows when
+# QT_QPA_PLATFORM names a plugin it cannot find, so point the GUI tests at
+# the plugin directory of the Qt installation.
+if(WIN32)
+    set(LOOM_TEST_PLATFORM_ENV
+        "QT_QPA_PLATFORM=offscreen"
+        "QT_QPA_PLATFORM_PLUGIN_PATH=${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}/platforms")
+else()
+    set(LOOM_TEST_PLATFORM_ENV "QT_QPA_PLATFORM=offscreen")
+endif()
+
 add_executable(loom_unit_tests
     tests/unit/test_archive.cpp
     tests/unit/test_language_detector.cpp
@@ -425,6 +445,7 @@ add_executable(loom_lsp_tests
 target_link_libraries(loom_lsp_tests PRIVATE loom_lib Qt6::Test)
 target_compile_definitions(loom_lsp_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    TEST_PYTHON_EXECUTABLE="${LOOM_TEST_PYTHON}"
 )
 add_test(NAME loom_lsp_tests COMMAND loom_lsp_tests)
 
@@ -434,6 +455,7 @@ add_executable(loom_acp_tests
 target_link_libraries(loom_acp_tests PRIVATE loom_lib Qt6::Test)
 target_compile_definitions(loom_acp_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    TEST_PYTHON_EXECUTABLE="${LOOM_TEST_PYTHON}"
 )
 add_test(NAME loom_acp_tests COMMAND loom_acp_tests)
 
@@ -443,6 +465,7 @@ add_executable(loom_dap_tests
 target_link_libraries(loom_dap_tests PRIVATE loom_lib Qt6::Test)
 target_compile_definitions(loom_dap_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    TEST_PYTHON_EXECUTABLE="${LOOM_TEST_PYTHON}"
 )
 add_test(NAME loom_dap_tests COMMAND loom_dap_tests)
 
@@ -466,7 +489,7 @@ add_executable(loom_terminal_tests
 )
 target_link_libraries(loom_terminal_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_terminal_tests COMMAND loom_terminal_tests)
-set_tests_properties(loom_terminal_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(loom_terminal_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
 add_executable(loom_mcp_tests
     tests/ui/test_mcp_server.cpp
@@ -492,6 +515,7 @@ add_executable(loom_plugin_tests
 target_link_libraries(loom_plugin_tests PRIVATE loom_lib Qt6::Test)
 target_compile_definitions(loom_plugin_tests PRIVATE
     TEST_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+    TEST_PYTHON_EXECUTABLE="${LOOM_TEST_PYTHON}"
 )
 add_test(NAME loom_plugin_tests COMMAND loom_plugin_tests)
 
@@ -500,7 +524,7 @@ add_executable(loom_editor_bench
 )
 target_link_libraries(loom_editor_bench PRIVATE loom_lib)
 add_test(NAME loom_editor_bench COMMAND loom_editor_bench --check)
-set_tests_properties(loom_editor_bench PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(loom_editor_bench PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
 add_executable(loom_ui_tests
     tests/ui/test_editor_area.cpp
@@ -508,4 +532,4 @@ add_executable(loom_ui_tests
 )
 target_link_libraries(loom_ui_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_ui_tests COMMAND loom_ui_tests)
-set_tests_properties(loom_ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(loom_ui_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")

@@ -25,8 +25,8 @@ void TestDapClient::debugSession()
 
     DapClient client;
     QString error;
-    QVERIFY2(client.start(QStringLiteral("python3"), {QStringLiteral(TEST_FIXTURE_DIR "/mock_dap.py"), sourcePath},
-                          dir.path(), &error),
+    QVERIFY2(client.start(QStringLiteral(TEST_PYTHON_EXECUTABLE),
+                          {QStringLiteral(TEST_FIXTURE_DIR "/mock_dap.py"), sourcePath}, dir.path(), &error),
              qPrintable(error));
 
     QSignalSpy initialized(&client, &DapClient::initialized);

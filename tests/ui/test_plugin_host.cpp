@@ -37,7 +37,7 @@ void TestPluginHost::executeCommand()
                    "type = \"code\"\n"
                    "\n"
                    "[runtime]\n"
-                   "program = \"python3\"\n"
+                   "program = \"" TEST_PYTHON_EXECUTABLE "\"\n"
                    "args = [\"plugin.py\"]\n"
                    "\n"
                    "[[commands]]\n"

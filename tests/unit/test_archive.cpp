@@ -55,7 +55,10 @@ TEST_CASE("tar archive extraction strips the top level directory")
 
     const QString tool = destination.filePath(QStringLiteral("bin/tool"));
     REQUIRE(QFileInfo::exists(tool));
+#ifndef Q_OS_WIN
+    // Windows has no executable bit; isExecutable() only recognises known extensions.
     REQUIRE(QFileInfo(tool).isExecutable());
+#endif
 
     QFile data(destination.filePath(QStringLiteral("lib/data.txt")));
     REQUIRE(data.open(QIODevice::ReadOnly));

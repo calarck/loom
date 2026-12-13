@@ -315,7 +315,16 @@ QString McpWorkspace::resolvePath(const QString& path) const
         canonical = QDir::cleanPath(QFileInfo(candidate).absoluteFilePath());
     }
 
-    if (canonical == root || canonical.startsWith(root + QDir::separator())) {
+    // Qt paths use '/' even on Windows, where canonical paths may also differ in drive-letter case.
+    const QString normalizedRoot = QDir::fromNativeSeparators(root);
+    const QString normalizedCanonical = QDir::fromNativeSeparators(canonical);
+#ifdef Q_OS_WIN
+    constexpr Qt::CaseSensitivity kPathCase = Qt::CaseInsensitive;
+#else
+    constexpr Qt::CaseSensitivity kPathCase = Qt::CaseSensitive;
+#endif
+    if (normalizedCanonical.compare(normalizedRoot, kPathCase) == 0 ||
+        normalizedCanonical.startsWith(normalizedRoot + QLatin1Char('/'), kPathCase)) {
         return canonical;
     }
     return {};

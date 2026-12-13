@@ -463,7 +463,11 @@ void TestEditorArea::pythonEnvironmentDetection()
     QTemporaryDir project;
     QVERIFY(project.isValid());
 
+#ifdef Q_OS_WIN
+    const QString venvPython = project.filePath(QStringLiteral(".venv/Scripts/python.exe"));
+#else
     const QString venvPython = project.filePath(QStringLiteral(".venv/bin/python"));
+#endif
     QVERIFY(QDir().mkpath(QFileInfo(venvPython).absolutePath()));
     QFile file(venvPython);
     QVERIFY(file.open(QIODevice::WriteOnly));

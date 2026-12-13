@@ -28,6 +28,15 @@ QString makeExecutable(const QString& root, const QString& relativePath)
     return path;
 }
 
+QString nodeFileName()
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("node.exe");
+#else
+    return QStringLiteral("node");
+#endif
+}
+
 } // namespace
 
 TEST_CASE("detects node installations from version managers")
@@ -36,9 +45,9 @@ TEST_CASE("detects node installations from version managers")
     REQUIRE(dir.isValid());
     const QString home = dir.path();
 
-    makeExecutable(home, QStringLiteral(".nvm/versions/node/v18.19.0/bin/node"));
-    makeExecutable(home, QStringLiteral(".nvm/versions/node/v20.11.1/bin/node"));
-    makeExecutable(home, QStringLiteral(".fnm/node-versions/v22.2.0/installation/bin/node"));
+    makeExecutable(home, QStringLiteral(".nvm/versions/node/v18.19.0/bin/") + nodeFileName());
+    makeExecutable(home, QStringLiteral(".nvm/versions/node/v20.11.1/bin/") + nodeFileName());
+    makeExecutable(home, QStringLiteral(".fnm/node-versions/v22.2.0/installation/bin/") + nodeFileName());
 
     const QString canonicalHome = QFileInfo(home).canonicalFilePath();
     QStringList versions;
@@ -53,6 +62,14 @@ TEST_CASE("detects node installations from version managers")
 
 TEST_CASE("node bin directory is the executable's parent")
 {
-    REQUIRE(nodeBinDirectory(QStringLiteral("/opt/node/v20/bin/node")) == QStringLiteral("/opt/node/v20/bin"));
+#ifdef Q_OS_WIN
+    // A drive-less path is resolved against the current drive on Windows.
+    const QString executable = QStringLiteral("C:/opt/node/v20/bin/node.exe");
+    const QString expected = QStringLiteral("C:/opt/node/v20/bin");
+#else
+    const QString executable = QStringLiteral("/opt/node/v20/bin/node");
+    const QString expected = QStringLiteral("/opt/node/v20/bin");
+#endif
+    REQUIRE(QDir::fromNativeSeparators(nodeBinDirectory(executable)) == expected);
     REQUIRE(nodeBinDirectory(QString()).isEmpty());
 }

@@ -124,7 +124,13 @@ TEST_CASE("project interpreter is preferred for run and debug")
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
 
-    const QString interpreter = dir.filePath(QStringLiteral("python"));
+    const QString interpreter = dir.filePath(
+#ifdef Q_OS_WIN
+        QStringLiteral("python.exe")
+#else
+        QStringLiteral("python")
+#endif
+    );
     QFile file(interpreter);
     REQUIRE(file.open(QIODevice::WriteOnly));
     file.write("#!/bin/sh\n");
@@ -448,7 +454,13 @@ TEST_CASE("project node executable must exist")
 {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
-    const QString node = dir.filePath(QStringLiteral("node"));
+    const QString node = dir.filePath(
+#ifdef Q_OS_WIN
+        QStringLiteral("node.exe")
+#else
+        QStringLiteral("node")
+#endif
+    );
     QFile file(node);
     REQUIRE(file.open(QIODevice::WriteOnly));
     file.close();
