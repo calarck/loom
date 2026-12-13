@@ -116,7 +116,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: loom-${{ matrix.os }}
-          path: build/dev/packages/*
+          # Only the final installers. _CPack_Packages is CPack's staging tree
+          # (on macOS it holds the full .app with symlinked Qt frameworks) and
+          # makes @actions/glob run out of memory while following symlinks.
+          path: |
+            build/dev/packages/*
+            !build/dev/packages/_CPack_Packages
           if-no-files-found: error
 
   release:
