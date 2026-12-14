@@ -30,6 +30,8 @@
 
 using namespace loom;
 
+TEST_CASE("MCP is opt-in") { REQUIRE_FALSE(Settings{}.mcpEnabled); }
+
 TEST_CASE("settings survive a TOML round trip")
 {
     QTemporaryDir dir;

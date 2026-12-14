@@ -13,8 +13,17 @@ TEST_CASE("syntax language ids follow file extensions")
     REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/widget.h")) == QStringLiteral("cpp"));
     REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/app.py")) == QStringLiteral("python"));
     REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/app.js")) == QStringLiteral("javascript"));
+    REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/Main.java")) == QStringLiteral("java"));
     REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/readme.md")).isEmpty());
     REQUIRE(syntaxLanguageIdForPath(QStringLiteral("/tmp/Makefile")).isEmpty());
+}
+
+TEST_CASE("LSP language ids follow file extensions")
+{
+    REQUIRE(lspLanguageIdForPath(QStringLiteral("/tmp/app.py")) == QStringLiteral("python"));
+    REQUIRE(lspLanguageIdForPath(QStringLiteral("/tmp/app.ts")) == QStringLiteral("typescript"));
+    REQUIRE(lspLanguageIdForPath(QStringLiteral("/tmp/Main.java")) == QStringLiteral("java"));
+    REQUIRE(lspLanguageIdForPath(QStringLiteral("/tmp/readme.md")).isEmpty());
 }
 
 TEST_CASE("display language names")

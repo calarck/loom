@@ -728,7 +728,7 @@ void TestEditorArea::toolWindowStripes()
     QVERIFY(projectButton != nullptr);
     QVERIFY(structureButton != nullptr);
     QVERIFY(aiButton != nullptr);
-    QVERIFY(mcpButton != nullptr);
+    QVERIFY(mcpButton == nullptr);
 
     QVERIFY(!leftTop->isHidden());
     projectButton->click();
@@ -739,10 +739,6 @@ void TestEditorArea::toolWindowStripes()
     structureButton->click();
     QVERIFY(!leftBottom->isHidden());
     QCOMPARE(leftBottom->currentWidget()->objectName(), QStringLiteral("structurePanel"));
-
-    mcpButton->click();
-    QVERIFY(!rightBottom->isHidden());
-    QCOMPARE(rightBottom->currentWidget()->objectName(), QStringLiteral("mcpPanel"));
 
     aiButton->click();
     QVERIFY(rightTop->isHidden());
@@ -1059,12 +1055,16 @@ void TestEditorArea::topToolbarLayout()
     QVERIFY(!runButton->icon().isNull());
     QVERIFY(!debugButton->icon().isNull());
 
-    // Project name follows the Help menu.
+    // Project name follows the Help menu. On macOS the menu bar lives in the
+    // system menu bar instead of the title row (MainWindow uses the same
+    // #ifndef), so there is no in-window menu to follow there.
+#ifndef Q_OS_MACOS
     QMenuBar* menuBar = window.menuBar();
     QVERIFY(menuBar != nullptr);
     const QPoint titleOrigin = title->mapToGlobal(QPoint(0, 0));
     const QPoint menuEnd = menuBar->mapToGlobal(QPoint(menuBar->width(), 0));
     QVERIFY(titleOrigin.x() >= menuEnd.x());
+#endif
 
     // Run and Debug sit directly left of the theme toggle, and the window
     // controls stay at the far right.

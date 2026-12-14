@@ -321,6 +321,7 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     connect(m_lspManager, &LspManager::diagnosticsReady, m_editorArea, &EditorAreaContainer::applyDiagnostics);
     connect(m_lspManager, &LspManager::completionReady, this, &MainWindow::onCompletionReady);
     connect(m_lspManager, &LspManager::definitionReady, this, &MainWindow::onDefinitionReady);
+    connect(m_lspManager, &LspManager::implementationReady, this, &MainWindow::onImplementationReady);
     connect(m_lspManager, &LspManager::hoverReady, this, &MainWindow::onHoverReady);
     connect(m_lspManager, &LspManager::documentSymbolsReady, this, &MainWindow::onDocumentSymbolsReady);
     connect(m_lspManager, &LspManager::workspaceSymbolsReady, this, &MainWindow::onWorkspaceSymbolsReady);
@@ -1452,7 +1453,7 @@ void MainWindow::createCentralArea()
     m_centerSplitter->setStretchFactor(2, 1);
     m_mainSplitter->addWidget(m_centerSplitter);
 
-    // Right dock: AI assistant and MCP information.
+    // Right dock: AI assistant.
     auto* right = new QWidget(m_mainSplitter);
     m_rightDock = right;
     auto* rightLayout = new QHBoxLayout(right);
@@ -1506,47 +1507,6 @@ void MainWindow::createCentralArea()
     m_rightBottomArea = new QStackedWidget(rightSplitter);
     m_rightBottomArea->setObjectName(QStringLiteral("rightSplitToolArea"));
 
-    auto* mcpIsland = makeIsland();
-    auto* mcpLayout = new QVBoxLayout(mcpIsland);
-    mcpLayout->setContentsMargins(8, 8, 8, 8);
-    mcpLayout->setSpacing(6);
-    auto* mcpHeader = new ToolWindowHeader(QStringLiteral("mcp"), tr("MCP"), mcpIsland);
-    mcpHeader->setMaximizeVisible(false);
-    mcpHeader->setHideVisible(false);
-    mcpLayout->addWidget(mcpHeader);
-    connect(mcpHeader, &ToolWindowHeader::hideRequested, this, [this] {
-        if (m_rightBottomArea) {
-            m_rightBottomArea->hide();
-        }
-        updateStripeState();
-    });
-    connect(mcpHeader, &ToolWindowHeader::maximizeRequested, this,
-            [this, mcpHeader] { toggleMaximizeToolWindow(m_rightBottomArea, m_mcpPanel, mcpHeader); });
-
-    m_mcpEndpointLabel = new QLabel(tr("MCP server is not running."), mcpIsland);
-    m_mcpEndpointLabel->setWordWrap(true);
-    mcpLayout->addWidget(m_mcpEndpointLabel);
-
-    auto* mcpHint = new QLabel(tr("Connect agents through the stdio bridge:\nloom --mcp-stdio"), mcpIsland);
-    mcpHint->setWordWrap(true);
-    mcpLayout->addWidget(mcpHint);
-
-    auto* copyConfigButton = new QToolButton(mcpIsland);
-    copyConfigButton->setText(tr("Copy stdio config"));
-    connect(copyConfigButton, &QToolButton::clicked, this, [this] {
-        const QString config =
-            QStringLiteral("{\n  \"mcpServers\": {\n    \"loom\": {\n      \"type\": \"stdio\",\n      "
-                           "\"command\": \"%1\",\n      \"args\": [\"--mcp-stdio\"]\n    }\n  }\n}")
-                .arg(QCoreApplication::applicationFilePath());
-        QGuiApplication::clipboard()->setText(config);
-        statusBar()->showMessage(tr("Copied MCP stdio configuration"), 3000);
-    });
-    mcpLayout->addWidget(copyConfigButton);
-    mcpLayout->addStretch(1);
-    m_rightBottomArea->addWidget(mcpIsland);
-    m_mcpPanel = mcpIsland;
-    m_mcpPanel->setObjectName(QStringLiteral("mcpPanel"));
-
     rightSplitter->addWidget(m_rightTopArea);
     rightSplitter->addWidget(m_rightBottomArea);
     rightSplitter->setSizes({500, 300});
@@ -1558,10 +1518,7 @@ void MainWindow::createCentralArea()
 
     m_aiStripeButton = createStripeButton(QStringLiteral("assistant"), tr("AI"), rightStripe);
     m_aiStripeButton->setObjectName(QStringLiteral("aiStripeButton"));
-    m_mcpStripeButton = createStripeButton(QStringLiteral("mcp"), tr("MCP"), rightStripe);
-    m_mcpStripeButton->setObjectName(QStringLiteral("mcpStripeButton"));
     rightStripeLayout->addWidget(m_aiStripeButton);
-    rightStripeLayout->addWidget(m_mcpStripeButton);
     rightStripeLayout->addStretch(1);
     rightStripe->setMinimumWidth(kRightStripeWidth);
     rightStripe->setMaximumWidth(96);
@@ -1577,6 +1534,10 @@ void MainWindow::createCentralArea()
     m_rightDockSplitter->setStretchFactor(0, 1);
     m_rightDockSplitter->setStretchFactor(1, 0);
     m_rightDockSplitter->setSizes({320, kRightStripeWidth});
+    auto* dockSeparator = new QFrame(right);
+    dockSeparator->setObjectName(QStringLiteral("DockSeparator"));
+    dockSeparator->setFixedWidth(1);
+    rightLayout->addWidget(dockSeparator);
     rightLayout->addWidget(m_rightDockSplitter, 1);
     m_sideAreas.insert(QStringLiteral("right"), m_rightTopArea);
     m_sideAreas.insert(QStringLiteral("right-split"), m_rightBottomArea);
@@ -2172,6 +2133,8 @@ void MainWindow::openSettings(int category)
 {
     const QString oldLanguage = SettingsService::instance().settings().language;
     const QString oldNode = projectNodeExecutable(SettingsService::instance().settings(), m_projectRoot);
+    const QString oldJavaServer =
+        SettingsService::instance().settings().lspServerOverrides.value(QStringLiteral("java"));
 
     SettingsDialog dialog(m_actionRegistry, m_pluginManager, m_projectRoot, this);
     dialog.selectCategory(category);
@@ -2187,6 +2150,9 @@ void MainWindow::openSettings(int category)
     updateNodeLabel();
     if (m_lspManager && projectNodeExecutable(settings, m_projectRoot) != oldNode) {
         m_lspManager->restartLanguage(QStringLiteral("javascript"));
+    }
+    if (m_lspManager && settings.lspServerOverrides.value(QStringLiteral("java")) != oldJavaServer) {
+        m_lspManager->restartLanguage(QStringLiteral("java"));
     }
 
     if (settings.language != oldLanguage) {
@@ -2297,10 +2263,6 @@ void MainWindow::setupMcpServer()
 
     if (!m_mcpHttpServer->publishDiscovery(&error)) {
         qWarning() << "MCP discovery failed:" << error;
-    }
-
-    if (m_mcpEndpointLabel) {
-        m_mcpEndpointLabel->setText(tr("MCP endpoint: http://127.0.0.1:%1/mcp").arg(m_mcpHttpServer->port()));
     }
 
     connect(&NotificationService::instance(), &NotificationService::changed, this, [this] {
@@ -2749,6 +2711,12 @@ CodeEditor* MainWindow::currentEditor() const { return m_editorArea ? m_editorAr
 
 QString MainWindow::languageForPath(const QString& path) const { return languageNameForPath(path); }
 
+bool MainWindow::usesJavaLanguageServer(const QString& path) const
+{
+    return path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive) && m_lspManager &&
+           m_lspManager->isLanguageServerActive(path);
+}
+
 void MainWindow::triggerCompletion()
 {
     CodeEditor* editor = currentEditor();
@@ -2778,7 +2746,7 @@ void MainWindow::triggerDefinition()
     }
 
     const QTextCursor cursor = editor->textCursor();
-    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive) && !usesJavaLanguageServer(path)) {
         const java::Location location =
             m_javaService->findDefinition(path, editor->toPlainText(), cursor.blockNumber(), cursor.positionInBlock());
         if (location.isValid()) {
@@ -2810,7 +2778,7 @@ void MainWindow::triggerNavigationChoice()
         return;
     }
 
-    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive) && !usesJavaLanguageServer(path)) {
         if (!m_javaService->isIndexReady()) {
             statusBar()->showMessage(tr("Java index is still being built"), 3000);
             return;
@@ -2832,6 +2800,11 @@ void MainWindow::triggerImplementation()
     }
     const QString path = m_editorArea->currentPath();
     if (!path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+        return;
+    }
+    if (usesJavaLanguageServer(path)) {
+        const QTextCursor cursor = editor->textCursor();
+        m_lspManager->requestImplementation(path, cursor.blockNumber(), cursor.positionInBlock());
         return;
     }
     if (!m_javaService->isIndexReady()) {
@@ -2962,6 +2935,31 @@ void MainWindow::onCompletionReady(const QString& path, const QVector<Completion
 void MainWindow::onDefinitionReady(const QString& path, int line, int character)
 {
     openLocation(path, line, character);
+}
+
+void MainWindow::onImplementationReady(const QString& path, const QVector<SourceLocation>& locations)
+{
+    Q_UNUSED(path);
+    if (locations.isEmpty()) {
+        statusBar()->showMessage(tr("No implementation found"), 3000);
+        return;
+    }
+
+    QVector<java::Location> converted;
+    converted.reserve(locations.size());
+    for (const SourceLocation& location : locations) {
+        java::Location target;
+        target.path = location.path;
+        target.line = location.line;
+        target.column = location.column;
+        converted.append(target);
+    }
+
+    if (converted.size() == 1) {
+        openJavaLocation(converted.first());
+        return;
+    }
+    showLocationPicker(converted);
 }
 
 void MainWindow::onHoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
@@ -3223,7 +3221,7 @@ void MainWindow::triggerReferences()
     }
 
     const QTextCursor cursor = editor->textCursor();
-    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive)) {
+    if (m_javaService && path.endsWith(QStringLiteral(".java"), Qt::CaseInsensitive) && !usesJavaLanguageServer(path)) {
         if (!m_javaService->isIndexReady()) {
             statusBar()->showMessage(tr("Java index is still being built"), 3000);
             return;
@@ -3546,8 +3544,6 @@ void MainWindow::setupSideToolWindows()
          nullptr, QStringLiteral("left-split")},
         {QStringLiteral("assistant"), tr("AI Assistant"), m_assistantPanel, m_aiStripeButton, m_rightTopArea, nullptr,
          QStringLiteral("right")},
-        {QStringLiteral("mcp"), tr("MCP"), m_mcpPanel, m_mcpStripeButton, m_rightBottomArea, nullptr,
-         QStringLiteral("right-split")},
         {QStringLiteral("commit"), tr("Commit"), m_commitPanel, m_commitStripeButton, m_leftTopArea, nullptr,
          QStringLiteral("left")},
         {QStringLiteral("git"), tr("Git"), m_gitPanel ? m_gitPanel->gitWidget() : nullptr, m_gitStripeButton, nullptr,
@@ -4036,7 +4032,6 @@ void MainWindow::rebuildLayoutsMenu()
             {QStringLiteral("project"), QStringLiteral("left")},
             {QStringLiteral("structure"), QStringLiteral("left-split")},
             {QStringLiteral("assistant"), QStringLiteral("right")},
-            {QStringLiteral("mcp"), QStringLiteral("right-split")},
         };
         const QVector<SideToolWindowEntry> entries = m_sideToolWindows;
         for (const SideToolWindowEntry& entry : entries) {

@@ -211,6 +211,19 @@ void LspClient::requestDefinition(const QString& path, int line, int character)
                            });
 }
 
+void LspClient::requestImplementation(const QString& path, int line, int character)
+{
+    sendCancellableRequest(QStringLiteral("implementation:") + path, QStringLiteral("textDocument/implementation"),
+                           positionParams(path, line, character),
+                           [this, path](const QJsonValue& result, const QJsonObject& error) {
+                               if (!error.isEmpty()) {
+                                   emit logMessage(error.value(QStringLiteral("message")).toString());
+                                   return;
+                               }
+                               emit implementationReady(path, parseLocations(result));
+                           });
+}
+
 void LspClient::requestHover(const QString& path, int line, int character)
 {
     sendCancellableRequest(

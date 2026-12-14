@@ -280,7 +280,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     connect(m_deleteTaskButton, &QToolButton::clicked, this, &AcpPanel::deleteSelectedTask);
     connect(m_sendButton, &QToolButton::clicked, this, [this] {
         if (m_turnRunning) {
-            stop();
+            cancelTurn();
         } else {
             sendMessage();
         }
@@ -389,14 +389,46 @@ void AcpPanel::reloadAgents()
     }
 }
 
+void AcpPanel::cancelTurn()
+{
+    if (!m_client || !m_turnRunning) {
+        return;
+    }
+
+    // Ask the agent to cancel the current turn but keep the session alive so
+    // the user can keep typing (and queue a follow-up) in the same task.
+    m_client->cancelTurn();
+    m_queue.clear();
+    persistAgentBuffer();
+    appendLine(tr("[turn cancelled]"));
+    m_currentTask.status = QStringLiteral("stopped");
+    saveTask();
+    setStatus(tr("ACP: cancelling..."));
+}
+
+void AcpPanel::persistAgentBuffer()
+{
+    if (m_chat) {
+        m_chat->finishAgentMessage();
+        m_chat->finishThought();
+    }
+    if (m_agentTextBuffer.isEmpty()) {
+        return;
+    }
+    recordMessage(QStringLiteral("agent"), m_agentTextBuffer);
+    m_agentTextBuffer.clear();
+}
+
 void AcpPanel::stop()
 {
     if (m_client) {
         m_client->stop();
     }
 
+    persistAgentBuffer();
     m_turnRunning = false;
     m_queue.clear();
+    m_pendingAfterResume.clear();
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
     updateSendButton();
@@ -511,9 +543,11 @@ void AcpPanel::startTask()
     m_addedContextFiles.clear();
     m_contextSnippets.clear();
     rebuildContextChips();
+    persistAgentBuffer();
     m_agentTextBuffer.clear();
     updateSendButton();
     m_resumeSessionId.clear();
+    m_pendingAfterResume.clear();
     m_showingHistory = false;
     m_chat->clear();
     m_input->setEnabled(false);
@@ -616,7 +650,17 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         m_currentTask.status = QStringLiteral("ready");
         saveTask();
         updateModelCombos();
-        reloadTasks(m_currentTask.id);
+        if (!m_pendingAfterResume.isEmpty() && m_client) {
+            const QString next = m_pendingAfterResume;
+            m_pendingAfterResume.clear();
+            m_turnRunning = true;
+            updateSendButton();
+            m_chat->addUserMessage(next);
+            recordMessage(QStringLiteral("user"), next);
+            m_client->sendPrompt(promptWithContext(next), imageContextFiles());
+        } else {
+            reloadTasks(m_currentTask.id);
+        }
     });
     connect(m_client, &AcpClient::messageChunk, this, [this](const QString& text) {
         m_agentTextBuffer.append(text);
@@ -646,13 +690,8 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     });
     connect(m_client, &AcpClient::permissionRequested, this, &AcpPanel::handlePermission);
     connect(m_client, &AcpClient::promptFinished, this, [this](const QString& reason) {
-        m_chat->finishAgentMessage();
-        m_chat->finishThought();
+        persistAgentBuffer();
         appendLine(tr("[turn finished: %1]").arg(reason));
-        if (!m_agentTextBuffer.isEmpty()) {
-            recordMessage(QStringLiteral("agent"), m_agentTextBuffer);
-            m_agentTextBuffer.clear();
-        }
 
         m_turnRunning = false;
         m_currentTask.status = QStringLiteral("ready");
@@ -675,6 +714,10 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
             setStatus(tr("ACP: %1").arg(state));
             if (m_readyTimer) {
                 m_readyTimer->stop();
+            }
+            if (!m_pendingAfterResume.isEmpty()) {
+                m_input->setPlainText(m_pendingAfterResume);
+                m_pendingAfterResume.clear();
             }
             m_currentTask.status = state;
             saveTask();
@@ -720,7 +763,21 @@ void AcpPanel::reviewChanges()
 void AcpPanel::sendMessage()
 {
     const QString text = m_input->toPlainText().trimmed();
-    if (text.isEmpty() || !m_client || m_showingHistory) {
+    if (text.isEmpty()) {
+        return;
+    }
+
+    if (m_showingHistory) {
+        if (!m_resumeButton || !m_resumeButton->isEnabled()) {
+            return;
+        }
+        m_input->clear();
+        m_pendingAfterResume = text;
+        resumeTask();
+        return;
+    }
+
+    if (!m_client) {
         return;
     }
 
@@ -1087,13 +1144,16 @@ void AcpPanel::showTask(const AgentTask& task)
         }
     }
 
-    m_resumeButton->setEnabled(!task.sessionId.isEmpty() && agentAvailable);
-    m_input->setEnabled(false);
-    m_sendButton->setEnabled(false);
+    const bool canResume = !m_restricted && !task.sessionId.isEmpty() && agentAvailable;
+    m_resumeButton->setEnabled(canResume);
+    m_input->setEnabled(canResume);
+    m_sendButton->setEnabled(canResume);
+    updateSendButton();
     m_modelButton->setEnabled(false);
     m_thoughtLevels->setEnabled(false);
     m_modes->setEnabled(false);
-    setStatus(tr("ACP: history (%1)").arg(task.status));
+    setStatus(canResume ? tr("ACP: history (%1) - type to continue").arg(task.status)
+                        : tr("ACP: history (%1)").arg(task.status));
 }
 
 void AcpPanel::resumeTask()
@@ -1124,6 +1184,8 @@ void AcpPanel::resumeTask()
     m_showingHistory = false;
     m_turnRunning = false;
     m_queue.clear();
+    m_input->setEnabled(false);
+    m_sendButton->setEnabled(false);
     updateSendButton();
 
     const QString directory =

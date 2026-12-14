@@ -1062,6 +1062,9 @@ QFrame#HoverPopup QTextBrowser {
 QSplitter::handle {
     background: transparent;
 }
+QFrame#DockSeparator {
+    background: {borderStrong};
+}
 QScrollBar:vertical {
     background: transparent;
     width: 10px;

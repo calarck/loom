@@ -262,26 +262,31 @@ QWidget* SettingsDialog::buildLanguagesPage()
         textLayout->addWidget(status);
         rowLayout->addWidget(text, 1);
 
-        QPushButton* button = ui::button(tr("Download"), ui::ButtonVariant::Secondary, row);
-        m_lspInstallButtons.insert(target.languageId, button);
-        rowLayout->addWidget(button);
+        QPushButton* button = nullptr;
+        if (target.installable) {
+            button = ui::button(tr("Download"), ui::ButtonVariant::Secondary, row);
+            m_lspInstallButtons.insert(target.languageId, button);
+            rowLayout->addWidget(button);
+        }
 
-        connect(button, &QPushButton::clicked, this, [this, languageId = target.languageId] {
-            if (!m_lspInstaller || m_lspInstaller->isRunning()) {
-                return;
-            }
-            if (m_lspInstallOutput) {
-                m_lspInstallOutput->clear();
-                m_lspInstallOutput->setVisible(true);
-            }
-            for (QPushButton* installButton : m_lspInstallButtons) {
-                installButton->setEnabled(false);
-            }
-            if (QLabel* statusLabel = m_lspStatusLabels.value(languageId)) {
-                statusLabel->setText(tr("Downloading..."));
-            }
-            m_lspInstaller->install(languageId);
-        });
+        if (button) {
+            connect(button, &QPushButton::clicked, this, [this, languageId = target.languageId] {
+                if (!m_lspInstaller || m_lspInstaller->isRunning()) {
+                    return;
+                }
+                if (m_lspInstallOutput) {
+                    m_lspInstallOutput->clear();
+                    m_lspInstallOutput->setVisible(true);
+                }
+                for (QPushButton* installButton : m_lspInstallButtons) {
+                    installButton->setEnabled(false);
+                }
+                if (QLabel* statusLabel = m_lspStatusLabels.value(languageId)) {
+                    statusLabel->setText(tr("Downloading..."));
+                }
+                m_lspInstaller->install(languageId);
+            });
+        }
 
         layout->addWidget(row);
         refreshStatus(target.languageId);
@@ -356,9 +361,17 @@ QWidget* SettingsDialog::buildLanguagesPage()
     m_nodeRuntime->setEnabled(!projectRoot.isEmpty());
     overrides->addRow(tr("Node.js runtime"), m_nodeRuntime);
 
+    m_javaServer = ui::lineEdit({}, page);
+    m_javaServer->setPlaceholderText(tr("auto (jdtls on PATH)"));
+    m_javaServer->setText(m_originalSettings.lspServerOverrides.value(QStringLiteral("java")));
+    overrides->addRow(tr("Java server"), m_javaServer);
+
     layout->addLayout(overrides);
 
-    auto* hint = new QLabel(tr("Leave empty to auto-detect. Changes apply to new language server sessions."), page);
+    auto* hint = new QLabel(tr("Leave empty to auto-detect. Changes apply to new language server sessions. "
+                               "When the Java server (jdtls) is enabled, Loom's built-in Java navigation is "
+                               "turned off for Java files."),
+                            page);
     hint->setWordWrap(true);
     layout->addWidget(hint);
 
@@ -594,6 +607,9 @@ void SettingsDialog::accept()
     }
     if (!m_nodeServer->text().trimmed().isEmpty()) {
         settings.lspServerOverrides.insert(QStringLiteral("javascript"), m_nodeServer->text().trimmed());
+    }
+    if (!m_javaServer->text().trimmed().isEmpty()) {
+        settings.lspServerOverrides.insert(QStringLiteral("java"), m_javaServer->text().trimmed());
     }
     const QString projectRoot = QFileInfo(m_projectRoot).canonicalFilePath();
     if (!projectRoot.isEmpty() && m_pythonInterpreter) {

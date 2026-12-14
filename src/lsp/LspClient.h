@@ -48,6 +48,7 @@ public:
 
     void requestCompletion(const QString& path, int line, int character);
     void requestDefinition(const QString& path, int line, int character);
+    void requestImplementation(const QString& path, int line, int character);
     void requestHover(const QString& path, int line, int character);
     void requestDocumentSymbols(const QString& path);
     void requestWorkspaceSymbols(const QString& query);
@@ -63,6 +64,7 @@ signals:
     void diagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void completionReady(const QString& path, const QVector<CompletionItem>& items);
     void definitionReady(const QString& path, int line, int character);
+    void implementationReady(const QString& path, const QVector<SourceLocation>& locations);
     void hoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
                     int endColumn);
     void documentSymbolsReady(const QString& path, const QVector<DocumentSymbol>& symbols);

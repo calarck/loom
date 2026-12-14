@@ -85,6 +85,8 @@ private:
     void reviewChanges();
     void resumeTask();
     void sendMessage();
+    void cancelTurn();
+    void persistAgentBuffer();
     void appendLine(const QString& text);
     void setStatus(const QString& text);
     void updateSendButton();
@@ -147,6 +149,7 @@ private:
     QString m_activeTaskDirectory;
     QString m_agentTextBuffer;
     QString m_resumeSessionId;
+    QString m_pendingAfterResume;
     QStringList m_queue;
     bool m_allowRevert = false;
     bool m_turnRunning = false;

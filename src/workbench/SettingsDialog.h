@@ -87,6 +87,7 @@ private:
     QLineEdit* m_pythonServer = nullptr;
     QLineEdit* m_pythonInterpreter = nullptr;
     QLineEdit* m_nodeServer = nullptr;
+    QLineEdit* m_javaServer = nullptr;
     QComboBox* m_nodeRuntime = nullptr;
     LanguageServerInstaller* m_lspInstaller = nullptr;
     QHash<QString, QLabel*> m_lspStatusLabels;

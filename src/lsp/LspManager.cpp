@@ -58,6 +58,21 @@ void LspManager::documentOpened(const QString& path, const QString& text)
         return;
     }
 
+    // Java has a built-in navigation fallback, so only start a Java language
+    // server when one is actually available (or explicitly configured). This
+    // keeps plain Java projects free of a missing-jdtls notification.
+    if (languageId == QStringLiteral("java")) {
+        const QString rootPath = projectRootFor(path, languageId);
+        const QString override = SettingsService::instance().settings().lspServerOverrides.value(languageId);
+        if (override.isEmpty() && findServer(languageId, rootPath).isEmpty()) {
+            const QString key = clientKey(languageId, rootPath);
+            m_documents.insert(path, DocumentBinding{key, languageId, text});
+            m_clientDocumentCounts[key] += 1;
+            updateStatus(path, tr("LSP: off"));
+            return;
+        }
+    }
+
     LspClient* client = ensureClient(path, languageId);
     if (!client) {
         return;
@@ -147,6 +162,17 @@ void LspManager::requestDefinition(const QString& path, int line, int character)
     }
     if (LspClient* client = m_clients.value(it->clientKey)) {
         client->requestDefinition(path, line, character);
+    }
+}
+
+void LspManager::requestImplementation(const QString& path, int line, int character)
+{
+    const auto it = m_documents.constFind(path);
+    if (it == m_documents.cend()) {
+        return;
+    }
+    if (LspClient* client = m_clients.value(it->clientKey)) {
+        client->requestImplementation(path, line, character);
     }
 }
 
@@ -310,6 +336,12 @@ QString LspManager::statusForPath(const QString& path) const { return m_status.v
 
 bool LspManager::isServerMissing(const QString& path) const { return m_missingServers.contains(path); }
 
+bool LspManager::isLanguageServerActive(const QString& path) const
+{
+    const auto it = m_documents.constFind(path);
+    return it != m_documents.cend() && m_clients.contains(it->clientKey);
+}
+
 QString LspManager::clientKey(const QString& languageId, const QString& rootPath) const
 {
     // vtsls serves both JavaScript and TypeScript, so both language ids share
@@ -325,6 +357,16 @@ QString LspManager::projectRootFor(const QString& path, const QString& languageI
                           QStringLiteral("setup.cfg"),      QStringLiteral("requirements.txt"),
                           QStringLiteral("Pipfile"),        QStringLiteral("pyrightconfig.json"),
                           QStringLiteral("ruff.toml")}
+        : languageId == QStringLiteral("java")
+            ? QStringList{QStringLiteral("pom.xml"),
+                          QStringLiteral("build.gradle"),
+                          QStringLiteral("build.gradle.kts"),
+                          QStringLiteral("settings.gradle"),
+                          QStringLiteral("settings.gradle.kts"),
+                          QStringLiteral(".project"),
+                          QStringLiteral(".classpath"),
+                          QStringLiteral("mvnw"),
+                          QStringLiteral("gradlew")}
             : QStringList{QStringLiteral("package.json"), QStringLiteral("tsconfig.json"),
                           QStringLiteral("jsconfig.json")};
 
@@ -419,8 +461,14 @@ LspClient* LspManager::ensureClient(const QString& path, const QString& language
     config.languageId = serverLanguage;
     config.displayName = QFileInfo(program).fileName();
     config.program = program;
-    config.arguments = program.endsWith(QStringLiteral("ty")) ? QStringList{QStringLiteral("server")}
-                                                              : QStringList{QStringLiteral("--stdio")};
+    if (serverLanguage == QStringLiteral("java")) {
+        // jdtls speaks stdio by default; --stdio is not a valid jdtls option.
+        config.arguments = {};
+    } else if (program.endsWith(QStringLiteral("ty"))) {
+        config.arguments = QStringList{QStringLiteral("server")};
+    } else {
+        config.arguments = QStringList{QStringLiteral("--stdio")};
+    }
     config.rootPath = rootPath;
     if (serverLanguage == QStringLiteral("python")) {
         config.pythonInterpreter =
@@ -467,6 +515,7 @@ void LspManager::connectClient(LspClient* client)
             });
     connect(client, &LspClient::completionReady, this, &LspManager::completionReady);
     connect(client, &LspClient::definitionReady, this, &LspManager::definitionReady);
+    connect(client, &LspClient::implementationReady, this, &LspManager::implementationReady);
     connect(client, &LspClient::hoverReady, this, &LspManager::hoverReady);
     connect(client, &LspClient::documentSymbolsReady, this, &LspManager::documentSymbolsReady);
     connect(client, &LspClient::workspaceSymbolsReady, this, &LspManager::workspaceSymbolsReady);

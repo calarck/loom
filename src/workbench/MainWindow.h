@@ -167,6 +167,7 @@ private:
     void onDiagnosticsReady(const QString& path, const QVector<Diagnostic>& diagnostics);
     void onCompletionReady(const QString& path, const QVector<CompletionItem>& items);
     void onDefinitionReady(const QString& path, int line, int character);
+    void onImplementationReady(const QString& path, const QVector<SourceLocation>& locations);
     void onHoverReady(const QString& path, const QString& text, int startLine, int startColumn, int endLine,
                       int endColumn);
     void onDocumentSymbolsReady(const QString& path, const QVector<DocumentSymbol>& symbols);
@@ -184,6 +185,7 @@ private:
     void updateStatusBar();
     void updateLspLabelAffordance(const QString& path);
     void showLspMenu();
+    bool usesJavaLanguageServer(const QString& path) const;
     void updatePythonLabel();
     void selectPythonInterpreter();
     void updateNodeLabel();
@@ -271,7 +273,6 @@ private:
     QWidget* m_structurePanel = nullptr;
     QWidget* m_commitPanel = nullptr;
     QWidget* m_assistantPanel = nullptr;
-    QWidget* m_mcpPanel = nullptr;
     QToolButton* m_projectStripeButton = nullptr;
     QToolButton* m_structureStripeButton = nullptr;
     QToolButton* m_commitStripeButton = nullptr;
@@ -280,8 +281,6 @@ private:
     QToolButton* m_runStripeButton = nullptr;
     QToolButton* m_debugStripeButton = nullptr;
     QToolButton* m_aiStripeButton = nullptr;
-    QToolButton* m_mcpStripeButton = nullptr;
-    QLabel* m_mcpEndpointLabel = nullptr;
     QFrame* m_restrictedBanner = nullptr;
     QLabel* m_restrictedLabel = nullptr;
     QLabel* m_trustLabel = nullptr;

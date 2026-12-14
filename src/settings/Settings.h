@@ -44,7 +44,7 @@ struct Settings
     QHash<QString, QString> lspServerOverrides;
     QStringList disabledLspLanguages;
     bool agentUseWorktree = false;
-    bool mcpEnabled = true;
+    bool mcpEnabled = false;
     int mcpPort = 26371;
     QString updateUrl;
     QString lastProject;

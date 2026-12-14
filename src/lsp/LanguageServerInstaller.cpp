@@ -99,6 +99,7 @@ QVector<LanguageServerInstaller::Target> LanguageServerInstaller::targets()
         {QStringLiteral("python"), tr("Python"), QStringLiteral("basedpyright")},
         {QStringLiteral("javascript"), tr("JavaScript / TypeScript"),
          QStringLiteral("@vtsls/language-server + typescript")},
+        {QStringLiteral("java"), tr("Java"), QStringLiteral("jdtls"), false},
     };
 }
 
@@ -185,6 +186,9 @@ QStringList LanguageServerInstaller::executableCandidates(const QString& languag
 {
     if (languageId == QStringLiteral("python")) {
         return {QStringLiteral("basedpyright-langserver"), QStringLiteral("pyright-langserver"), QStringLiteral("ty")};
+    }
+    if (languageId == QStringLiteral("java")) {
+        return {QStringLiteral("jdtls")};
     }
     return {QStringLiteral("vtsls"), QStringLiteral("typescript-language-server")};
 }

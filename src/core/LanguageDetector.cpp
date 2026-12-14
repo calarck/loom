@@ -82,6 +82,9 @@ QString lspLanguageIdForPath(const QString& path)
     if (suffix == QStringLiteral("ts") || suffix == QStringLiteral("tsx")) {
         return QStringLiteral("typescript");
     }
+    if (suffix == QStringLiteral("java")) {
+        return QStringLiteral("java");
+    }
 
     return {};
 }

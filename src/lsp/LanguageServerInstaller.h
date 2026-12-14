@@ -25,6 +25,7 @@ public:
         QString languageId;
         QString displayName;
         QString packageHint;
+        bool installable = true;
     };
 
     explicit LanguageServerInstaller(QObject* parent = nullptr);
