@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QImage>
 #include <QJsonValue>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -19,7 +20,21 @@ class TestAcpClient : public QObject
 private slots:
     void promptPermissionAndFileRead();
     void resumeSession();
+    void builtinAgents();
 };
+
+void TestAcpClient::builtinAgents()
+{
+    const QVector<AcpAgentConfig> agents = builtinAcpAgents();
+    QVERIFY(!agents.isEmpty());
+    QSet<QString> names;
+    for (const AcpAgentConfig& agent : agents) {
+        QVERIFY(!agent.name.isEmpty());
+        QVERIFY(!agent.program.isEmpty());
+        names.insert(agent.name);
+    }
+    QCOMPARE(names.size(), agents.size());
+}
 
 void TestAcpClient::promptPermissionAndFileRead()
 {

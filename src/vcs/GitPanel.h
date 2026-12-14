@@ -35,6 +35,7 @@ public:
     explicit GitPanel(QWidget* parent = nullptr);
 
     void setRepositoryRoot(const QString& root);
+    void setRestricted(bool restricted);
     void showBlame(const QString& path);
 
     /// Branch selector shown in the tool window header, IntelliJ-style.
@@ -55,6 +56,10 @@ protected:
 private:
     void refresh();
     void showDiff(const QString& path);
+    void openDiffInEditor(const QString& path);
+    void openCommitFileDiff(const QString& path);
+    void showUntrackedDiff(const QString& path);
+    void handleLoadedDiff(const QString& path, const QString& diff);
     void requestCurrentDiff();
     void stageSelectedHunk();
     void stageSelectedFile();
@@ -62,6 +67,8 @@ private:
     void rebuildChangesTree();
     void onChangesItemChanged(QTreeWidgetItem* item, int column);
     void commitSelected(bool push);
+    void generateCommitMessage();
+    void updateGenerateButton();
     void rollbackSelected();
     void updateAuthorLabel();
     QStringList checkedPaths() const;
@@ -96,6 +103,7 @@ private:
     QCheckBox* m_stagedCheck = nullptr;
     QPlainTextEdit* m_commitMessage = nullptr;
     QLabel* m_authorLabel = nullptr;
+    QToolButton* m_aiMessageButton = nullptr;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QVector<GitBranchRef> m_branchRefs;
@@ -109,10 +117,12 @@ private:
     QString m_authorEmail;
     QString m_currentBranch;
     QString m_currentDiffPath;
+    QString m_loadedDiffPath;
     bool m_currentDiffStaged = false;
     bool m_commitPending = false;
     bool m_groupByDirectory = true;
     bool m_updatingTree = false;
+    bool m_restricted = false;
 };
 
 } // namespace loom

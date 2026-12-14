@@ -163,11 +163,13 @@ void GitService::refreshStatus()
         });
 }
 
-void GitService::requestDiff(const QString& path, bool staged)
+void GitService::requestDiff(const QString& path, bool staged, bool againstHead)
 {
     QStringList arguments{QStringLiteral("diff"), QStringLiteral("--no-color")};
     if (staged) {
         arguments.append(QStringLiteral("--cached"));
+    } else if (againstHead) {
+        arguments.append(QStringLiteral("HEAD"));
     }
     arguments.append(QStringLiteral("--"));
     if (!path.isEmpty()) {

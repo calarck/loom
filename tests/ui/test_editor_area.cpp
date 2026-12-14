@@ -120,6 +120,8 @@ private slots:
     void diffViewerSideBySide();
     void diffTabReuse();
     void diffOpensInEditorTab();
+    void doubleClickChangeOpensDiff();
+    void commitChangeOpensDiffInEditor();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -1663,6 +1665,40 @@ void TestEditorArea::gitCommitTreeShowsChanges()
     QTRY_VERIFY_WITH_TIMEOUT(!detailsMeta->text().isEmpty(), 5000);
     QTRY_VERIFY_WITH_TIMEOUT(detailsFiles->topLevelItemCount() > 0, 5000);
     QVERIFY(detailsFiles->topLevelItem(0)->childCount() > 0);
+
+    // Double-clicking a changed file opens its diff in the editor.
+    QTreeWidgetItem* changedFile = nullptr;
+    const std::function<void(QTreeWidgetItem*)> visitFile = [&](QTreeWidgetItem* item) {
+        if (!changedFile && !item->data(0, Qt::UserRole).toString().isEmpty()) {
+            changedFile = item;
+            return;
+        }
+        for (int i = 0; i < item->childCount(); ++i) {
+            visitFile(item->child(i));
+        }
+    };
+    for (int i = 0; i < detailsFiles->topLevelItemCount() && !changedFile; ++i) {
+        visitFile(detailsFiles->topLevelItem(i));
+    }
+    QVERIFY(changedFile != nullptr);
+
+    QSignalSpy detailsDiffSpy(&panel, &GitPanel::openDiffRequested);
+    QMetaObject::invokeMethod(detailsFiles, "itemDoubleClicked", Qt::DirectConnection,
+                              Q_ARG(QTreeWidgetItem*, changedFile), Q_ARG(int, 0));
+    for (int i = 0; i < 50 && detailsDiffSpy.isEmpty(); ++i) {
+        QTest::qWait(100);
+    }
+    QVERIFY(!detailsDiffSpy.isEmpty());
+    QVERIFY(!detailsDiffSpy.first().at(1).toString().isEmpty());
+
+    // AI generation is available for checked files, except in restricted mode.
+    auto* aiButton = panel.findChild<QToolButton*>(QStringLiteral("generateCommitMessageButton"));
+    QVERIFY(aiButton != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(aiButton->isEnabled(), 5000);
+    panel.setRestricted(true);
+    QVERIFY(!aiButton->isEnabled());
+    panel.setRestricted(false);
+    QVERIFY(aiButton->isEnabled());
 }
 
 void TestEditorArea::diffViewerSideBySide()
@@ -1745,6 +1781,190 @@ void TestEditorArea::diffOpensInEditorTab()
     window.showDiff(QStringLiteral("b.txt"), diff);
     QCOMPARE(window.findChild<DiffViewer*>(QStringLiteral("editorDiffTab")), viewer);
     QCOMPARE(editorArea->currentTabText(), QStringLiteral("Diff: b.txt"));
+
+    QTest::qWait(50);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::doubleClickChangeOpensDiff()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile file(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+    QVERIFY(file.open(QIODevice::Append));
+    file.write("b\n");
+    file.close();
+
+    // A second tracked file with its own change, plus an untracked file.
+    QFile second(dir.filePath(QStringLiteral("b.txt")));
+    QVERIFY(second.open(QIODevice::WriteOnly));
+    second.write("second\n");
+    second.close();
+    runGit({QStringLiteral("add"), QStringLiteral("b.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("second")});
+    QVERIFY(second.open(QIODevice::Append));
+    second.write("changed\n");
+    second.close();
+
+    QFile untracked(dir.filePath(QStringLiteral("c.txt")));
+    QVERIFY(untracked.open(QIODevice::WriteOnly));
+    untracked.write("untracked\n");
+    untracked.close();
+
+    GitPanel panel;
+    panel.setRepositoryRoot(dir.path());
+
+    auto* tree = panel.findChild<QTreeWidget*>(QStringLiteral("gitChangesTree"));
+    QVERIFY(tree != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() > 0, 5000);
+
+    const std::function<QTreeWidgetItem*(QTreeWidgetItem*, const QString&)> find =
+        [&](QTreeWidgetItem* item, const QString& name) -> QTreeWidgetItem* {
+        if (item->text(0).endsWith(name)) {
+            return item;
+        }
+        for (int i = 0; i < item->childCount(); ++i) {
+            if (QTreeWidgetItem* found = find(item->child(i), name)) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    const auto itemFor = [&](const QString& name) {
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            if (QTreeWidgetItem* found = find(tree->topLevelItem(i), name)) {
+                return found;
+            }
+        }
+        return static_cast<QTreeWidgetItem*>(nullptr);
+    };
+
+    QTreeWidgetItem* itemA = itemFor(QStringLiteral("a.txt"));
+    QTreeWidgetItem* itemB = itemFor(QStringLiteral("b.txt"));
+    QTreeWidgetItem* itemC = itemFor(QStringLiteral("c.txt"));
+    QVERIFY(itemA != nullptr);
+    QVERIFY(itemB != nullptr);
+    QVERIFY(itemC != nullptr);
+
+    QSignalSpy spy(&panel, &GitPanel::openDiffRequested);
+    const auto openDiff = [&](QTreeWidgetItem* item) {
+        spy.clear();
+        tree->setCurrentItem(item);
+        QMetaObject::invokeMethod(tree, "itemDoubleClicked", Qt::DirectConnection, Q_ARG(QTreeWidgetItem*, item),
+                                  Q_ARG(int, 0));
+        for (int i = 0; i < 50 && spy.isEmpty(); ++i) {
+            QTest::qWait(100);
+        }
+        return spy.isEmpty() ? QList<QVariant>{} : spy.takeFirst();
+    };
+
+    const QList<QVariant> firstDiff = openDiff(itemA);
+    QCOMPARE(firstDiff.value(0).toString(), QStringLiteral("a.txt"));
+    QVERIFY(firstDiff.value(1).toString().contains(QStringLiteral("+b")));
+
+    // The second file must show its own diff, not the previously loaded one.
+    const QList<QVariant> secondDiff = openDiff(itemB);
+    QCOMPARE(secondDiff.value(0).toString(), QStringLiteral("b.txt"));
+    QVERIFY(secondDiff.value(1).toString().contains(QStringLiteral("+changed")));
+
+    // Untracked files are shown as a whole added file.
+    const QList<QVariant> untrackedDiff = openDiff(itemC);
+    QCOMPARE(untrackedDiff.value(0).toString(), QStringLiteral("c.txt"));
+    QVERIFY(untrackedDiff.value(1).toString().contains(QStringLiteral("+untracked")));
+
+    // A single click opens the diff as well, reusing the same editor tab.
+    spy.clear();
+    tree->setCurrentItem(itemA);
+    for (int i = 0; i < 50 && spy.isEmpty(); ++i) {
+        QTest::qWait(100);
+    }
+    QVERIFY(!spy.isEmpty());
+    QCOMPARE(spy.first().at(0).toString(), QStringLiteral("a.txt"));
+}
+
+void TestEditorArea::commitChangeOpensDiffInEditor()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile file(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+    QVERIFY(file.open(QIODevice::Append));
+    file.write("changed\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = dir.path();
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("gitChangesTree"));
+    QVERIFY(tree != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() > 0, 5000);
+
+    QTreeWidgetItem* item = nullptr;
+    const std::function<void(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* node) {
+        if (!item && node->data(0, Qt::UserRole).toString() == QStringLiteral("a.txt")) {
+            item = node;
+            return;
+        }
+        for (int i = 0; i < node->childCount(); ++i) {
+            visit(node->child(i));
+        }
+    };
+    for (int i = 0; i < tree->topLevelItemCount() && !item; ++i) {
+        visit(tree->topLevelItem(i));
+    }
+    QVERIFY(item != nullptr);
+
+    tree->setCurrentItem(item);
+    QMetaObject::invokeMethod(tree, "itemDoubleClicked", Qt::DirectConnection, Q_ARG(QTreeWidgetItem*, item),
+                              Q_ARG(int, 0));
+
+    DiffViewer* viewer = nullptr;
+    for (int i = 0; i < 50 && !viewer; ++i) {
+        QTest::qWait(100);
+        viewer = window.findChild<DiffViewer*>(QStringLiteral("editorDiffTab"));
+    }
+    QVERIFY(viewer != nullptr);
+    QVERIFY2(viewer->diff().contains(QStringLiteral("+changed")), qPrintable(viewer->diff()));
 
     QTest::qWait(50);
     service.setSettings(Settings{});

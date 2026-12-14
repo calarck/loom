@@ -86,7 +86,10 @@ public:
     QString repositoryRoot() const;
 
     void refreshStatus();
-    void requestDiff(const QString& path, bool staged = false);
+    /// Diff of one path. `staged` compares the index against HEAD.
+    /// `againstHead` (ignored when staged) compares the working tree against
+    /// HEAD, so staged and unstaged edits are both visible.
+    void requestDiff(const QString& path, bool staged = false, bool againstHead = false);
     /// Load the commit list. An empty revision loads every ref ("--all"),
     /// otherwise only the given branch, remote branch or tag.
     void requestLog(int maxEntries = 100, const QString& revision = {});

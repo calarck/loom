@@ -243,6 +243,8 @@ add_library(loom_lib STATIC
     src/vcs/CommitGraph.h
     src/vcs/CommitGraphList.cpp
     src/vcs/CommitGraphList.h
+    src/vcs/CommitMessageDialog.cpp
+    src/vcs/CommitMessageDialog.h
     src/vcs/DiffHighlighter.cpp
     src/vcs/DiffHighlighter.h
     src/vcs/DiffViewer.cpp

@@ -9,6 +9,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QStringList>
+#include <QVector>
 
 #include <functional>
 
@@ -24,6 +25,10 @@ struct AcpAgentConfig
     QStringList arguments;
     QString workingDirectory;
 };
+
+/// ACP agents Loom can launch out of the box. The custom agent from the
+/// settings is appended by the UI that owns it.
+QVector<AcpAgentConfig> builtinAcpAgents();
 
 class AcpClient : public QObject
 {

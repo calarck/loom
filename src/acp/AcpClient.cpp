@@ -13,6 +13,39 @@
 
 namespace loom {
 
+QVector<AcpAgentConfig> builtinAcpAgents()
+{
+    return {
+        {QStringLiteral("opencode"),
+         QStringLiteral("OpenCode"),
+         QStringLiteral("opencode"),
+         {QStringLiteral("acp")},
+         {}},
+        {QStringLiteral("gemini"),
+         QStringLiteral("Gemini CLI"),
+         QStringLiteral("gemini"),
+         {QStringLiteral("--experimental-acp")},
+         {}},
+        {QStringLiteral("copilot"),
+         QStringLiteral("GitHub Copilot"),
+         QStringLiteral("copilot"),
+         {QStringLiteral("--acp")},
+         {}},
+        {QStringLiteral("cursor"),
+         QStringLiteral("Cursor"),
+         QStringLiteral("cursor-agent"),
+         {QStringLiteral("acp")},
+         {}},
+        {QStringLiteral("qwen"),
+         QStringLiteral("Qwen Code"),
+         QStringLiteral("qwen"),
+         {QStringLiteral("--experimental-acp")},
+         {}},
+        {QStringLiteral("goose"), QStringLiteral("Goose"), QStringLiteral("goose"), {QStringLiteral("acp")}, {}},
+        {QStringLiteral("kimi"), QStringLiteral("Kimi CLI"), QStringLiteral("kimi"), {QStringLiteral("acp")}, {}},
+    };
+}
+
 AcpClient::AcpClient(QObject* parent) : QObject(parent), m_transport(new JsonRpcTransport(this))
 {
     m_transport->setFraming(JsonRpcTransport::Framing::NewlineDelimited);
@@ -172,8 +205,7 @@ void AcpClient::sendPrompt(const QString& text, const QStringList& imagePaths)
         return;
     }
 
-    QJsonArray prompt{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                                  {QStringLiteral("text"), text}}};
+    QJsonArray prompt{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), text}}};
 
     QMimeDatabase mimeDatabase;
     for (const QString& path : imagePaths) {
@@ -588,8 +620,7 @@ bool AcpClient::pathAllowed(const QString& path) const
 #endif
 
     return !root.isEmpty() &&
-           (target.compare(root, kPathCase) == 0 ||
-            target.startsWith(root + QLatin1Char('/'), kPathCase));
+           (target.compare(root, kPathCase) == 0 || target.startsWith(root + QLatin1Char('/'), kPathCase));
 }
 
 } // namespace loom

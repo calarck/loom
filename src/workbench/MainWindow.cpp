@@ -1141,8 +1141,8 @@ void MainWindow::createCentralArea()
     m_debugStripeButton->setObjectName(QStringLiteral("debugStripeButton"));
     leftStripeLayout->addWidget(m_projectStripeButton);
     leftStripeLayout->addWidget(m_structureStripeButton);
-    leftStripeLayout->addStretch(1);
     leftStripeLayout->addWidget(m_commitStripeButton);
+    leftStripeLayout->addStretch(1);
     leftStripeLayout->addWidget(m_gitStripeButton);
     leftStripeLayout->addWidget(m_terminalStripeButton);
     leftStripeLayout->addWidget(m_runStripeButton);
@@ -3350,6 +3350,9 @@ void MainWindow::applyProjectTrust()
             m_acpPanel->stop();
         }
         m_acpPanel->setRestricted(m_restrictedMode);
+    }
+    if (m_gitPanel) {
+        m_gitPanel->setRestricted(m_restrictedMode);
     }
     if (m_terminal) {
         m_terminal->setEnabled(!m_restrictedMode);

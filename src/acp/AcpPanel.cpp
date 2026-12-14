@@ -396,15 +396,10 @@ void AcpPanel::stop()
 
 void AcpPanel::populateAgents()
 {
-    m_entries = {
-        {QStringLiteral("OpenCode"), QStringLiteral("opencode"), {QStringLiteral("acp")}},
-        {QStringLiteral("Gemini CLI"), QStringLiteral("gemini"), {QStringLiteral("--experimental-acp")}},
-        {QStringLiteral("GitHub Copilot"), QStringLiteral("copilot"), {QStringLiteral("--acp")}},
-        {QStringLiteral("Cursor"), QStringLiteral("cursor-agent"), {QStringLiteral("acp")}},
-        {QStringLiteral("Qwen Code"), QStringLiteral("qwen"), {QStringLiteral("--experimental-acp")}},
-        {QStringLiteral("Goose"), QStringLiteral("goose"), {QStringLiteral("acp")}},
-        {QStringLiteral("Kimi CLI"), QStringLiteral("kimi"), {QStringLiteral("acp")}},
-    };
+    m_entries.clear();
+    for (const AcpAgentConfig& agent : builtinAcpAgents()) {
+        m_entries.append(AgentEntry{agent.name, agent.program, agent.arguments});
+    }
 
     QString custom = SettingsService::instance().settings().customAgentCommand;
     if (custom.isEmpty()) {

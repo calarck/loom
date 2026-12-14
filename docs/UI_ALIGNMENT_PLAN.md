@@ -459,17 +459,19 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - 三分栏：分支树（Local / Remote / Tags，点击过滤日志）、提交图列表、详情面板。
   - 提交图：按父提交关系计算 lane，绘制分支连线、提交圆点、分支/远程/标签装饰和短哈希；算法独立在 `CommitGraph` 中并有单元测试。
   - 详情面板：提交标题、作者/日期/哈希、完整提交信息、按目录分组的变更文件树（状态着色）。
-  - 详情面板不再内嵌 diff：双击文件在编辑器查看该文件 diff，双击提交在编辑器查看完整提交 diff。
+  - 详情面板不再内嵌 diff：单击文件即可在编辑器查看该文件 diff，双击提交在编辑器查看完整提交 diff。
   - `GitService` 新增父提交、分支引用、提交详情与单文件 diff 查询。
 
 - **Git 工具窗口对齐（2026-12-14）**，参考 Rebased（基于 IntelliJ 平台的 Git 客户端）：
   - Commit 与 Git 拆分为独立工具窗口：Commit 停靠左侧（`commitPanel`），Git 停靠底部，各有条纹按钮。
-  - Commit 工具窗口重排为 IntelliJ 布局：变更区（工具栏 + 可勾选变更树）在上，提交信息、作者和提交操作在下；diff 不再内嵌预览，双击在编辑器标签中查看。
+  - Commit 工具窗口重排为 IntelliJ 布局：变更区（工具栏 + 可勾选变更树）在上，提交信息、作者和提交操作在下；diff 不再内嵌预览，单击或双击在编辑器标签中查看。
   - 变更树保留 View staged / Stage Hunk / Stage File / Mark Resolved 操作；多 hunk 文件点击 Stage Hunk 时弹出 hunk 选择菜单。
   - 变更树按目录分组，区分 Changes / Unversioned Files，使用 VCS token 着色；组节点可全选/全不选。
   - 工具栏：Refresh、Rollback、Show Diff、Group by Directory、Commit Options。
   - 提交操作支持仅提交勾选文件与 Commit / Commit and Push；`GitService` 仍支持 Amend、Sign Off 参数。
   - 变更区与提交信息区之间用垂直分隔条，提交信息输入框高度可拖动调节。
+  - Commit 条纹按钮位于 Structure 下方，与 Project/Structure 同组。
+  - 提交信息区新增 AI 生成按钮：勾选文件后可用，弹窗选择 ACP Agent 与模型，生成结果填入提交信息；受限模式下禁用。
   - Commit 工具窗口条纹图标改用 IntelliJ 的 commit 图形（圆点 + 横线），与其余工具窗口图标统一为单色 16×16。
 
 待继续：
