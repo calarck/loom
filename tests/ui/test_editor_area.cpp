@@ -122,6 +122,8 @@ private slots:
     void floatingToolWindow();
     void breadcrumbUpdates();
     void editorTopGitWidget();
+    void gitBranchWidgetShowsHeadWithoutCommits();
+    void gitBranchWidgetFollowsActiveFile();
     void gitCommitTreeShowsChanges();
     void diffViewerSideBySide();
     void diffTabReuse();
@@ -1719,6 +1721,103 @@ void TestEditorArea::editorTopGitWidget()
     QTest::mouseClick(popupTree->viewport(), Qt::LeftButton, Qt::NoModifier,
                       popupTree->visualItemRect(commitItem).center());
     QTRY_COMPARE_WITH_TIMEOUT(leftArea->currentWidget(), commitPanel, 5000);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::gitBranchWidgetShowsHeadWithoutCommits()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    QProcess git;
+    git.setWorkingDirectory(dir.path());
+    git.start(QStringLiteral("git"), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("master")});
+    QVERIFY(git.waitForFinished(10000));
+    QCOMPARE(git.exitCode(), 0);
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.projectTrust[QFileInfo(dir.path()).canonicalFilePath()] = QStringLiteral("trusted");
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    window.show();
+    window.openFolderPath(dir.path());
+
+    auto* branchWidget = window.findChild<GitBranchWidget*>();
+    QVERIFY(branchWidget != nullptr);
+    auto* branchName = branchWidget->findChild<QLabel*>(QStringLiteral("GitBranchName"));
+    QVERIFY(branchName != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("master"), 5000);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::gitBranchWidgetFollowsActiveFile()
+{
+    const auto makeRepo = [](QTemporaryDir& dir, const QString& branch, const QString& file) {
+        QProcess git;
+        git.setWorkingDirectory(dir.path());
+        git.start(QStringLiteral("git"), {QStringLiteral("init"), QStringLiteral("-b"), branch});
+        git.waitForFinished(10000);
+        git.start(QStringLiteral("git"),
+                  {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom")});
+        git.waitForFinished(10000);
+        git.start(QStringLiteral("git"),
+                  {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("loom@example.com")});
+        git.waitForFinished(10000);
+        QFile created(QDir(dir.path()).filePath(file));
+        if (!created.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        created.write("x\n");
+        created.close();
+        git.start(QStringLiteral("git"), {QStringLiteral("add"), file});
+        git.waitForFinished(10000);
+        git.start(QStringLiteral("git"), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+        git.waitForFinished(10000);
+        return git.exitCode() == 0;
+    };
+
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QVERIFY(first.isValid());
+    QVERIFY(second.isValid());
+    QVERIFY(makeRepo(first, QStringLiteral("master"), QStringLiteral("a.txt")));
+    QVERIFY(makeRepo(second, QStringLiteral("main"), QStringLiteral("b.txt")));
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.projectTrust[QFileInfo(first.path()).canonicalFilePath()] = QStringLiteral("trusted");
+    settings.projectTrust[QFileInfo(second.path()).canonicalFilePath()] = QStringLiteral("trusted");
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    window.show();
+    window.openFolderPath(first.path());
+
+    auto* branchWidget = window.findChild<GitBranchWidget*>();
+    QVERIFY(branchWidget != nullptr);
+    auto* branchName = branchWidget->findChild<QLabel*>(QStringLiteral("GitBranchName"));
+    QVERIFY(branchName != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("master"), 5000);
+
+    auto* editorArea = window.findChild<EditorAreaContainer*>(QStringLiteral("editorArea"));
+    QVERIFY(editorArea != nullptr);
+    QVERIFY(editorArea->openFile(QDir(second.path()).filePath(QStringLiteral("b.txt"))) != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("main"), 5000);
+
+    QVERIFY(editorArea->openFile(QDir(first.path()).filePath(QStringLiteral("a.txt"))) != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("master"), 5000);
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

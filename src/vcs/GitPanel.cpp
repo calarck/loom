@@ -39,6 +39,7 @@
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -388,8 +389,52 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     });
 }
 
+void GitPanel::setProjectRoot(const QString& root)
+{
+    m_projectRoot = root;
+    setRepositoryRoot(root);
+}
+
+void GitPanel::followFile(const QString& path)
+{
+    m_pendingFollowPath = path;
+    if (!m_followTimer) {
+        m_followTimer = new QTimer(this);
+        m_followTimer->setSingleShot(true);
+        m_followTimer->setInterval(120);
+        connect(m_followTimer, &QTimer::timeout, this, [this] {
+            const QString path = m_pendingFollowPath;
+            const QString base = path.isEmpty() ? m_projectRoot : QFileInfo(path).absolutePath();
+            if (base.isEmpty()) {
+                return;
+            }
+
+            const int generation = ++m_followGeneration;
+            m_service->runCommand(
+                {QStringLiteral("-C"), base, QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")},
+                [this, generation](int code, const QByteArray& output, const QByteArray&) {
+                    if (generation != m_followGeneration || code != 0) {
+                        return;
+                    }
+                    const QString root = QString::fromUtf8(output).trimmed();
+                    if (!root.isEmpty() && root != m_service->repositoryRoot()) {
+                        setRepositoryRoot(root);
+                    }
+                });
+        });
+    }
+    m_followTimer->start();
+}
+
 void GitPanel::setRepositoryRoot(const QString& root)
 {
+    if (root != m_service->repositoryRoot()) {
+        m_currentBranch.clear();
+        m_statusBranch.clear();
+        if (m_editorBranchWidget) {
+            m_editorBranchWidget->clear();
+        }
+    }
     m_service->setRepositoryRoot(root);
     refresh();
 }
@@ -658,8 +703,21 @@ void GitPanel::markResolved()
     stage();
 }
 
+void GitPanel::updateBranchWidgetCurrent()
+{
+    if (!m_editorBranchWidget) {
+        return;
+    }
+    // `git branch` prints nothing in a repository without commits, so fall
+    // back to the HEAD reported by `git status --branch`.
+    const QString branch = !m_currentBranch.isEmpty() ? m_currentBranch : m_statusBranch;
+    m_editorBranchWidget->setCurrentBranch(branch == QStringLiteral("(detached)") ? QString() : branch);
+}
+
 void GitPanel::updateStatus(const GitStatus& status)
 {
+    m_statusBranch = status.branch;
+    updateBranchWidgetCurrent();
     m_files = status.files;
     m_loadedDiffPath.clear();
     rebuildChangesTree();
@@ -1016,9 +1074,7 @@ void GitPanel::updateBranches(const QStringList& branches, const QString& curren
         m_branches->setCurrentIndex(index);
     }
     m_service->requestBranchTree();
-    if (m_editorBranchWidget) {
-        m_editorBranchWidget->setCurrentBranch(current);
-    }
+    updateBranchWidgetCurrent();
     emit branchChanged(current);
 }
 

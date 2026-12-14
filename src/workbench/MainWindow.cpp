@@ -358,7 +358,7 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
         m_terminal->setWorkingDirectory(m_projectRoot);
     }
     if (m_gitPanel) {
-        m_gitPanel->setRepositoryRoot(m_projectRoot);
+        m_gitPanel->setProjectRoot(m_projectRoot);
     }
     if (m_runPanel) {
         m_runPanel->setProjectRoot(m_projectRoot);
@@ -1294,6 +1294,9 @@ void MainWindow::createCentralArea()
         if (m_acpPanel) {
             m_acpPanel->setActiveFile(m_editorArea ? m_editorArea->currentPath() : QString());
         }
+        if (m_gitPanel) {
+            m_gitPanel->followFile(m_editorArea ? m_editorArea->currentPath() : QString());
+        }
     });
     connect(m_editorArea, &EditorAreaContainer::documentModified, this,
             [this](CodeEditor*, bool) { updateWindowTitle(); });
@@ -2011,7 +2014,7 @@ void MainWindow::openFolderPath(const QString& dir)
         m_terminal->setWorkingDirectory(dir);
     }
     if (m_gitPanel) {
-        m_gitPanel->setRepositoryRoot(dir);
+        m_gitPanel->setProjectRoot(dir);
     }
     if (m_runPanel) {
         m_runPanel->setProjectRoot(dir);

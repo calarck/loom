@@ -37,6 +37,11 @@ public:
     explicit GitPanel(QWidget* parent = nullptr);
 
     void setRepositoryRoot(const QString& root);
+    /// Root of the workspace; the fallback repository when no file is active.
+    void setProjectRoot(const QString& root);
+    /// Point the Git context at the repository that owns `path`, like
+    /// Rebased's toolbar widget which follows the selected editor file.
+    void followFile(const QString& path);
     void setRestricted(bool restricted);
     void showBlame(const QString& path);
 
@@ -82,6 +87,7 @@ private:
     QColor colorForKind(const QString& kind) const;
     QColor colorForStatusCode(const QString& status) const;
     void updateStatus(const GitStatus& status);
+    void updateBranchWidgetCurrent();
     void updateBranches(const QStringList& branches, const QString& current);
     void updateLog(const QVector<GitLogEntry>& entries);
     void updateLogRefs();
@@ -123,6 +129,11 @@ private:
     QString m_authorName;
     QString m_authorEmail;
     QString m_currentBranch;
+    QString m_statusBranch;
+    QString m_projectRoot;
+    QString m_pendingFollowPath;
+    QTimer* m_followTimer = nullptr;
+    int m_followGeneration = 0;
     QString m_currentDiffPath;
     QString m_loadedDiffPath;
     bool m_currentDiffStaged = false;
