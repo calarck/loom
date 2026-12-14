@@ -56,6 +56,9 @@ struct Settings
     QHash<QString, QString> projectInterpreters;
     QHash<QString, QString> projectNodeVersions;
     QHash<QString, QString> projectPackageManagers;
+    QHash<QString, QString> projectJdkPaths;
+    QHash<QString, QString> projectMavenExecutables;
+    QHash<QString, QString> projectSpringMainClasses;
     QHash<QString, QString> toolWindowAnchors;
     QHash<QString, QHash<QString, QString>> toolWindowLayouts;
     QString activeToolWindowLayout;

@@ -15,6 +15,8 @@ struct PythonEnvironment
 {
     QString name;
     QString path;
+    /// "conda", "venv", "uv", "pyenv", "virtualenv" or empty when unknown.
+    QString kind;
 };
 
 // Searchable picker for the Python interpreter used by a project. An empty

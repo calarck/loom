@@ -3,6 +3,7 @@
 
 #include "run/RunPanel.h"
 
+#include "run/RunConfigurationDialog.h"
 #include "settings/Settings.h"
 #include "workbench/components/LinkTextEdit.h"
 #include "workbench/components/Ui.h"
@@ -110,8 +111,18 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), m_service(new RunService(
     connect(runButton, &QToolButton::clicked, this, &RunPanel::runSelected);
     connect(stopButton, &QToolButton::clicked, this, &RunPanel::stop);
     connect(m_configurations, &QComboBox::currentIndexChanged, this, [this](int) {
-        m_lastConfigurationId = currentConfigurationId();
-        emit currentConfigurationChanged(m_lastConfigurationId.isEmpty() ? QString() : m_configurations->currentText());
+        const QString id = currentConfigurationId();
+        if (id == configureId()) {
+            const int index = m_configurations->findData(m_lastConfigurationId);
+            {
+                const QSignalBlocker blocker(m_configurations);
+                m_configurations->setCurrentIndex(index >= 0 ? index : 0);
+            }
+            editProjectConfiguration();
+            return;
+        }
+        m_lastConfigurationId = id;
+        emit currentConfigurationChanged(currentConfigurationLabel());
         updatePackageManagerControl();
         persistConfigurations();
     });
@@ -186,6 +197,21 @@ void RunPanel::setProjectRoot(const QString& root)
     refreshConfigurations();
 }
 
+void RunPanel::setCurrentFile(const QString& path)
+{
+    if (m_currentFile == path) {
+        return;
+    }
+    m_currentFile = path;
+    rebuildConfigurationCombo();
+}
+
+QString RunPanel::currentFile() const { return m_currentFile; }
+
+QString RunPanel::currentFileId() { return QStringLiteral("__current_file__"); }
+
+QString RunPanel::configureId() { return QStringLiteral("__configure__"); }
+
 void RunPanel::refreshConfigurations()
 {
     m_configs = detectRunConfigurations(m_projectRoot);
@@ -212,25 +238,30 @@ void RunPanel::rebuildConfigurationCombo()
         const QSignalBlocker blocker(m_configurations);
         m_configurations->clear();
 
-        if (m_configs.isEmpty()) {
-            m_configurations->addItem(tr("No run configurations"));
-            m_configurations->setEnabled(false);
-            m_lastConfigurationId.clear();
-        } else {
-            m_configurations->setEnabled(true);
-            for (const RunConfiguration& configuration : m_configs) {
-                const QString command =
-                    QStringLiteral("%1 %2").arg(configuration.program, configuration.arguments.join(QLatin1Char(' ')));
-                m_configurations->addItem(configuration.name, configuration.id);
-                m_configurations->setItemData(m_configurations->count() - 1, command, Qt::ToolTipRole);
-            }
-            const int index = m_configurations->findData(m_lastConfigurationId);
-            m_configurations->setCurrentIndex(index >= 0 ? index : 0);
-            m_lastConfigurationId = currentConfigurationId();
+        if (!m_currentFile.isEmpty()) {
+            m_configurations->addItem(tr("Current File (%1)").arg(QFileInfo(m_currentFile).fileName()),
+                                      currentFileId());
+            m_configurations->setItemData(m_configurations->count() - 1, m_currentFile, Qt::ToolTipRole);
         }
+        for (const RunConfiguration& configuration : m_configs) {
+            const QString command =
+                QStringLiteral("%1 %2").arg(configuration.program, configuration.arguments.join(QLatin1Char(' ')));
+            m_configurations->addItem(configuration.name, configuration.id);
+            m_configurations->setItemData(m_configurations->count() - 1, command, Qt::ToolTipRole);
+        }
+        m_configurations->addItem(tr("Edit Configurations…"), configureId());
+        m_configurations->setEnabled(true);
+
+        int index = m_configurations->findData(m_lastConfigurationId);
+        if (index < 0) {
+            index = 0;
+        }
+        m_configurations->setCurrentIndex(index);
+        const QString selected = currentConfigurationId();
+        m_lastConfigurationId = selected == configureId() ? QString() : selected;
     }
     updatePackageManagerControl();
-    emit currentConfigurationChanged(m_configs.isEmpty() ? QString() : m_configurations->currentText());
+    emit currentConfigurationChanged(m_lastConfigurationId.isEmpty() ? QString() : currentConfigurationLabel());
 }
 
 void RunPanel::updatePackageManagerControl()
@@ -240,6 +271,11 @@ void RunPanel::updatePackageManagerControl()
     }
 
     const QString id = currentConfigurationId();
+    if (id == currentFileId() || id == configureId()) {
+        m_packageManager->hide();
+        return;
+    }
+
     const RunConfiguration* current = nullptr;
     for (const RunConfiguration& configuration : m_configs) {
         if (configuration.id == id) {
@@ -305,6 +341,32 @@ RunConfiguration RunPanel::fileConfiguration(const QString& path, QString* error
             configuration.program = QStringLiteral("node");
         }
         configuration.arguments = {info.fileName()};
+    } else if (suffix == QStringLiteral("java")) {
+        const QString mainClass = javaMainClassForFile(info.absoluteFilePath());
+        if (mainClass.isEmpty()) {
+            if (error) {
+                *error = tr("[no main method in %1]").arg(info.fileName());
+            }
+            return {};
+        }
+        const bool mavenProject =
+            !m_projectRoot.isEmpty() && QFileInfo::exists(QDir(m_projectRoot).filePath(QStringLiteral("pom.xml")));
+        if (mavenProject) {
+            configuration.program = mavenExecutableForProject(m_projectRoot);
+            if (configuration.program.isEmpty()) {
+                configuration.program = QStringLiteral("mvn");
+            }
+            configuration.arguments = {QStringLiteral("-q"), QStringLiteral("-DskipTests"), QStringLiteral("compile"),
+                                       QStringLiteral("exec:java"), QStringLiteral("-Dexec.mainClass=") + mainClass};
+            configuration.workingDirectory = m_projectRoot;
+        } else {
+            configuration.program = javaExecutableForProject(m_projectRoot);
+            if (configuration.program.isEmpty()) {
+                configuration.program = QStringLiteral("java");
+            }
+            configuration.arguments = {info.absoluteFilePath()};
+        }
+        configuration.type = QStringLiteral("java");
     } else {
         if (error) {
             *error = tr("[no runner for .%1 files]").arg(suffix);
@@ -332,12 +394,39 @@ void RunPanel::runFile(const QString& path)
 void RunPanel::runSelected()
 {
     const QString id = currentConfigurationId();
+    if (id == currentFileId()) {
+        runCurrentFile();
+        return;
+    }
+    if (id == configureId()) {
+        editProjectConfiguration();
+        return;
+    }
     for (const RunConfiguration& configuration : m_configs) {
         if (configuration.id == id) {
             runConfiguration(configuration);
             return;
         }
     }
+}
+
+void RunPanel::runCurrentFile()
+{
+    if (m_currentFile.isEmpty()) {
+        m_output->appendPlainText(tr("[no file is open]"));
+        return;
+    }
+
+    QString error;
+    const RunConfiguration configuration = fileConfiguration(m_currentFile, &error);
+    if (!error.isEmpty()) {
+        m_output->appendPlainText(error);
+        return;
+    }
+
+    m_lastConfigurationId = currentFileId();
+    emit currentConfigurationChanged(currentConfigurationLabel());
+    m_service->run(configuration);
 }
 
 void RunPanel::runConfiguration(const RunConfiguration& configuration)
@@ -351,6 +440,11 @@ void RunPanel::runConfiguration(const RunConfiguration& configuration)
 void RunPanel::stop() { m_service->stop(); }
 
 QString RunPanel::currentConfigurationId() const { return m_configurations->currentData().toString(); }
+
+QString RunPanel::currentConfigurationLabel() const
+{
+    return m_configurations->currentIndex() >= 0 ? m_configurations->currentText() : QString();
+}
 
 const QVector<RunConfiguration>& RunPanel::configurations() const { return m_configs; }
 
@@ -370,9 +464,12 @@ void RunPanel::showConfigurationMenu(const QPoint& position)
     QAction* runAction = menu.addAction(tr("Run"));
     QAction* editAction = menu.addAction(tr("Edit..."));
     QAction* deleteAction = menu.addAction(tr("Delete"));
+    menu.addSeparator();
+    QAction* configureAction = menu.addAction(tr("Edit Configurations…"));
     runAction->setEnabled(hasConfiguration);
     editAction->setEnabled(hasConfiguration);
     deleteAction->setEnabled(hasConfiguration);
+    configureAction->setEnabled(!m_projectRoot.isEmpty());
 
     QAction* chosen = menu.exec(m_configurations->mapToGlobal(position));
     if (!chosen) {
@@ -384,12 +481,17 @@ void RunPanel::showConfigurationMenu(const QPoint& position)
         editSelectedConfiguration();
     } else if (chosen == deleteAction) {
         deleteSelectedConfiguration();
+    } else if (chosen == configureAction) {
+        editProjectConfiguration();
     }
 }
 
 void RunPanel::editSelectedConfiguration()
 {
     const QString id = currentConfigurationId();
+    if (id.isEmpty() || id == currentFileId() || id == configureId()) {
+        return;
+    }
     for (int i = 0; i < m_configs.size(); ++i) {
         if (m_configs.at(i).id != id) {
             continue;
@@ -409,6 +511,9 @@ void RunPanel::editSelectedConfiguration()
 void RunPanel::deleteSelectedConfiguration()
 {
     const QString id = currentConfigurationId();
+    if (id.isEmpty() || id == currentFileId() || id == configureId()) {
+        return;
+    }
     for (int i = 0; i < m_configs.size(); ++i) {
         if (m_configs.at(i).id == id) {
             m_configs.removeAt(i);
@@ -420,6 +525,18 @@ void RunPanel::deleteSelectedConfiguration()
     }
     rebuildConfigurationCombo();
     persistConfigurations();
+}
+
+void RunPanel::editProjectConfiguration()
+{
+    if (m_projectRoot.isEmpty()) {
+        return;
+    }
+
+    RunConfigurationDialog dialog(m_projectRoot, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        refreshConfigurations();
+    }
 }
 
 bool RunPanel::editConfigurationDialog(RunConfiguration& configuration)

@@ -26,6 +26,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 using namespace loom;
 
 TEST_CASE("settings survive a TOML round trip")
@@ -60,6 +62,10 @@ TEST_CASE("settings survive a TOML round trip")
     settings.projectInterpreters.insert(QStringLiteral("/tmp/demo"), QStringLiteral("/tmp/demo/.venv/bin/python"));
     settings.projectNodeVersions.insert(QStringLiteral("/tmp/demo"), QStringLiteral("/opt/node/v20/bin/node"));
     settings.projectPackageManagers.insert(QStringLiteral("/tmp/demo"), QStringLiteral("yarn"));
+    settings.projectJdkPaths.insert(QStringLiteral("/tmp/demo"), QStringLiteral("/opt/jdk-21"));
+    settings.projectMavenExecutables.insert(QStringLiteral("/tmp/demo"), QStringLiteral("/opt/maven/bin/mvn"));
+    settings.projectSpringMainClasses.insert(QStringLiteral("/tmp/demo"),
+                                             QStringLiteral("com.example.DemoApplication"));
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
     settings.toolWindowAnchors.insert(QStringLiteral("structure"), QStringLiteral("right"));
@@ -105,6 +111,10 @@ TEST_CASE("settings survive a TOML round trip")
             QStringLiteral("/tmp/demo/.venv/bin/python"));
     REQUIRE(loaded.projectNodeVersions.value(QStringLiteral("/tmp/demo")) == QStringLiteral("/opt/node/v20/bin/node"));
     REQUIRE(loaded.projectPackageManagers.value(QStringLiteral("/tmp/demo")) == QStringLiteral("yarn"));
+    REQUIRE(loaded.projectJdkPaths.value(QStringLiteral("/tmp/demo")) == QStringLiteral("/opt/jdk-21"));
+    REQUIRE(loaded.projectMavenExecutables.value(QStringLiteral("/tmp/demo")) == QStringLiteral("/opt/maven/bin/mvn"));
+    REQUIRE(loaded.projectSpringMainClasses.value(QStringLiteral("/tmp/demo")) ==
+            QStringLiteral("com.example.DemoApplication"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
     REQUIRE(loaded.toolWindowAnchors.value(QStringLiteral("structure")) == QStringLiteral("right"));
     REQUIRE(loaded.toolWindowLayouts.value(QStringLiteral("Default")).value(QStringLiteral("structure")) ==
@@ -145,6 +155,67 @@ TEST_CASE("project interpreter is preferred for run and debug")
     service.setSettings(settings);
 
     REQUIRE(pythonInterpreterForProject(dir.path()) == interpreter);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+TEST_CASE("java main class is derived from package and file name")
+{
+    const QString source = QStringLiteral("package com.example.app;\n"
+                                          "public class Application {\n"
+                                          "    public static void main(String[] args) {}\n"
+                                          "}\n");
+    REQUIRE(javaMainClassFromSource(source, QStringLiteral("/tmp/Application.java")) ==
+            QStringLiteral("com.example.app.Application"));
+    REQUIRE(javaMainClassFromSource(QStringLiteral("class Helper {}"), QStringLiteral("Helper.java")).isEmpty());
+}
+
+TEST_CASE("spring boot run configuration is detected")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    QFile pom(dir.filePath(QStringLiteral("pom.xml")));
+    REQUIRE(pom.open(QIODevice::WriteOnly));
+    pom.write("<project><artifactId>demo</artifactId>"
+              "<build><plugins><plugin><artifactId>spring-boot-maven-plugin</artifactId>"
+              "</plugin></plugins></build></project>");
+    pom.close();
+
+    const QString sourceDirectory = dir.filePath(QStringLiteral("src/main/java/com/example"));
+    REQUIRE(QDir().mkpath(sourceDirectory));
+    QFile application(sourceDirectory + QStringLiteral("/DemoApplication.java"));
+    REQUIRE(application.open(QIODevice::WriteOnly));
+    application.write("@SpringBootApplication\n"
+                      "package com.example;\n"
+                      "public class DemoApplication {\n"
+                      "    public static void main(String[] args) {}\n"
+                      "}\n");
+    application.close();
+
+    const QString maven = dir.filePath(QStringLiteral("mvn"));
+    QFile mavenFile(maven);
+    REQUIRE(mavenFile.open(QIODevice::WriteOnly));
+    mavenFile.write("#!/bin/sh\n");
+    mavenFile.close();
+    REQUIRE(mavenFile.setPermissions(mavenFile.permissions() | QFileDevice::ExeOwner));
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(dir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.projectMavenExecutables.insert(QFileInfo(dir.path()).canonicalFilePath(), maven);
+    service.setSettings(settings);
+
+    const QVector<RunConfiguration> configurations = detectRunConfigurations(dir.path());
+    const auto springBoot =
+        std::find_if(configurations.cbegin(), configurations.cend(), [](const RunConfiguration& configuration) {
+            return configuration.type == QStringLiteral("springboot");
+        });
+    REQUIRE(springBoot != configurations.cend());
+    REQUIRE(springBoot->name.contains(QStringLiteral("DemoApplication")));
+    REQUIRE(springBoot->arguments.contains(QStringLiteral("spring-boot:run")));
+    REQUIRE(springBoot->arguments.contains(QStringLiteral("-Dspring-boot.run.main-class=com.example.DemoApplication")));
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

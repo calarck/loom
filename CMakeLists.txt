@@ -219,6 +219,8 @@ add_library(loom_lib STATIC
     src/plugin/PluginToolWindowWidget.h
     src/plugin/WasmPluginHost.cpp
     src/plugin/WasmPluginHost.h
+    src/run/RunConfigurationDialog.cpp
+    src/run/RunConfigurationDialog.h
     src/run/RunPanel.cpp
     src/run/RunPanel.h
     src/run/RunService.cpp

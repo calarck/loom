@@ -7,6 +7,7 @@
 #include "settings/Settings.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -39,6 +40,35 @@ QString resolveExecutable(const QString& program, const QStringList& pathEntries
         }
     }
     return program;
+}
+
+#ifdef Q_OS_WIN
+const QString kJavaExecutableName = QStringLiteral("java.exe");
+#else
+const QString kJavaExecutableName = QStringLiteral("java");
+#endif
+
+QString normalizedJavaHome(const QString& path)
+{
+    const QFileInfo info(path);
+    if (info.isFile()) {
+        const QDir bin = info.absoluteDir();
+        return bin.dirName() == QStringLiteral("bin") ? QDir::cleanPath(bin.absoluteFilePath(QStringLiteral("..")))
+                                                      : QString();
+    }
+    if (!info.isDir()) {
+        return {};
+    }
+
+    const QDir directory(path);
+    if (QFileInfo::exists(directory.filePath(QStringLiteral("bin/") + kJavaExecutableName))) {
+        return QDir::cleanPath(directory.absolutePath());
+    }
+    // The user may have picked <jdk>/bin instead of the JDK home.
+    if (QFileInfo::exists(directory.filePath(kJavaExecutableName))) {
+        return QDir::cleanPath(directory.absoluteFilePath(QStringLiteral("..")));
+    }
+    return {};
 }
 
 QString packageManager(const QString& projectRoot)
@@ -115,6 +145,133 @@ QString nodeExecutableForProject(const QString& projectRoot)
     return installations.isEmpty() ? QString() : installations.first().executable;
 }
 
+QString javaHomeForProject(const QString& projectRoot)
+{
+    const QString configured =
+        SettingsService::instance().settings().projectJdkPaths.value(QFileInfo(projectRoot).canonicalFilePath());
+    const QString normalized = normalizedJavaHome(configured);
+    if (!normalized.isEmpty()) {
+        return normalized;
+    }
+
+    const QString fromEnvironment = normalizedJavaHome(qEnvironmentVariable("JAVA_HOME"));
+    if (!fromEnvironment.isEmpty()) {
+        return fromEnvironment;
+    }
+
+    const QString java = QStandardPaths::findExecutable(QStringLiteral("java"));
+    if (!java.isEmpty()) {
+        return QDir::cleanPath(QFileInfo(java).absoluteDir().absoluteFilePath(QStringLiteral("..")));
+    }
+    return {};
+}
+
+QString javaExecutableForProject(const QString& projectRoot)
+{
+    const QString home = javaHomeForProject(projectRoot);
+    if (!home.isEmpty()) {
+        const QString executable = QDir(home).filePath(QStringLiteral("bin/") + kJavaExecutableName);
+        if (QFileInfo(executable).isExecutable()) {
+            return executable;
+        }
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("java"));
+}
+
+QString mavenExecutableForProject(const QString& projectRoot)
+{
+    const QString configured = SettingsService::instance().settings().projectMavenExecutables.value(
+        QFileInfo(projectRoot).canonicalFilePath());
+    if (!configured.isEmpty() && QFileInfo(configured).isExecutable()) {
+        return configured;
+    }
+
+#ifdef Q_OS_WIN
+    const QString wrapper = QDir(projectRoot).filePath(QStringLiteral("mvnw.cmd"));
+#else
+    const QString wrapper = QDir(projectRoot).filePath(QStringLiteral("mvnw"));
+#endif
+    if (QFileInfo(wrapper).isExecutable()) {
+        return wrapper;
+    }
+
+    QString maven = QStandardPaths::findExecutable(QStringLiteral("mvn.cmd"));
+    if (maven.isEmpty()) {
+        maven = QStandardPaths::findExecutable(QStringLiteral("mvn"));
+    }
+    return maven;
+}
+
+QString javaMainClassFromSource(const QString& source, const QString& fileName)
+{
+    static const QRegularExpression mainPattern(QStringLiteral(R"(\bstatic\s+void\s+main\s*\()"));
+    if (!mainPattern.match(source).hasMatch()) {
+        return {};
+    }
+
+    QString className = QFileInfo(fileName).completeBaseName();
+    static const QRegularExpression typePattern(QStringLiteral(R"(\b(?:class|record|enum)\s+(\w+))"));
+    if (!source.contains(QRegularExpression(
+            QStringLiteral(R"(\b(?:class|record|enum)\s+%1\b)").arg(QRegularExpression::escape(className))))) {
+        const QRegularExpressionMatch typeMatch = typePattern.match(source);
+        if (typeMatch.hasMatch()) {
+            className = typeMatch.captured(1);
+        }
+    }
+
+    static const QRegularExpression packagePattern(QStringLiteral(R"(^\s*package\s+([\w.]+)\s*;)"),
+                                                   QRegularExpression::MultilineOption);
+    const QRegularExpressionMatch packageMatch = packagePattern.match(source);
+    return packageMatch.hasMatch() ? packageMatch.captured(1) + QLatin1Char('.') + className : className;
+}
+
+QString javaMainClassForFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return javaMainClassFromSource(QString::fromUtf8(file.read(1024 * 1024)), path);
+}
+
+QString springBootMainClassForProject(const QString& projectRoot)
+{
+    const QString configured = SettingsService::instance().settings().projectSpringMainClasses.value(
+        QFileInfo(projectRoot).canonicalFilePath());
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+
+    const QString sources = QDir(projectRoot).filePath(QStringLiteral("src/main/java"));
+    if (!QFileInfo(sources).isDir()) {
+        return {};
+    }
+
+    QString fallback;
+    QDirIterator it(sources, {QStringLiteral("*.java")}, QDir::Files, QDirIterator::Subdirectories);
+    int scanned = 0;
+    while (it.hasNext() && scanned < 4000) {
+        const QString path = it.next();
+        ++scanned;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QString source = QString::fromUtf8(file.read(512 * 1024));
+        const QString mainClass = javaMainClassFromSource(source, path);
+        if (mainClass.isEmpty()) {
+            continue;
+        }
+        if (source.contains(QStringLiteral("@SpringBootApplication"))) {
+            return mainClass;
+        }
+        if (fallback.isEmpty()) {
+            fallback = mainClass;
+        }
+    }
+    return fallback;
+}
+
 QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot)
 {
     QVector<RunConfiguration> configurations;
@@ -134,6 +291,31 @@ QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot)
             configuration.arguments = {QStringLiteral("run"), it.key()};
             configuration.workingDirectory = projectRoot;
             configurations.append(configuration);
+        }
+    }
+
+    const QString pomPath = QDir(projectRoot).filePath(QStringLiteral("pom.xml"));
+    if (QFileInfo::exists(pomPath)) {
+        QFile pom(pomPath);
+        if (pom.open(QIODevice::ReadOnly)) {
+            const QString pomText = QString::fromUtf8(pom.read(1024 * 1024));
+            const QString maven = mavenExecutableForProject(projectRoot);
+            if (!maven.isEmpty() && pomText.contains(QStringLiteral("spring-boot"))) {
+                const QString mainClass = springBootMainClassForProject(projectRoot);
+                RunConfiguration configuration;
+                configuration.id =
+                    QStringLiteral("springboot:") + (mainClass.isEmpty() ? QStringLiteral("app") : mainClass);
+                configuration.name =
+                    mainClass.isEmpty() ? QStringLiteral("Spring Boot") : QStringLiteral("Spring Boot: ") + mainClass;
+                configuration.type = QStringLiteral("springboot");
+                configuration.program = maven;
+                configuration.arguments = {QStringLiteral("-q"), QStringLiteral("spring-boot:run")};
+                if (!mainClass.isEmpty()) {
+                    configuration.arguments.append(QStringLiteral("-Dspring-boot.run.main-class=") + mainClass);
+                }
+                configuration.workingDirectory = projectRoot;
+                configurations.append(configuration);
+            }
         }
     }
 
@@ -217,8 +399,13 @@ void RunService::run(const RunConfiguration& configuration)
     const QString node = nodeExecutableForProject(configuration.workingDirectory);
     if (!node.isEmpty()) {
         pathEntries.prepend(nodeBinDirectory(node));
-        environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
     }
+    const QString javaHome = javaHomeForProject(configuration.workingDirectory);
+    if (!javaHome.isEmpty()) {
+        pathEntries.prepend(QDir(javaHome).filePath(QStringLiteral("bin")));
+        environment.insert(QStringLiteral("JAVA_HOME"), javaHome);
+    }
+    environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
     m_process->setProcessEnvironment(environment);
 
     // Resolve tools such as pnpm/npm against the PATH we are about to give the

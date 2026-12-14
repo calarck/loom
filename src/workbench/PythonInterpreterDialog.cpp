@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
 #include <QVBoxLayout>
@@ -30,7 +31,7 @@ QString pythonExecutableIn(const QString& environmentRoot)
 #endif
 }
 
-QString environmentNameFor(const QString& pythonPath)
+QString environmentRootFor(const QString& pythonPath)
 {
     QString root = QFileInfo(pythonPath).absolutePath();
     const QString leaf = QFileInfo(root).fileName();
@@ -38,8 +39,48 @@ QString environmentNameFor(const QString& pythonPath)
         leaf.compare(QStringLiteral("Scripts"), Qt::CaseInsensitive) == 0) {
         root = QFileInfo(root).absolutePath();
     }
+    return QDir::cleanPath(root);
+}
+
+QString environmentNameFor(const QString& pythonPath)
+{
+    const QString root = environmentRootFor(pythonPath);
     const QString name = QFileInfo(root).fileName();
     return name.isEmpty() ? pythonPath : name;
+}
+
+QString environmentKindFor(const QString& pythonPath)
+{
+    const QString root = environmentRootFor(pythonPath);
+    if (QFileInfo::exists(QDir(root).filePath(QStringLiteral("conda-meta")))) {
+        return QStringLiteral("conda");
+    }
+
+    if (QFileInfo::exists(QDir(root).filePath(QStringLiteral("pyvenv.cfg")))) {
+        QFile config(QDir(root).filePath(QStringLiteral("pyvenv.cfg")));
+        if (config.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString text = QString::fromUtf8(config.readAll());
+            // uv marks the virtual environments it creates in pyvenv.cfg.
+            static const QRegularExpression uvMarker(QStringLiteral(R"(^\s*uv\s*=)"),
+                                                     QRegularExpression::MultilineOption);
+            return uvMarker.match(text).hasMatch() ? QStringLiteral("uv") : QStringLiteral("venv");
+        }
+        return QStringLiteral("venv");
+    }
+
+    if (root.contains(QStringLiteral("/.pyenv/"))) {
+        return QStringLiteral("pyenv");
+    }
+    if (root.contains(QStringLiteral("/.virtualenvs/"))) {
+        return QStringLiteral("virtualenv");
+    }
+
+    const QString uvData = QDir::cleanPath(
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("uv")));
+    if (root.startsWith(uvData + QLatin1Char('/'))) {
+        return QStringLiteral("uv");
+    }
+    return {};
 }
 
 void addEnvironment(QVector<PythonEnvironment>& environments, QSet<QString>& seen, const QString& name,
@@ -60,11 +101,11 @@ void addEnvironment(QVector<PythonEnvironment>& environments, QSet<QString>& see
     }
 
     seen.insert(canonical);
-    environments.append({name.isEmpty() ? environmentNameFor(canonical) : name, canonical});
+    environments.append(
+        {name.isEmpty() ? environmentNameFor(canonical) : name, canonical, environmentKindFor(canonical)});
 }
 
-void addEnvironmentsInDirectory(QVector<PythonEnvironment>& environments, QSet<QString>& seen,
-                                const QString& directory)
+void addEnvironmentsInDirectory(QVector<PythonEnvironment>& environments, QSet<QString>& seen, const QString& directory)
 {
     const QStringList entries = QDir(directory).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     for (const QString& entry : entries) {
@@ -144,11 +185,16 @@ void PythonInterpreterDialog::rebuildList(const QString& filter)
     }
 
     for (const PythonEnvironment& environment : m_environments) {
-        if (!matches(environment.name, environment.path)) {
+        if (!matches(environment.name, environment.path) && !matches(environment.kind, {})) {
             continue;
         }
 
-        auto* item = new QListWidgetItem(QStringLiteral("%1    %2").arg(environment.name, environment.path), m_list);
+        const QString prefix =
+            environment.kind.isEmpty() || environment.name.startsWith(environment.kind, Qt::CaseInsensitive)
+                ? QString()
+                : QStringLiteral("[%1] ").arg(environment.kind);
+        const QString label = prefix + environment.name + QStringLiteral("    ") + environment.path;
+        auto* item = new QListWidgetItem(label, m_list);
         item->setToolTip(environment.path);
         item->setData(Qt::UserRole, environment.path);
         if (environment.path == m_currentInterpreter) {
@@ -175,8 +221,7 @@ QVector<PythonEnvironment> PythonInterpreterDialog::detectEnvironments(const QSt
     // Project-local environments come first so they win on name clashes.
     if (!projectRoot.isEmpty()) {
         for (const QString& directory : {QStringLiteral(".venv"), QStringLiteral("venv"), QStringLiteral("env")}) {
-            addEnvironment(environments, seen, directory,
-                           pythonExecutableIn(QDir(projectRoot).filePath(directory)));
+            addEnvironment(environments, seen, directory, pythonExecutableIn(QDir(projectRoot).filePath(directory)));
         }
     }
 
@@ -212,6 +257,10 @@ QVector<PythonEnvironment> PythonInterpreterDialog::detectEnvironments(const QSt
 
     addEnvironmentsInDirectory(environments, seen, QDir::home().filePath(QStringLiteral(".pyenv/versions")));
     addEnvironmentsInDirectory(environments, seen, QDir::home().filePath(QStringLiteral(".virtualenvs")));
+
+    const QString uvData =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("uv"));
+    addEnvironmentsInDirectory(environments, seen, QDir(uvData).filePath(QStringLiteral("tools")));
 
     for (const QString& executable : {QStringLiteral("python3"), QStringLiteral("python")}) {
         const QString path = QStandardPaths::findExecutable(executable);

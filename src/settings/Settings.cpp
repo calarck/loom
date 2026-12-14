@@ -165,6 +165,30 @@ void SettingsService::load()
                 }
             }
         }
+        if (const toml::table* jdkPaths = table["project_jdk_paths"].as_table()) {
+            for (const auto& [key, value] : *jdkPaths) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectJdkPaths.insert(QString::fromStdString(std::string(key.str())),
+                                                      QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* mavenExecutables = table["project_maven_executables"].as_table()) {
+            for (const auto& [key, value] : *mavenExecutables) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectMavenExecutables.insert(QString::fromStdString(std::string(key.str())),
+                                                              QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* mainClasses = table["project_spring_main_classes"].as_table()) {
+            for (const auto& [key, value] : *mainClasses) {
+                if (auto text = value.value<std::string>()) {
+                    m_settings.projectSpringMainClasses.insert(QString::fromStdString(std::string(key.str())),
+                                                               QString::fromStdString(*text));
+                }
+            }
+        }
         if (const toml::table* anchors = table["tool_windows"]["anchors"].as_table()) {
             for (const auto& [key, value] : *anchors) {
                 if (auto text = value.value<std::string>()) {
@@ -294,6 +318,22 @@ void SettingsService::save()
         projectPackageManagers.insert(it.key().toStdString(), it.value().toStdString());
     }
 
+    toml::table projectJdkPaths;
+    for (auto it = m_settings.projectJdkPaths.cbegin(); it != m_settings.projectJdkPaths.cend(); ++it) {
+        projectJdkPaths.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectMavenExecutables;
+    for (auto it = m_settings.projectMavenExecutables.cbegin(); it != m_settings.projectMavenExecutables.cend(); ++it) {
+        projectMavenExecutables.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
+    toml::table projectSpringMainClasses;
+    for (auto it = m_settings.projectSpringMainClasses.cbegin(); it != m_settings.projectSpringMainClasses.cend();
+         ++it) {
+        projectSpringMainClasses.insert(it.key().toStdString(), it.value().toStdString());
+    }
+
     toml::table toolWindowAnchors;
     for (auto it = m_settings.toolWindowAnchors.cbegin(); it != m_settings.toolWindowAnchors.cend(); ++it) {
         toolWindowAnchors.insert(it.key().toStdString(), it.value().toStdString());
@@ -406,6 +446,9 @@ void SettingsService::save()
         {QStringLiteral("project_interpreters").toStdString(), std::move(projectInterpreters)},
         {QStringLiteral("project_node_versions").toStdString(), std::move(projectNodeVersions)},
         {QStringLiteral("project_package_managers").toStdString(), std::move(projectPackageManagers)},
+        {QStringLiteral("project_jdk_paths").toStdString(), std::move(projectJdkPaths)},
+        {QStringLiteral("project_maven_executables").toStdString(), std::move(projectMavenExecutables)},
+        {QStringLiteral("project_spring_main_classes").toStdString(), std::move(projectSpringMainClasses)},
         {QStringLiteral("tool_windows").toStdString(),
          toml::table{
              {QStringLiteral("anchors").toStdString(), std::move(toolWindowAnchors)},

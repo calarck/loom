@@ -377,6 +377,11 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
+    connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
+        if (m_runPanel && m_editorArea) {
+            m_runPanel->setCurrentFile(m_editorArea->currentPath());
+        }
+    });
     connect(m_editorArea, &EditorAreaContainer::runFileRequested, this, [this](const QString& path) {
         if (m_runPanel) {
             showToolWindow(m_runPanel);
@@ -1647,6 +1652,14 @@ void MainWindow::updateRunConfigurationLabel(const QString& name)
     if (m_runConfigMenu && m_runPanel) {
         m_runConfigMenu->clear();
         const QString currentId = m_runPanel->currentConfigurationId();
+        if (!m_runPanel->currentFile().isEmpty()) {
+            QAction* action = m_runConfigMenu->addAction(
+                tr("Current File (%1)").arg(QFileInfo(m_runPanel->currentFile()).fileName()));
+            action->setData(RunPanel::currentFileId());
+            action->setCheckable(true);
+            action->setChecked(RunPanel::currentFileId() == currentId);
+            action->setToolTip(m_runPanel->currentFile());
+        }
         for (const RunConfiguration& configuration : m_runPanel->configurations()) {
             QAction* action = m_runConfigMenu->addAction(configuration.name);
             action->setData(configuration.id);
@@ -1655,6 +1668,9 @@ void MainWindow::updateRunConfigurationLabel(const QString& name)
             action->setToolTip(
                 QStringLiteral("%1 %2").arg(configuration.program, configuration.arguments.join(QLatin1Char(' '))));
         }
+        m_runConfigMenu->addSeparator();
+        QAction* configure = m_runConfigMenu->addAction(tr("Edit Configurations…"));
+        configure->setData(RunPanel::configureId());
     }
 }
 

@@ -24,7 +24,17 @@ struct RunConfiguration
 QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot);
 QString pythonInterpreterForProject(const QString& projectRoot);
 QString nodeExecutableForProject(const QString& projectRoot);
+QString javaExecutableForProject(const QString& projectRoot);
+QString javaHomeForProject(const QString& projectRoot);
+QString mavenExecutableForProject(const QString& projectRoot);
+QString springBootMainClassForProject(const QString& projectRoot);
 QString stripAnsiSequences(const QString& text);
+
+/// Fully qualified main class of a Java source file, or empty when the file
+/// has no main method. Only the package declaration and the file name are
+/// used, so a top-level class must match its file name (as Java requires).
+QString javaMainClassFromSource(const QString& source, const QString& fileName);
+QString javaMainClassForFile(const QString& path);
 
 class RunService : public QObject
 {

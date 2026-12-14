@@ -22,6 +22,8 @@ public:
     explicit RunPanel(QWidget* parent = nullptr);
 
     void setProjectRoot(const QString& root);
+    void setCurrentFile(const QString& path);
+    QString currentFile() const;
     void runSelected();
     void runFile(const QString& path);
     void stop();
@@ -29,6 +31,10 @@ public:
     const QVector<RunConfiguration>& configurations() const;
     QString currentConfigurationId() const;
     void selectConfiguration(const QString& id);
+
+    /// Pseudo entries that always bracket the configuration list.
+    static QString currentFileId();
+    static QString configureId();
 
 signals:
     void currentConfigurationChanged(const QString& name);
@@ -42,12 +48,15 @@ private:
     void upsertConfiguration(const RunConfiguration& configuration);
     RunConfiguration fileConfiguration(const QString& path, QString* error) const;
     void runConfiguration(const RunConfiguration& configuration);
+    void runCurrentFile();
     void showConfigurationMenu(const QPoint& position);
     void editSelectedConfiguration();
     void deleteSelectedConfiguration();
+    void editProjectConfiguration();
     bool editConfigurationDialog(RunConfiguration& configuration);
     void persistConfigurations();
     void openLink(const QString& target);
+    QString currentConfigurationLabel() const;
 
     RunService* m_service = nullptr;
     QComboBox* m_configurations = nullptr;
@@ -55,6 +64,7 @@ private:
     LinkTextEdit* m_output = nullptr;
     QVector<RunConfiguration> m_configs;
     QString m_projectRoot;
+    QString m_currentFile;
     QString m_lastConfigurationId;
 };
 
