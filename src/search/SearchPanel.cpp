@@ -106,6 +106,12 @@ void SearchPanel::setProjectRoot(const QString& root)
 
 QStringList SearchPanel::projectFiles() const { return m_service->cachedFiles(); }
 
+void SearchPanel::focusQuery()
+{
+    m_query->setFocus();
+    m_query->selectAll();
+}
+
 void SearchPanel::startSearch()
 {
     SearchOptions options;

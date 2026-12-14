@@ -648,6 +648,10 @@ void MainWindow::createActions()
     m_findAction->setShortcut(QKeySequence::Find);
     connect(m_findAction, &QAction::triggered, this, &MainWindow::findText);
 
+    m_findInFilesAction = new QAction(tr("Find in F&iles..."), this);
+    m_findInFilesAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
+    connect(m_findInFilesAction, &QAction::triggered, this, &MainWindow::findInFiles);
+
     m_encodingAction = new QAction(tr("File &Encoding..."), this);
     connect(m_encodingAction, &QAction::triggered, this, &MainWindow::changeEncoding);
 
@@ -811,6 +815,8 @@ void MainWindow::createActions()
                                      {QKeySequence(QKeySequence::Redo)});
     m_actionRegistry->registerAction(QStringLiteral("edit.find"), m_findAction, tr("Edit"),
                                      {QKeySequence(QKeySequence::Find)});
+    m_actionRegistry->registerAction(QStringLiteral("edit.findInFiles"), m_findInFilesAction, tr("Edit"),
+                                     {QKeySequence(QStringLiteral("Ctrl+Shift+F"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.completion"), m_completionAction, tr("Edit"),
                                      {QKeySequence(QStringLiteral("Ctrl+Space"))});
     m_actionRegistry->registerAction(QStringLiteral("edit.definition"), m_definitionAction, tr("Edit"),
@@ -927,6 +933,7 @@ void MainWindow::createMenus()
                                      {QKeySequence(QKeySequence::SelectAll)});
     editMenu->addSeparator();
     editMenu->addAction(m_findAction);
+    editMenu->addAction(m_findInFilesAction);
     QAction* replaceAction = addAction(editMenu, tr("&Replace..."), QKeySequence::Replace, this, [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->showReplaceBar();
@@ -2061,6 +2068,15 @@ void MainWindow::findText()
     if (CodeEditor* editor = currentEditor()) {
         editor->showFindBar();
     }
+}
+
+void MainWindow::findInFiles()
+{
+    if (!m_searchPanel) {
+        return;
+    }
+    showToolWindow(m_searchPanel);
+    m_searchPanel->focusQuery();
 }
 
 void MainWindow::changeEncoding()
@@ -4596,6 +4612,7 @@ void MainWindow::refreshPluginContributions()
     applyIcon(QStringLiteral("undo"), m_undoAction, QStyle::SP_ArrowBack);
     applyIcon(QStringLiteral("redo"), m_redoAction, QStyle::SP_ArrowForward);
     applyIcon(QStringLiteral("find"), m_findAction, QStyle::SP_FileDialogContentsView);
+    applyIcon(QStringLiteral("find"), m_findInFilesAction, QStyle::SP_FileDialogContentsView);
     if (m_runAction) {
         applyIcon(QStringLiteral("run"), m_runAction, QStyle::SP_MediaPlay);
     }

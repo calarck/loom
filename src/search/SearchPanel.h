@@ -25,6 +25,7 @@ public:
 
     void setProjectRoot(const QString& root);
     QStringList projectFiles() const;
+    void focusQuery();
 
 signals:
     void openRequested(const QString& path, int line, int column);

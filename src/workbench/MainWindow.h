@@ -105,6 +105,7 @@ private:
     bool saveFileAs();
     bool maybeSave();
     void findText();
+    void findInFiles();
     void changeEncoding();
     void toggleTheme();
     void showAbout();
@@ -314,6 +315,7 @@ private:
     QAction* m_undoAction = nullptr;
     QAction* m_redoAction = nullptr;
     QAction* m_findAction = nullptr;
+    QAction* m_findInFilesAction = nullptr;
     QAction* m_encodingAction = nullptr;
     QAction* m_toggleThemeAction = nullptr;
     QAction* m_completionAction = nullptr;
