@@ -375,7 +375,7 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
         connect(m_editorArea, &EditorAreaContainer::breakpointToggled, m_debugPanel, &DebugPanel::setBreakpoint);
     }
 
-    connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openFolderPath);
+    connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openProjectWithChoice);
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
     connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
@@ -1925,28 +1925,36 @@ void MainWindow::openFolder()
         return;
     }
 
-    if (m_editorArea && !m_editorArea->openPaths().isEmpty()) {
-        QMessageBox box(this);
-        box.setIcon(QMessageBox::Question);
-        box.setWindowTitle(tr("Open Folder"));
-        box.setText(tr("Open \"%1\"?").arg(QFileInfo(dir).fileName()));
-        box.setInformativeText(tr("Open it in a new window or replace the current workspace?"));
-        QPushButton* newWindowButton = box.addButton(tr("New Window"), QMessageBox::AcceptRole);
-        QPushButton* currentWindowButton = box.addButton(tr("Current Window"), QMessageBox::ActionRole);
-        box.addButton(QMessageBox::Cancel);
-        box.setDefaultButton(currentWindowButton);
-        box.exec();
+    openProjectWithChoice(dir);
+}
 
-        if (box.clickedButton() == newWindowButton) {
-            openFolderInNewWindow(dir);
-            return;
-        }
-        if (box.clickedButton() != currentWindowButton) {
-            return;
-        }
+void MainWindow::openProjectWithChoice(const QString& path)
+{
+    const QString canonicalPath = QFileInfo(path).canonicalFilePath();
+    const bool sameProject = !canonicalPath.isEmpty() && canonicalPath == QFileInfo(m_projectRoot).canonicalFilePath();
+    const bool hasWorkspace = !m_projectRoot.isEmpty() || (m_editorArea && !m_editorArea->openPaths().isEmpty());
+
+    if (sameProject || !hasWorkspace) {
+        openFolderPath(path);
+        return;
     }
 
-    openFolderPath(dir);
+    QMessageBox box(this);
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Open Project"));
+    box.setText(tr("Open \"%1\"?").arg(QFileInfo(path).fileName()));
+    box.setInformativeText(tr("Open it in a new window or replace the current workspace?"));
+    QPushButton* newWindowButton = box.addButton(tr("New Window"), QMessageBox::AcceptRole);
+    QPushButton* currentWindowButton = box.addButton(tr("Current Window"), QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(currentWindowButton);
+    box.exec();
+
+    if (box.clickedButton() == newWindowButton) {
+        openFolderInNewWindow(path);
+    } else if (box.clickedButton() == currentWindowButton) {
+        openFolderPath(path);
+    }
 }
 
 void MainWindow::openFolderInNewWindow(const QString& path)
@@ -3511,7 +3519,7 @@ void MainWindow::rebuildRecentProjectsMenu()
 
     for (const QString& path : recent) {
         QAction* action = m_recentProjectsMenu->addAction(QDir::toNativeSeparators(path));
-        connect(action, &QAction::triggered, this, [this, path] { openFolderPath(path); });
+        connect(action, &QAction::triggered, this, [this, path] { openProjectWithChoice(path); });
     }
 }
 

@@ -101,6 +101,7 @@ private:
     void openFile();
     void openFolder();
     void openFolderInNewWindow(const QString& path);
+    void openProjectWithChoice(const QString& path);
     bool saveFile();
     bool saveFileAs();
     bool maybeSave();

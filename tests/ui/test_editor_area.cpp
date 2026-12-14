@@ -43,6 +43,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -60,6 +61,7 @@
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -88,6 +90,7 @@ private slots:
     void closeAllTabs();
     void switchingProjectClosesOldDocuments();
     void switchingProjectKeepsOnlyNewSessionFiles();
+    void recentProjectAsksWindowChoice();
     void sessionRestoreStaysInsideProject();
     void pythonEnvironmentDetection();
     void editorContextMenuActions();
@@ -435,6 +438,60 @@ void TestEditorArea::switchingProjectKeepsOnlyNewSessionFiles()
 
     window.openFolderPath(second.path());
     QCOMPARE(editorArea->openPaths(), QStringList{newFile});
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::recentProjectAsksWindowChoice()
+{
+    QTemporaryDir first;
+    QTemporaryDir second;
+    QTemporaryDir settingsDir;
+    QVERIFY(first.isValid());
+    QVERIFY(second.isValid());
+    QVERIFY(settingsDir.isValid());
+
+    const QString openFile = first.filePath(QStringLiteral("open.txt"));
+    QFile file(openFile);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("content\n");
+    file.close();
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = first.path();
+    settings.recentProjects = {second.path()};
+    settings.projectTrust.insert(QFileInfo(first.path()).canonicalFilePath(), QStringLiteral("trusted"));
+    settings.projectTrust.insert(QFileInfo(second.path()).canonicalFilePath(), QStringLiteral("trusted"));
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    window.openPath(openFile);
+
+    QAction* recentAction = nullptr;
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text() == QDir::toNativeSeparators(second.path())) {
+            recentAction = action;
+            break;
+        }
+    }
+    QVERIFY(recentAction != nullptr);
+
+    bool sawDialog = false;
+    QTimer::singleShot(50, &window, [&sawDialog] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!box) {
+            return;
+        }
+        sawDialog = true;
+        box->reject();
+    });
+
+    recentAction->trigger();
+    QVERIFY(sawDialog);
+    QCOMPARE(SettingsService::instance().settings().lastProject, first.path());
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
