@@ -34,6 +34,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QFrame>
 #include <QImage>
 #include <QLabel>
 #include <QLayout>
@@ -42,6 +43,7 @@
 #include <QMenuBar>
 #include <QMimeData>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -95,6 +97,7 @@ private slots:
     void lastProjectRestored();
     void acpRestrictedState();
     void acpContextChips();
+    void acpComposerResizable();
     void chatViewFollowsOutput();
     void chatViewLinksFileReferences();
     void imagePreviewAndBinaryFiles();
@@ -920,6 +923,34 @@ void TestEditorArea::acpContextChips()
     snippetRemove->click();
     QTest::qWait(20);
     QVERIFY(panel.findChild<QLabel*>(QStringLiteral("acpContextSnippet")) == nullptr);
+}
+
+void TestEditorArea::acpComposerResizable()
+{
+    AcpPanel panel;
+    panel.resize(700, 500);
+    panel.show();
+
+    auto* splitter = panel.findChild<QSplitter*>(QStringLiteral("acpChatSplitter"));
+    auto* input = panel.findChild<QPlainTextEdit*>(QStringLiteral("acpInput"));
+    auto* composer = panel.findChild<QFrame*>(QStringLiteral("ChatComposer"));
+    QVERIFY(splitter != nullptr);
+    QVERIFY(input != nullptr);
+    QVERIFY(composer != nullptr);
+    QVERIFY(splitter->handle(1) != nullptr);
+
+    composer->show();
+    QTest::qWait(20);
+
+    splitter->setSizes({300, 260});
+    QTest::qWait(20);
+    const int tall = input->height();
+
+    splitter->setSizes({520, 40});
+    QTest::qWait(20);
+    QVERIFY2(input->height() < tall, qPrintable(QStringLiteral("tall=%1 short=%2").arg(tall).arg(input->height())));
+
+    panel.hide();
 }
 
 void TestEditorArea::acpRestrictedState()

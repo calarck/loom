@@ -39,6 +39,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSplitter>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QToolButton>
@@ -155,7 +156,6 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
     m_chat = new AgentChatView(this);
     m_chat->setEmptyText(tr("Start a task or pick one from history to see the conversation."));
-    root->addWidget(m_chat, 1);
 
     auto* composer = new QFrame(this);
     composer->setObjectName(QStringLiteral("ChatComposer"));
@@ -176,7 +176,8 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     m_input->setPlaceholderText(tr("Ask the agent... (Enter to send, Shift+Enter for a new line)"));
     m_input->setFrameShape(QFrame::NoFrame);
     m_input->document()->setDocumentMargin(0);
-    m_input->setMaximumHeight(64);
+    m_input->setMinimumHeight(32);
+    m_input->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_input->setEnabled(false);
     m_input->setAcceptDrops(false);
     m_input->viewport()->setAcceptDrops(false);
@@ -243,7 +244,18 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
     composerLayout->addLayout(composerBar);
     m_composer = composer;
-    root->addWidget(m_composer);
+
+    // A splitter between the conversation and the composer lets the user drag
+    // the input box taller or shorter instead of being stuck at one height.
+    auto* chatSplitter = new QSplitter(Qt::Vertical, this);
+    chatSplitter->setObjectName(QStringLiteral("acpChatSplitter"));
+    chatSplitter->setHandleWidth(4);
+    chatSplitter->setChildrenCollapsible(false);
+    chatSplitter->addWidget(m_chat);
+    chatSplitter->addWidget(m_composer);
+    chatSplitter->setStretchFactor(0, 1);
+    chatSplitter->setStretchFactor(1, 0);
+    root->addWidget(chatSplitter, 1);
     m_composer->hide();
 
     m_readyTimer = new QTimer(this);
