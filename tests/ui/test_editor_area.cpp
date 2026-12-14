@@ -1641,15 +1641,20 @@ void TestEditorArea::editorTopGitWidget()
     service.setSettings(settings);
 
     MainWindow window(false);
+    window.show();
     window.openFolderPath(dir.path());
 
-    auto* breadcrumb = window.findChild<BreadcrumbBar*>(QStringLiteral("editorBreadcrumb"));
-    QVERIFY(breadcrumb != nullptr);
-    auto* branchWidget = qobject_cast<GitBranchWidget*>(breadcrumb->trailingWidget());
+    auto* branchWidget = window.findChild<GitBranchWidget*>();
     QVERIFY(branchWidget != nullptr);
     auto* branchName = branchWidget->findChild<QLabel*>(QStringLiteral("GitBranchName"));
     QVERIFY(branchName != nullptr);
     QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("main"), 5000);
+
+    auto* projectTitle = window.findChild<QLabel*>(QStringLiteral("projectTitle"));
+    QVERIFY(projectTitle != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(branchWidget->mapToGlobal(QPoint(0, 0)).x() >=
+                                 projectTitle->mapToGlobal(QPoint(projectTitle->width(), 0)).x(),
+                             5000);
 
     // The popup's Commit action reveals the left Commit tool window.
     auto* leftArea = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));

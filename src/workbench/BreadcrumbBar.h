@@ -17,14 +17,9 @@ public:
     explicit BreadcrumbBar(QWidget* parent = nullptr);
 
     void setSegments(const QStringList& segments);
-    /// Widget pinned to the right edge of the bar, such as the Git branch
-    /// control. The bar takes ownership.
-    void setTrailingWidget(QWidget* widget);
-    QWidget* trailingWidget() const;
 
 private:
     QHBoxLayout* m_layout = nullptr;
-    QWidget* m_trailing = nullptr;
 };
 
 } // namespace loom

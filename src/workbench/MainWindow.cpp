@@ -1086,11 +1086,18 @@ void MainWindow::createCentralArea()
         toolbarLayout->addWidget(bar, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
     }
 #endif
-    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), toolbarIsland);
+    auto* titleGroup = new QWidget(toolbarIsland);
+    auto* titleLayout = new QHBoxLayout(titleGroup);
+    titleLayout->setContentsMargins(0, 0, 0, 0);
+    titleLayout->setSpacing(6);
+
+    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), titleGroup);
     m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
     m_titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_titleLabel->setContentsMargins(10, 0, 0, 0);
-    toolbarLayout->addWidget(m_titleLabel, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
+    titleLayout->addWidget(m_titleLabel);
+
+    toolbarLayout->addWidget(titleGroup, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
 
     toolbarLayout->addWidget(rightControls, 0, 3, Qt::AlignRight);
     toolbarLayout->setColumnStretch(2, 1);
@@ -1362,10 +1369,10 @@ void MainWindow::createCentralArea()
     });
     addToolTab(m_bottomTabs, m_gitPanel->gitWidget(), QStringLiteral("git"), tr("Git"));
 
-    // Rebased-style Git branch widget at the top of the editor area.
+    // Rebased-style Git branch widget next to the project title.
     m_gitBranchWidget = m_gitPanel->editorBranchWidget();
-    if (m_breadcrumb && m_gitBranchWidget) {
-        m_breadcrumb->setTrailingWidget(m_gitBranchWidget);
+    if (m_gitBranchWidget) {
+        titleLayout->addWidget(m_gitBranchWidget, 0, Qt::AlignVCenter);
         connect(m_gitBranchWidget, &GitBranchWidget::openDiffRequested, this, &MainWindow::showDiff);
         connect(m_gitBranchWidget, &GitBranchWidget::commitRequested, this, [this] {
             if (m_commitPanel) {

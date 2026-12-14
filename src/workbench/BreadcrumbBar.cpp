@@ -22,9 +22,7 @@ void BreadcrumbBar::setSegments(const QStringList& segments)
 {
     while (QLayoutItem* item = m_layout->takeAt(0)) {
         if (QWidget* widget = item->widget()) {
-            if (widget != m_trailing) {
-                delete widget;
-            }
+            delete widget;
         }
         delete item;
     }
@@ -42,29 +40,6 @@ void BreadcrumbBar::setSegments(const QStringList& segments)
     }
 
     m_layout->addStretch(1);
-    if (m_trailing) {
-        m_layout->addWidget(m_trailing);
-    }
 }
-
-void BreadcrumbBar::setTrailingWidget(QWidget* widget)
-{
-    if (m_trailing == widget) {
-        return;
-    }
-    if (m_trailing) {
-        m_layout->removeWidget(m_trailing);
-        m_trailing->deleteLater();
-    }
-    m_trailing = widget;
-    if (!m_trailing) {
-        return;
-    }
-    m_trailing->setParent(this);
-    m_layout->addStretch(1);
-    m_layout->addWidget(m_trailing);
-}
-
-QWidget* BreadcrumbBar::trailingWidget() const { return m_trailing; }
 
 } // namespace loom
