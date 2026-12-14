@@ -83,6 +83,8 @@ void TestAcpClient::promptPermissionAndFileRead()
     QSignalSpy messageChunks(&client, &AcpClient::messageChunk);
     QSignalSpy fileReads(&client, &AcpClient::fileRead);
     QSignalSpy promptFinished(&client, &AcpClient::promptFinished);
+    QSignalSpy toolStarted(&client, &AcpClient::toolCallStarted);
+    QSignalSpy toolUpdated(&client, &AcpClient::toolCallUpdated);
 
     QJsonValue permissionRequestId;
     QString permissionOption;
@@ -115,6 +117,12 @@ void TestAcpClient::promptPermissionAndFileRead()
 
     QTRY_VERIFY_WITH_TIMEOUT(fileReads.count() > 0, 10000);
     QCOMPARE(fileReads.at(0).at(0).toString(), filePath);
+    QTRY_VERIFY_WITH_TIMEOUT(toolStarted.count() > 0, 10000);
+    QCOMPARE(toolStarted.first().at(0).toString(), QStringLiteral("call-1"));
+    QCOMPARE(toolStarted.first().at(1).toString(), QStringLiteral("Edit sample"));
+    QTRY_VERIFY_WITH_TIMEOUT(toolUpdated.count() > 0, 10000);
+    QCOMPARE(toolUpdated.first().at(0).toString(), QStringLiteral("call-1"));
+    QCOMPARE(toolUpdated.first().at(2).toString(), QStringLiteral("completed"));
     QTRY_VERIFY_WITH_TIMEOUT(promptFinished.count() > 0, 10000);
     QCOMPARE(promptFinished.at(0).at(0).toString(), QStringLiteral("end_turn"));
     QTRY_VERIFY_WITH_TIMEOUT(messageChunks.count() > 1, 10000);

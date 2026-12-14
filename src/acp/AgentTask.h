@@ -35,4 +35,7 @@ struct AgentTask
     static AgentTask fromJson(const QJsonObject& object);
 };
 
+/// Short human-readable title for history lists, derived from a prompt.
+QString summarizeTaskName(const QString& prompt, int maxLength = 60);
+
 } // namespace loom

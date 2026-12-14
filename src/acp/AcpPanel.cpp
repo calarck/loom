@@ -48,6 +48,8 @@
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
+#include <algorithm>
+
 namespace loom {
 
 AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this))
@@ -623,11 +625,13 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     connect(m_client, &AcpClient::thoughtChunk, this,
             [this](const QString& text) { m_chat->appendThoughtChunk(text); });
     connect(m_client, &AcpClient::toolCallStarted, this,
-            [this](const QString& title, const QString& kind, const QString& status) {
-                m_chat->addToolCall(title, QStringLiteral("%1 · %2").arg(kind, status));
+            [this](const QString& id, const QString& title, const QString& kind, const QString& status) {
+                m_chat->addToolCall(id, title, QStringLiteral("%1 · %2").arg(kind, status));
             });
     connect(m_client, &AcpClient::toolCallUpdated, this,
-            [this](const QString& title, const QString& status) { m_chat->addToolCall(title, status); });
+            [this](const QString& id, const QString& title, const QString& status) {
+                m_chat->addToolCall(id, title, status);
+            });
     connect(m_client, &AcpClient::subagentUpdate, this, [this](const QJsonObject& update) {
         const QString kind = update.value(QStringLiteral("sessionUpdate")).toString();
         const QString id =
@@ -731,7 +735,20 @@ void AcpPanel::sendMessage()
     m_turnRunning = true;
     updateSendButton();
     m_chat->addUserMessage(text);
+
+    // The first prompt is the best title available without asking the model
+    // for one, so use it instead of leaving "Task HH:mm:ss" in history.
+    const bool firstPrompt =
+        std::none_of(m_currentTask.messages.cbegin(), m_currentTask.messages.cend(),
+                     [](const AgentTaskMessage& message) { return message.role == QStringLiteral("user"); });
+    if (firstPrompt) {
+        m_currentTask.name = summarizeTaskName(text);
+    }
+
     recordMessage(QStringLiteral("user"), text);
+    if (firstPrompt) {
+        reloadTasks(m_currentTask.id);
+    }
     m_client->sendPrompt(promptWithContext(text), imageContextFiles());
 }
 

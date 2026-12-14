@@ -537,14 +537,15 @@ void AcpClient::handleNotification(const QString& method, const QJsonObject& par
     }
 
     if (kind == QStringLiteral("tool_call")) {
-        emit toolCallStarted(update.value(QStringLiteral("title")).toString(),
-                             update.value(QStringLiteral("kind")).toString(),
-                             update.value(QStringLiteral("status")).toString());
+        emit toolCallStarted(
+            update.value(QStringLiteral("toolCallId")).toString(), update.value(QStringLiteral("title")).toString(),
+            update.value(QStringLiteral("kind")).toString(), update.value(QStringLiteral("status")).toString());
         return;
     }
 
     if (kind == QStringLiteral("tool_call_update")) {
-        emit toolCallUpdated(update.value(QStringLiteral("title")).toString(),
+        emit toolCallUpdated(update.value(QStringLiteral("toolCallId")).toString(),
+                             update.value(QStringLiteral("title")).toString(),
                              update.value(QStringLiteral("status")).toString());
         return;
     }

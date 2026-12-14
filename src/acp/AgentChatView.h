@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QScrollArea>
 #include <QString>
 
@@ -38,7 +39,7 @@ public:
     void appendThoughtChunk(const QString& text);
     void finishThought();
 
-    void addToolCall(const QString& title, const QString& detail = {});
+    void addToolCall(const QString& id, const QString& title, const QString& detail = {});
     void addNotice(const QString& text);
 
 signals:
@@ -69,6 +70,13 @@ private:
     QWidget* m_thoughtRow = nullptr;
     QLabel* m_thoughtText = nullptr;
     QString m_thoughtBuffer;
+
+    struct ToolCallRow
+    {
+        QLabel* label = nullptr;
+        QString title;
+    };
+    QHash<QString, ToolCallRow> m_toolCalls;
 
     QString m_projectRoot;
     bool m_followOutput = true;

@@ -10,12 +10,12 @@ def send(message):
     sys.stdout.flush()
 
 
-def update(kind, **fields):
+def update(session_update, **fields):
     send(
         {
             "jsonrpc": "2.0",
             "method": "session/update",
-            "params": {"sessionId": "mock-session", "update": {"sessionUpdate": kind, **fields}},
+            "params": {"sessionId": "mock-session", "update": {"sessionUpdate": session_update, **fields}},
         }
     )
 
@@ -130,6 +130,7 @@ def main():
                 content={"type": "text", "text": "sub hello"},
             )
             update("subagent_finished", subagentId="sub-1")
+            update("tool_call", toolCallId="call-1", title="Edit sample", kind="edit", status="pending")
             send(
                 {
                     "jsonrpc": "2.0",

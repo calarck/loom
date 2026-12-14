@@ -65,8 +65,8 @@ signals:
     void ready(const QString& sessionId);
     void messageChunk(const QString& text);
     void thoughtChunk(const QString& text);
-    void toolCallStarted(const QString& title, const QString& kind, const QString& status);
-    void toolCallUpdated(const QString& title, const QString& status);
+    void toolCallStarted(const QString& id, const QString& title, const QString& kind, const QString& status);
+    void toolCallUpdated(const QString& id, const QString& title, const QString& status);
     void permissionRequested(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
     void promptFinished(const QString& stopReason);
     void modelsChanged();

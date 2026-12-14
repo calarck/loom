@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The Loom IDE contributors
 
+#include "acp/AgentTask.h"
 #include "acp/AgentTaskStore.h"
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
@@ -250,6 +251,20 @@ TEST_CASE("notification history and activation")
 
     service.clear();
     REQUIRE(service.history().isEmpty());
+}
+
+TEST_CASE("task history titles summarize the first prompt")
+{
+    REQUIRE(summarizeTaskName(QStringLiteral("  修复\n paper trim 方向字段  ")) ==
+            QStringLiteral("修复 paper trim 方向字段"));
+    REQUIRE(summarizeTaskName(QString()).isEmpty());
+
+    const QString exact = QString(20, QLatin1Char('a'));
+    REQUIRE(summarizeTaskName(exact, 20) == exact);
+
+    const QString title = summarizeTaskName(QString(80, QLatin1Char('a')), 20);
+    REQUIRE(title.size() == 20);
+    REQUIRE(title.endsWith(QChar(0x2026)));
 }
 
 TEST_CASE("agent tasks persist to disk")

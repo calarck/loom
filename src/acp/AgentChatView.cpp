@@ -217,6 +217,7 @@ void AgentChatView::clear()
     m_thoughtRow = nullptr;
     m_thoughtText = nullptr;
     m_thoughtBuffer.clear();
+    m_toolCalls.clear();
 
     while (QLayoutItem* item = m_layout->takeAt(0)) {
         if (QWidget* widget = item->widget()) {
@@ -391,15 +392,46 @@ void AgentChatView::appendThoughtChunk(const QString& text)
 
 void AgentChatView::finishThought() { pruneEmptyStreamingRows(); }
 
-void AgentChatView::addToolCall(const QString& title, const QString& detail)
+void AgentChatView::addToolCall(const QString& id, const QString& title, const QString& detail)
 {
     hideEmptyState();
 
-    const QString text = detail.isEmpty() ? title : tr("%1 · %2").arg(title, detail);
-    auto* label = createTextLabel({}, QStringLiteral("ChatTool"), m_content);
-    label->setTextFormat(Qt::RichText);
-    label->setText(renderTextWithFileLinks(text, m_projectRoot));
-    m_layout->insertWidget(m_layout->count() - 1, label);
+    const auto compose = [](const QString& name, const QString& state) {
+        if (name.isEmpty()) {
+            return state;
+        }
+        if (state.isEmpty()) {
+            return name;
+        }
+        return QStringLiteral("%1 · %2").arg(name, state);
+    };
+
+    // tool_call_update events usually only carry the id and the new status.
+    // Reuse the row created by the matching tool_call instead of appending a
+    // second line with an empty title.
+    if (!id.isEmpty()) {
+        auto it = m_toolCalls.find(id);
+        if (it != m_toolCalls.end()) {
+            if (!title.isEmpty()) {
+                it->title = title;
+            }
+            if (it->label) {
+                it->label->setText(renderTextWithFileLinks(compose(it->title, detail), m_projectRoot));
+            }
+            scrollToBottomIfFollowing();
+            return;
+        }
+    }
+
+    ToolCallRow row;
+    row.title = title;
+    row.label = createTextLabel({}, QStringLiteral("ChatTool"), m_content);
+    row.label->setTextFormat(Qt::RichText);
+    row.label->setText(renderTextWithFileLinks(compose(title, detail), m_projectRoot));
+    m_layout->insertWidget(m_layout->count() - 1, row.label);
+    if (!id.isEmpty()) {
+        m_toolCalls.insert(id, row);
+    }
     scrollToBottomIfFollowing();
 }
 

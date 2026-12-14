@@ -59,4 +59,13 @@ AgentTask AgentTask::fromJson(const QJsonObject& object)
     return task;
 }
 
+QString summarizeTaskName(const QString& prompt, int maxLength)
+{
+    const QString title = prompt.simplified();
+    if (maxLength <= 0 || title.size() <= maxLength) {
+        return title;
+    }
+    return title.left(maxLength - 1).trimmed() + QChar(0x2026);
+}
+
 } // namespace loom
