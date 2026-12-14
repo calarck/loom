@@ -36,6 +36,7 @@ private slots:
     void statusDiffAndCommit();
     void worktreeCommand();
     void branchesAndLog();
+    void unbornBranch();
     void blame();
     void hunkStaging();
     void commitSelection();
@@ -131,6 +132,44 @@ void TestGitService::branchesAndLog()
 
     service.deleteBranch(QStringLiteral("feature"));
     QTRY_VERIFY_WITH_TIMEOUT(!branches.contains(QStringLiteral("feature")), 5000);
+}
+
+void TestGitService::unbornBranch()
+{
+    // A freshly initialised repository has an unborn HEAD: the branch exists
+    // by name only, without a commit. It must still be reported as current.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    git(dir.path(), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("master")});
+
+    GitService service;
+    service.setRepositoryRoot(dir.path());
+
+    GitStatus status;
+    connect(&service, &GitService::statusReady, this, [&status](const GitStatus& value) { status = value; });
+    service.refreshStatus();
+    QTRY_COMPARE_WITH_TIMEOUT(status.branch, QStringLiteral("master"), 5000);
+
+    QStringList branches;
+    QString current;
+    connect(&service, &GitService::branchesReady, this,
+            [&branches, &current](const QStringList& value, const QString& branch) {
+                branches = value;
+                current = branch;
+            });
+    service.requestBranches();
+    QTRY_COMPARE_WITH_TIMEOUT(current, QStringLiteral("master"), 5000);
+    QVERIFY(branches.contains(QStringLiteral("master")));
+
+    QVector<GitBranchRef> refs;
+    connect(&service, &GitService::branchTreeReady, this,
+            [&refs](const QVector<GitBranchRef>& value) { refs = value; });
+    service.requestBranchTree();
+    QTRY_VERIFY_WITH_TIMEOUT(!refs.isEmpty(), 5000);
+    QCOMPARE(refs.first().name, QStringLiteral("master"));
+    QVERIFY(refs.first().current);
+    QVERIFY(!refs.first().remote);
+    QVERIFY(!refs.first().tag);
 }
 
 void TestGitService::worktreeCommand()

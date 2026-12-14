@@ -267,6 +267,27 @@ void GitService::requestBranchTree()
                 std::sort(locals.begin(), locals.end(), byName);
                 std::sort(remotes.begin(), remotes.end(), byName);
                 std::sort(tags.begin(), tags.end(), byName);
+
+                const bool hasCurrent =
+                    std::any_of(locals.cbegin(), locals.cend(), [](const GitBranchRef& ref) { return ref.current; });
+                if (!hasCurrent) {
+                    // An unborn HEAD has no ref yet, so `for-each-ref` cannot
+                    // list it. Ask HEAD for its branch name so the tree still
+                    // shows the branch that the next commit will create.
+                    enqueue({QStringLiteral("symbolic-ref"), QStringLiteral("--short"), QStringLiteral("HEAD")},
+                            [this, locals, remotes, tags](int refCode, const QByteArray& refOutput,
+                                                          const QByteArray&) mutable {
+                                const QString head = refCode == 0 ? QString::fromUtf8(refOutput).trimmed() : QString();
+                                if (!head.isEmpty()) {
+                                    GitBranchRef ref;
+                                    ref.name = head;
+                                    ref.current = true;
+                                    locals.prepend(ref);
+                                }
+                                emit branchTreeReady(locals + remotes + tags);
+                            });
+                    return;
+                }
                 emit branchTreeReady(locals + remotes + tags);
             });
 }
@@ -344,7 +365,19 @@ void GitService::requestBranches()
                         current = name;
                     }
                 }
-                emit branchesReady(branches, current);
+
+                if (!branches.isEmpty()) {
+                    emit branchesReady(branches, current);
+                    return;
+                }
+
+                // A repository without commits has an unborn HEAD: `git branch`
+                // prints nothing, but HEAD still names the branch to be created.
+                enqueue({QStringLiteral("symbolic-ref"), QStringLiteral("--short"), QStringLiteral("HEAD")},
+                        [this](int refCode, const QByteArray& refOutput, const QByteArray&) {
+                            const QString head = refCode == 0 ? QString::fromUtf8(refOutput).trimmed() : QString();
+                            emit branchesReady(head.isEmpty() ? QStringList() : QStringList{head}, head);
+                        });
             });
 }
 
