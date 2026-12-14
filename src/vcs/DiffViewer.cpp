@@ -5,6 +5,7 @@
 
 #include "core/DiffParser.h"
 #include "vcs/DiffHighlighter.h"
+#include "workbench/IconRegistry.h"
 #include "workbench/Theme.h"
 #include "workbench/components/Ui.h"
 
@@ -13,6 +14,8 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QSize>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTextBlock>
@@ -200,15 +203,16 @@ DiffViewer::DiffViewer(QWidget* parent) : QWidget(parent)
     toolbar->setContentsMargins(2, 2, 2, 2);
     toolbar->setSpacing(2);
 
-    m_unifiedButton = ui::toolButton(tr("Unified"), this);
-    m_unifiedButton->setObjectName(QStringLiteral("diffUnifiedButton"));
-    m_unifiedButton->setCheckable(true);
-    m_unifiedButton->setChecked(true);
-    toolbar->addWidget(m_unifiedButton);
-
-    m_sideBySideButton = ui::toolButton(tr("Side by Side"), this);
+    // One toggle switches between unified and side-by-side; side-by-side is
+    // the default.
+    m_sideBySideButton = ui::toolButton({}, this);
     m_sideBySideButton->setObjectName(QStringLiteral("diffSideBySideButton"));
+    m_sideBySideButton->setIcon(IconRegistry::instance().icon(QStringLiteral("split-right")));
+    m_sideBySideButton->setIconSize(QSize(16, 16));
     m_sideBySideButton->setCheckable(true);
+    m_sideBySideButton->setChecked(true);
+    m_sideBySideButton->setToolTip(tr("Side by Side"));
+    m_sideBySideButton->setAccessibleName(tr("Side by Side"));
     toolbar->addWidget(m_sideBySideButton);
     toolbar->addStretch(1);
     layout->addLayout(toolbar);
@@ -247,8 +251,8 @@ DiffViewer::DiffViewer(QWidget* parent) : QWidget(parent)
     syncScroll(m_left->verticalScrollBar(), m_right->verticalScrollBar());
     syncScroll(m_right->verticalScrollBar(), m_left->verticalScrollBar());
 
-    connect(m_unifiedButton, &QToolButton::clicked, this, [this] { setSideBySide(false); });
-    connect(m_sideBySideButton, &QToolButton::clicked, this, [this] { setSideBySide(true); });
+    connect(m_sideBySideButton, &QToolButton::toggled, this, &DiffViewer::setSideBySide);
+    setSideBySide(true);
 }
 
 void DiffViewer::setDiff(const QString& unifiedDiff)
@@ -272,8 +276,10 @@ bool DiffViewer::isSideBySide() const { return m_stack->currentIndex() == 1; }
 void DiffViewer::setSideBySide(bool enabled)
 {
     m_stack->setCurrentIndex(enabled ? 1 : 0);
-    m_unifiedButton->setChecked(!enabled);
-    m_sideBySideButton->setChecked(enabled);
+    if (m_sideBySideButton && m_sideBySideButton->isChecked() != enabled) {
+        const QSignalBlocker blocker(m_sideBySideButton);
+        m_sideBySideButton->setChecked(enabled);
+    }
 }
 
 void DiffViewer::rebuildSideBySide()

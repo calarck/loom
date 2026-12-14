@@ -38,7 +38,6 @@ private:
     DiffTextEdit* m_left = nullptr;
     DiffTextEdit* m_right = nullptr;
     QStackedWidget* m_stack = nullptr;
-    QToolButton* m_unifiedButton = nullptr;
     QToolButton* m_sideBySideButton = nullptr;
     DiffHighlighter* m_unifiedHighlighter = nullptr;
     QString m_diff;

@@ -447,7 +447,7 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - 底部工具窗口合并为单一容器，默认高度为窗口的 1/6；Terminal / Run / Git / Debug 入口移到左侧条纹底部，Problems / References / Search / Notifications 收进条纹底部的“更多”菜单。
 
 - **Diff 查看器并排视图（2026-12-14）**：
-  - 新增 `DiffViewer`：Unified / Side by Side 切换，统一视图保留原始 patch。
+  - 新增 `DiffViewer`：默认并排（Side by Side）视图，一个按钮切换 Unified，统一视图保留原始 patch。
   - 并排视图按行对齐删除与新增（相邻的删除/新增配成 Modified 行），左右各有行号栏，垂直滚动同步，行背景使用 diff token 着色。
   - `DiffParser` 新增 `buildSideBySideRows`，记录每行左右行号、行类型与所属 hunk。
   - Git 面板的两处 diff 与 Diff 审查对话框都改用 `DiffViewer`；按 hunk 暂存改用 `DiffViewer::currentHunkIndex()`。

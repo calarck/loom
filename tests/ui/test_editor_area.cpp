@@ -1685,13 +1685,17 @@ void TestEditorArea::diffViewerSideBySide()
     QVERIFY(right != nullptr);
     QVERIFY(sideButton != nullptr);
 
+    // Side by side is the default; the single button toggles unified.
+    QVERIFY(viewer.isSideBySide());
+    QCOMPARE(left->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nold"));
+    QCOMPARE(right->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nnew"));
+
+    sideButton->click();
     QVERIFY(!viewer.isSideBySide());
     QVERIFY(unified->toPlainText().contains(QStringLiteral("-old")));
 
     sideButton->click();
     QVERIFY(viewer.isSideBySide());
-    QCOMPARE(left->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nold"));
-    QCOMPARE(right->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nnew"));
 }
 
 void TestEditorArea::diffTabReuse()

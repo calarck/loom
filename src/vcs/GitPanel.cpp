@@ -250,7 +250,8 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_commitMessageView->setObjectName(QStringLiteral("commitDetailsMessage"));
     m_commitMessageView->setReadOnly(true);
     m_commitMessageView->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    m_commitMessageView->setMaximumHeight(72);
+    m_commitMessageView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_commitMessageView->document()->setDocumentMargin(0);
     detailsLayout->addWidget(m_commitMessageView);
 
     m_commitFiles = ui::tree({tr("Files")}, detailsPane);
@@ -979,14 +980,28 @@ void GitPanel::updateCommitDetails(const GitCommitDetails& details)
 {
     m_commitDetailsHash = details.hash;
 
+    const QString subject = details.message.section(QLatin1Char('\n'), 0, 0);
     if (m_commitSubject) {
-        m_commitSubject->setText(details.message.section(QLatin1Char('\n'), 0, 0));
+        m_commitSubject->setText(subject);
     }
     if (m_commitMeta) {
         m_commitMeta->setText(QStringLiteral("%1 · %2 · %3").arg(details.hash.left(10), details.author, details.date));
     }
     if (m_commitMessageView) {
-        m_commitMessageView->setPlainText(details.message);
+        // The subject is already the title, so show only the message body and
+        // size the view to it. This keeps the change tree close to the header.
+        QString body = details.message;
+        if (body.startsWith(subject)) {
+            body = body.mid(subject.size());
+        }
+        body = body.trimmed();
+        m_commitMessageView->setPlainText(body);
+        m_commitMessageView->setVisible(!body.isEmpty());
+        if (!body.isEmpty()) {
+            const int lines = body.count(QLatin1Char('\n')) + 1;
+            const int height = lines * m_commitMessageView->fontMetrics().lineSpacing() + 6;
+            m_commitMessageView->setFixedHeight(qMin(64, height));
+        }
     }
     if (m_commitFiles) {
         const QSignalBlocker blocker(m_commitFiles);
