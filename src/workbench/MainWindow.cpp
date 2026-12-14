@@ -1331,6 +1331,7 @@ void MainWindow::createCentralArea()
     m_terminal = terminal;
 
     m_runPanel = new RunPanel(m_bottomTabs);
+    connect(m_runPanel, &RunPanel::openLocationRequested, this, &MainWindow::openLocation);
     connect(m_runPanel, &RunPanel::currentConfigurationChanged, this, [this](const QString& name) {
         if (m_runAction) {
             m_runAction->setToolTip(name.isEmpty() ? tr("Run") : tr("Run %1").arg(name));

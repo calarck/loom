@@ -144,6 +144,8 @@ add_library(loom_lib STATIC
     src/core/DiffParser.h
     src/core/LanguageDetector.cpp
     src/core/LanguageDetector.h
+    src/core/LinkParser.cpp
+    src/core/LinkParser.h
     src/core/LargeFileBuffer.cpp
     src/core/LargeFileBuffer.h
     src/core/NodeRuntime.cpp
@@ -296,6 +298,8 @@ add_library(loom_lib STATIC
     src/workbench/ToolWindowStripe.h
     src/workbench/WelcomeWidget.cpp
     src/workbench/WelcomeWidget.h
+    src/workbench/components/LinkTextEdit.cpp
+    src/workbench/components/LinkTextEdit.h
     src/workbench/components/Ui.cpp
     src/workbench/components/Ui.h
 )
@@ -434,6 +438,7 @@ endif()
 add_executable(loom_unit_tests
     tests/unit/test_archive.cpp
     tests/unit/test_language_detector.cpp
+    tests/unit/test_link_parser.cpp
     tests/unit/test_node_runtime.cpp
     tests/unit/test_settings.cpp
     tests/unit/test_syntax.cpp

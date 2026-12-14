@@ -9,9 +9,10 @@
 #include <QWidget>
 
 class QComboBox;
-class QPlainTextEdit;
 
 namespace loom {
+
+class LinkTextEdit;
 
 class RunPanel : public QWidget
 {
@@ -31,6 +32,8 @@ public:
 
 signals:
     void currentConfigurationChanged(const QString& name);
+    /// A file location printed in the output was activated.
+    void openLocationRequested(const QString& path, int line, int column);
 
 private:
     void refreshConfigurations();
@@ -44,11 +47,12 @@ private:
     void deleteSelectedConfiguration();
     bool editConfigurationDialog(RunConfiguration& configuration);
     void persistConfigurations();
+    void openLink(const QString& target);
 
     RunService* m_service = nullptr;
     QComboBox* m_configurations = nullptr;
     QComboBox* m_packageManager = nullptr;
-    QPlainTextEdit* m_output = nullptr;
+    LinkTextEdit* m_output = nullptr;
     QVector<RunConfiguration> m_configs;
     QString m_projectRoot;
     QString m_lastConfigurationId;

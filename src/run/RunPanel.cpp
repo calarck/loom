@@ -4,20 +4,24 @@
 #include "run/RunPanel.h"
 
 #include "settings/Settings.h"
+#include "workbench/components/LinkTextEdit.h"
 #include "workbench/components/Ui.h"
 
 #include <QComboBox>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPlainTextEdit>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace loom {
@@ -85,13 +89,14 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), m_service(new RunService(
 
     root->addLayout(controls);
 
-    m_output = new QPlainTextEdit(this);
-    m_output->setReadOnly(true);
+    m_output = new LinkTextEdit(this);
+    m_output->setObjectName(QStringLiteral("runOutput"));
     m_output->setMaximumBlockCount(5000);
     m_output->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_output->setContextMenuPolicy(Qt::CustomContextMenu);
     root->addWidget(m_output, 1);
 
+    connect(m_output, &LinkTextEdit::linkActivated, this, &RunPanel::openLink);
     connect(m_output, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
         QMenu* menu = m_output->createStandardContextMenu();
         menu->addSeparator();
@@ -130,6 +135,49 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), m_service(new RunService(
             [this](const QString& name) { m_output->appendPlainText(tr("=== %1 ===").arg(name)); });
     connect(m_service, &RunService::runFinished, this,
             [this](int exitCode) { m_output->appendPlainText(tr("=== finished (%1) ===").arg(exitCode)); });
+}
+
+void RunPanel::openLink(const QString& target)
+{
+    QString link = target.trimmed();
+    while (!link.isEmpty() && QStringLiteral(".,;:").contains(link.back())) {
+        link.chop(1);
+    }
+    if (link.isEmpty()) {
+        return;
+    }
+
+    if (link.startsWith(QStringLiteral("http://")) || link.startsWith(QStringLiteral("https://"))) {
+        QDesktopServices::openUrl(QUrl(link));
+        return;
+    }
+
+    static const QRegularExpression hostPattern(QStringLiteral(R"(^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}):\d+$)"));
+    if (hostPattern.match(link).hasMatch()) {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("http://") + link));
+        return;
+    }
+
+    static const QRegularExpression locationPattern(QStringLiteral(R"(^(.*?):(\d+)(?::(\d+))?$)"));
+    QString path = link;
+    int line = 1;
+    int column = 1;
+    const QRegularExpressionMatch match = locationPattern.match(link);
+    if (match.hasMatch()) {
+        path = match.captured(1);
+        line = match.captured(2).toInt();
+        column = match.captured(3).isEmpty() ? 1 : match.captured(3).toInt();
+    }
+
+    if (path.isEmpty()) {
+        return;
+    }
+    if (QFileInfo(path).isRelative() && !m_projectRoot.isEmpty()) {
+        path = QDir(m_projectRoot).filePath(path);
+    }
+    if (QFileInfo::exists(path)) {
+        emit openLocationRequested(QFileInfo(path).absoluteFilePath(), line, column);
+    }
 }
 
 void RunPanel::setProjectRoot(const QString& root)

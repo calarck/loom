@@ -20,8 +20,10 @@
 #include "workbench/MainWindow.h"
 #include "workbench/ProjectFileSystemModel.h"
 #include "workbench/PythonInterpreterDialog.h"
+#include "workbench/Theme.h"
 #include "workbench/ToolWindowStripe.h"
 #include "workbench/ToolWindowTabWidget.h"
+#include "workbench/components/LinkTextEdit.h"
 #include "workbench/components/Ui.h"
 
 #include <QAction>
@@ -57,6 +59,7 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTemporaryDir>
+#include <QTextBlock>
 #include <QToolBar>
 #include <QToolButton>
 #include <QTreeView>
@@ -98,6 +101,7 @@ private slots:
     void acpRestrictedState();
     void acpContextChips();
     void acpComposerResizable();
+    void linkTextEditActivates();
     void chatViewFollowsOutput();
     void chatViewLinksFileReferences();
     void imagePreviewAndBinaryFiles();
@@ -978,6 +982,32 @@ void TestEditorArea::acpRestrictedState()
 
     panel.setRestricted(false);
     QVERIFY(newTask->isEnabled());
+}
+
+void TestEditorArea::linkTextEditActivates()
+{
+    LinkTextEdit edit;
+    edit.resize(400, 100);
+    edit.setPlainText(QStringLiteral("error at /tmp/demo.py:3"));
+    edit.show();
+    QTest::qWait(20);
+
+    const QTextCursor linkCursor = edit.document()->find(QStringLiteral("/tmp/demo.py:3"));
+    QVERIFY(!linkCursor.isNull());
+    QTextCursor inside = linkCursor;
+    inside.setPosition(linkCursor.selectionStart() + 4);
+    const QPoint position = edit.cursorRect(inside).center();
+
+    const QVector<QTextLayout::FormatRange> formats = edit.document()->firstBlock().layout()->formats();
+    QVERIFY(!formats.isEmpty());
+    QCOMPARE(formats.first().format.foreground().color(), Theme::tokens(Theme::currentVariant()).link);
+
+    QSignalSpy spy(&edit, &LinkTextEdit::linkActivated);
+    QTest::mouseClick(edit.viewport(), Qt::LeftButton, Qt::NoModifier, position);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.first().at(0).toString(), QStringLiteral("/tmp/demo.py:3"));
+
+    edit.hide();
 }
 
 void TestEditorArea::fixedMetrics()
