@@ -44,6 +44,10 @@ struct GitBranchRef
 {
     QString name;
     QString hash;
+    /// Upstream (tracking) branch of a local branch, empty when untracked.
+    QString upstream;
+    int ahead = 0;
+    int behind = 0;
     bool remote = false;
     bool tag = false;
     bool current = false;

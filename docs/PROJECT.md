@@ -305,6 +305,9 @@ flowchart TB
 |---|---|
 | `vcs/GitService.*` | 异步 `git` 子进程队列、状态、diff、日志、分支、Blame、任意命令 |
 | `vcs/GitPanel.*` | Changes / Log / Blame、分支、提交、hunk 暂存、冲突解决入口 |
+| `vcs/GitBranchWidget.*` | 编辑器顶部 Git 分支控件（当前分支、领先/落后箭头、Rebased 风格弹窗入口） |
+| `vcs/GitBranchesPopup.*` | 可搜索的分支/标签树与分支操作页（检出、合并、变基、拉取/推送、比较等） |
+| `vcs/GitBranchModel.*` | 上游跟踪状态解析、分支名匹配等纯逻辑 |
 | `vcs/DiffReviewDialog.*` | Agent 改动审查、逐文件/逐 hunk 接受或回滚 |
 | `vcs/ConflictResolutionDialog.*` | Ours/Theirs/Both 冲突选择 |
 

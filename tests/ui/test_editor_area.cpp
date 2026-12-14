@@ -11,6 +11,7 @@
 #include "settings/Settings.h"
 #include "vcs/CommitGraphList.h"
 #include "vcs/DiffViewer.h"
+#include "vcs/GitBranchWidget.h"
 #include "vcs/GitPanel.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
@@ -116,6 +117,7 @@ private slots:
     void layoutManagerDialog();
     void floatingToolWindow();
     void breadcrumbUpdates();
+    void editorTopGitWidget();
     void gitCommitTreeShowsChanges();
     void diffViewerSideBySide();
     void diffTabReuse();
@@ -1591,6 +1593,84 @@ void TestEditorArea::breadcrumbUpdates()
     service.setConfigPathForTests({});
 }
 
+void TestEditorArea::editorTopGitWidget()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    QCOMPARE(runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}), 0);
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile file(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.projectTrust[QFileInfo(dir.path()).canonicalFilePath()] = QStringLiteral("trusted");
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    window.openFolderPath(dir.path());
+
+    auto* breadcrumb = window.findChild<BreadcrumbBar*>(QStringLiteral("editorBreadcrumb"));
+    QVERIFY(breadcrumb != nullptr);
+    auto* branchWidget = qobject_cast<GitBranchWidget*>(breadcrumb->trailingWidget());
+    QVERIFY(branchWidget != nullptr);
+    auto* branchName = branchWidget->findChild<QLabel*>(QStringLiteral("GitBranchName"));
+    QVERIFY(branchName != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("main"), 5000);
+
+    // The popup's Commit action reveals the left Commit tool window.
+    auto* leftArea = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
+    auto* commitPanel = window.findChild<QWidget*>(QStringLiteral("commitPanel"));
+    QVERIFY(leftArea != nullptr);
+    QVERIFY(commitPanel != nullptr);
+    leftArea->setCurrentIndex(0);
+
+    QTest::mouseClick(branchWidget, Qt::LeftButton);
+    QTest::qWait(20);
+    auto* popupTree = branchWidget->findChild<QTreeWidget*>(QStringLiteral("GitBranchesTree"));
+    QVERIFY(popupTree != nullptr);
+    QVERIFY(popupTree->window()->isVisible());
+    const std::function<QTreeWidgetItem*(QTreeWidgetItem*, const QString&)> findBranchItem =
+        [&](QTreeWidgetItem* parent, const QString& text) -> QTreeWidgetItem* {
+        if (parent->text(0) == text) {
+            return parent;
+        }
+        for (int i = 0; i < parent->childCount(); ++i) {
+            if (QTreeWidgetItem* found = findBranchItem(parent->child(i), text)) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    QTreeWidgetItem* commitItem = nullptr;
+    for (int i = 0; i < popupTree->topLevelItemCount() && !commitItem; ++i) {
+        commitItem = findBranchItem(popupTree->topLevelItem(i), QStringLiteral("Commit..."));
+    }
+    QVERIFY(commitItem != nullptr);
+    QTest::mouseClick(popupTree->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      popupTree->visualItemRect(commitItem).center());
+    QTRY_COMPARE_WITH_TIMEOUT(leftArea->currentWidget(), commitPanel, 5000);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
 void TestEditorArea::gitCommitTreeShowsChanges()
 {
     QTemporaryDir dir;
@@ -1654,6 +1734,17 @@ void TestEditorArea::gitCommitTreeShowsChanges()
     auto* branchTree = panel.findChild<QTreeWidget*>(QStringLiteral("gitBranchTree"));
     QVERIFY(branchTree != nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(branchTree->topLevelItemCount() >= 2, 5000);
+
+    // The editor-top branch widget mirrors the branch and offers the
+    // Rebased-style popup tree.
+    GitBranchWidget* branchWidget = panel.editorBranchWidget();
+    QVERIFY(branchWidget != nullptr);
+    auto* branchName = branchWidget->findChild<QLabel*>(QStringLiteral("GitBranchName"));
+    QVERIFY(branchName != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(branchName->text(), QStringLiteral("main"), 5000);
+    auto* branchesTree = branchWidget->findChild<QTreeWidget*>(QStringLiteral("GitBranchesTree"));
+    QVERIFY(branchesTree != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(branchesTree->topLevelItemCount() > 0, 5000);
 
     // Selecting a commit fills the details pane and its changed file tree.
     auto* detailsFiles = panel.findChild<QTreeWidget*>(QStringLiteral("commitDetailsFiles"));

@@ -1326,6 +1326,62 @@ QLabel#LoomBreadcrumbSegment {
 QLabel#LoomBreadcrumbSeparator {
     color: {textFaint};
 }
+QFrame#GitBranchWidget {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+}
+QFrame#GitBranchWidget:hover {
+    background: {selection};
+}
+QFrame#GitBranchWidget:disabled {
+    color: {textFaint};
+}
+QLabel#GitBranchName {
+    color: {textMuted};
+    font-size: {fontSizeLabel}px;
+}
+QLabel#GitBranchArrow {
+    color: {textFaint};
+    font-size: {fontSizeTiny}px;
+}
+QFrame#GitBranchesPopup {
+    background: {popup};
+    border: 1px solid {borderPopup};
+    border-radius: 6px;
+}
+QWidget#GitBranchesHeader {
+    background: {popup};
+}
+QLineEdit#GitBranchSearch {
+    background: transparent;
+    border: none;
+    padding: 2px 0;
+}
+QLineEdit#GitBranchSearch:focus {
+    border: none;
+}
+QTreeWidget#GitBranchesTree {
+    background: {popup};
+    border: none;
+    padding: 0 4px 4px 4px;
+}
+QTreeWidget#GitBranchesTree::item {
+    height: 24px;
+    border-radius: 4px;
+}
+QTreeWidget#GitBranchesTree::item:selected {
+    background: {selection};
+    color: {text};
+}
+QTreeWidget#GitBranchesTree::item:hover {
+    background: {hover};
+}
+QFrame#GitBranchesSeparator {
+    color: {border};
+    background: {border};
+    max-height: 1px;
+}
 QTableWidget#LoomTable {
     background: {island};
     color: {text};

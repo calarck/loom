@@ -14,6 +14,7 @@
 #include "vcs/CommitMessageDialog.h"
 #include "vcs/ConflictResolutionDialog.h"
 #include "vcs/DiffViewer.h"
+#include "vcs/GitBranchWidget.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -72,6 +73,10 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     auto* newBranchButton = iconButton(QStringLiteral("new"), tr("New Branch"), m_branchWidget);
     branchRow->addWidget(newBranchButton);
+
+    // The editor-top branch widget shares this panel's Git service so both
+    // stay in sync without a second git process queue.
+    m_editorBranchWidget = new GitBranchWidget(m_service, this);
 
     // Commit page: change tree with its diff on top, commit message and
     // actions at the bottom, mirroring IntelliJ's Commit tool window.
@@ -424,6 +429,8 @@ void GitPanel::updateAuthorLabel()
 }
 
 QWidget* GitPanel::branchWidget() const { return m_branchWidget; }
+
+GitBranchWidget* GitPanel::editorBranchWidget() const { return m_editorBranchWidget; }
 
 QWidget* GitPanel::commitWidget() const { return m_commitPage; }
 
@@ -1009,6 +1016,9 @@ void GitPanel::updateBranches(const QStringList& branches, const QString& curren
         m_branches->setCurrentIndex(index);
     }
     m_service->requestBranchTree();
+    if (m_editorBranchWidget) {
+        m_editorBranchWidget->setCurrentBranch(current);
+    }
     emit branchChanged(current);
 }
 
@@ -1036,11 +1046,14 @@ void GitPanel::updateLogRefs()
 
 void GitPanel::updateBranchTree(const QVector<GitBranchRef>& refs)
 {
+    m_branchRefs = refs;
+    if (m_editorBranchWidget) {
+        m_editorBranchWidget->setBranchRefs(refs);
+    }
     if (!m_branchTree) {
         return;
     }
 
-    m_branchRefs = refs;
     m_branchTree->clear();
 
     auto* all = new QTreeWidgetItem(m_branchTree);

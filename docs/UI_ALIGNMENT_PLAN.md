@@ -474,6 +474,13 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - 提交信息区新增 AI 生成按钮：勾选文件后可用，弹窗选择 ACP Agent 与模型，生成结果填入提交信息；受限模式下禁用。
   - Commit 工具窗口条纹图标改用 IntelliJ 的 commit 图形（圆点 + 横线），与其余工具窗口图标统一为单色 16×16。
 
+- **编辑器顶部 Git 分支控件（2026-12-14）**，参考 Rebased 的主工具栏 Git 控件：
+  - 面包屑栏右侧新增分支控件（`GitBranchWidget`），与 Git 面板共享 `GitService`：显示分支图标、当前分支名和领先/落后箭头。
+  - 点击弹出 Rebased 风格分支弹窗（`GitBranchesPopup`）：顶部搜索框与 Fetch 按钮，树中列出常用 Git 操作、Local / Remote / Tags 分组。
+  - 分支行显示上游分支与领先/落后提交数；当前分支加粗；搜索使用 IntelliJ 风格的子串/子序列匹配。
+  - 选中分支进入二级操作页：检出、从该分支新建、与当前比较 diff、与工作区比较、合并、变基、更新、推送、拉取、重命名与删除。
+  - `GitService` 的分支引用新增 upstream / ahead / behind 字段，解析独立在 `GitBranchModel` 中并有单元测试。
+
 待继续：
 
 - Diff 查看器的 hunk 导航与忽略空白选项。

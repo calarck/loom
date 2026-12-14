@@ -3,6 +3,8 @@
 
 #include "vcs/GitService.h"
 
+#include "vcs/GitBranchModel.h"
+
 #include <QProcess>
 
 #include <algorithm>
@@ -217,7 +219,8 @@ void GitService::requestLog(int maxEntries, const QString& revision)
 
 void GitService::requestBranchTree()
 {
-    enqueue({QStringLiteral("for-each-ref"), QStringLiteral("--format=%(objectname)%09%(refname)%09%(HEAD)"),
+    enqueue({QStringLiteral("for-each-ref"),
+             QStringLiteral("--format=%(objectname)%09%(refname)%09%(HEAD)%09%(upstream:short)%09%(upstream:track)"),
              QStringLiteral("refs/heads"), QStringLiteral("refs/remotes"), QStringLiteral("refs/tags")},
             [this](int code, const QByteArray& output, const QByteArray& error) {
                 if (code != 0) {
@@ -237,6 +240,11 @@ void GitService::requestBranchTree()
                     GitBranchRef ref;
                     ref.hash = QString::fromUtf8(fields.at(0));
                     ref.current = fields.at(2).trimmed() == "*";
+                    const GitUpstreamState upstream =
+                        parseUpstreamTrack(QString::fromUtf8(fields.value(3)), QString::fromUtf8(fields.value(4)));
+                    ref.upstream = upstream.upstream;
+                    ref.ahead = upstream.ahead;
+                    ref.behind = upstream.behind;
                     if (refname.startsWith(QStringLiteral("refs/heads/"))) {
                         ref.name = refname.mid(11);
                         locals.append(ref);

@@ -7,6 +7,7 @@
 
 #include <QColor>
 #include <QHash>
+#include <QPointer>
 #include <QVector>
 #include <QWidget>
 
@@ -26,6 +27,7 @@ namespace loom {
 
 class CommitGraphList;
 class DiffViewer;
+class GitBranchWidget;
 
 class GitPanel : public QWidget
 {
@@ -40,6 +42,10 @@ public:
 
     /// Branch selector shown in the tool window header, IntelliJ-style.
     QWidget* branchWidget() const;
+
+    /// Branch control for the top of the editor area, sharing this panel's
+    /// Git service. Mirrors Rebased's Git toolbar widget.
+    GitBranchWidget* editorBranchWidget() const;
 
     /// Pages mirroring IntelliJ's separate Commit and Git tool windows.
     QWidget* commitWidget() const;
@@ -89,6 +95,7 @@ private:
     QWidget* m_commitPage = nullptr;
     QWidget* m_gitPage = nullptr;
     QWidget* m_branchWidget = nullptr;
+    QPointer<GitBranchWidget> m_editorBranchWidget;
     QComboBox* m_branches = nullptr;
     QTabWidget* m_historyTabs = nullptr;
     QTreeWidget* m_changes = nullptr;

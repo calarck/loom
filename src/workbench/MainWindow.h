@@ -49,6 +49,7 @@ class CodeEditor;
 class DebugPanel;
 class DiffViewer;
 class EditorAreaContainer;
+class GitBranchWidget;
 class GitPanel;
 class LspManager;
 class McpHttpServer;
@@ -198,6 +199,7 @@ private:
     QSet<QString> m_notifiedMissingLsp;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;
+    QPointer<GitBranchWidget> m_gitBranchWidget;
     QPointer<DiffViewer> m_diffTab;
     RunPanel* m_runPanel = nullptr;
     AcpPanel* m_acpPanel = nullptr;

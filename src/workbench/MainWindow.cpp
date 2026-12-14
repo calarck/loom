@@ -27,6 +27,7 @@
 #include "terminal/TerminalPanel.h"
 #include "update/UpdateChecker.h"
 #include "vcs/DiffViewer.h"
+#include "vcs/GitBranchWidget.h"
 #include "vcs/GitPanel.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
@@ -1373,6 +1374,20 @@ void MainWindow::createCentralArea()
         m_vcsLabel->setVisible(!branch.isEmpty());
     });
     addToolTab(m_bottomTabs, m_gitPanel->gitWidget(), QStringLiteral("git"), tr("Git"));
+
+    // Rebased-style Git branch widget at the top of the editor area.
+    m_gitBranchWidget = m_gitPanel->editorBranchWidget();
+    if (m_breadcrumb && m_gitBranchWidget) {
+        m_breadcrumb->setTrailingWidget(m_gitBranchWidget);
+        connect(m_gitBranchWidget, &GitBranchWidget::openDiffRequested, this, &MainWindow::showDiff);
+        connect(m_gitBranchWidget, &GitBranchWidget::commitRequested, this, [this] {
+            if (m_commitPanel) {
+                showToolWindow(m_commitPanel);
+            }
+        });
+        connect(m_gitBranchWidget, &GitBranchWidget::statusMessage, this,
+                [this](const QString& message) { statusBar()->showMessage(message, 6000); });
+    }
 
     // Commit lives on the left like the Project tool window, matching
     // IntelliJ's default dock layout.

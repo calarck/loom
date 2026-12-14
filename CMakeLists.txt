@@ -249,6 +249,12 @@ add_library(loom_lib STATIC
     src/vcs/DiffHighlighter.h
     src/vcs/DiffViewer.cpp
     src/vcs/DiffViewer.h
+    src/vcs/GitBranchModel.cpp
+    src/vcs/GitBranchModel.h
+    src/vcs/GitBranchWidget.cpp
+    src/vcs/GitBranchWidget.h
+    src/vcs/GitBranchesPopup.cpp
+    src/vcs/GitBranchesPopup.h
     src/vcs/GitPanel.cpp
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp
@@ -482,6 +488,13 @@ add_executable(loom_git_tests
 )
 target_link_libraries(loom_git_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_git_tests COMMAND loom_git_tests)
+
+add_executable(loom_git_branch_widget_tests
+    tests/ui/test_git_branch_widget.cpp
+)
+target_link_libraries(loom_git_branch_widget_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_git_branch_widget_tests COMMAND loom_git_branch_widget_tests)
+set_tests_properties(loom_git_branch_widget_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
 add_executable(loom_node_debug_tests
     tests/ui/test_node_debug.cpp
