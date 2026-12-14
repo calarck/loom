@@ -61,6 +61,16 @@ int main(int argc, char* argv[])
         }
     }
 
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    // Let file dialogs go through the desktop portal so they use the system file chooser.
+    // The app's look is driven by the Fusion style and Loom's own stylesheet, so the
+    // platform theme only affects native dialogs and desktop integration. An explicit
+    // QT_QPA_PLATFORMTHEME from the user still wins.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME")) {
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    }
+#endif
+
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Loom"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
