@@ -332,8 +332,6 @@ private:
     QAction* m_stopAction = nullptr;
     QToolButton* m_runConfigButton = nullptr;
     QMenu* m_runConfigMenu = nullptr;
-    QSpacerItem* m_runMirrorSpacer = nullptr;
-    int m_runMirrorBaseWidth = 0;
     QAction* m_settingsAction = nullptr;
     QAction* m_searchEverywhereAction = nullptr;
     QAction* m_checkUpdatesAction = nullptr;

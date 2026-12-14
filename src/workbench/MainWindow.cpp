@@ -1003,8 +1003,8 @@ void MainWindow::createCentralArea()
     rightControlsLayout->setSpacing(2);
 
     auto* themeButton = new QToolButton(rightControls);
+    themeButton->setObjectName(QStringLiteral("mainThemeButton"));
     themeButton->setDefaultAction(m_toggleThemeAction);
-    rightControlsLayout->addWidget(themeButton);
 
 #ifndef Q_OS_MACOS
     auto* windowControls = new QWidget(rightControls);
@@ -1033,23 +1033,12 @@ void MainWindow::createCentralArea()
     m_closeButton->setAutoRaise(true);
     controlsLayout->addWidget(m_closeButton);
 
-    rightControlsLayout->addWidget(windowControls);
-
     connect(m_minimizeButton, &QToolButton::clicked, this, &QWidget::showMinimized);
     connect(m_maximizeButton, &QToolButton::clicked, this, [this] { isMaximized() ? showNormal() : showMaximized(); });
     connect(m_closeButton, &QToolButton::clicked, this, &QWidget::close);
 #endif
 
-    auto* centerGroup = new QWidget(toolbarIsland);
-    auto* centerLayout = new QHBoxLayout(centerGroup);
-    centerLayout->setContentsMargins(0, 0, 0, 0);
-    centerLayout->setSpacing(0);
-
-    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), centerGroup);
-    m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
-    m_titleLabel->setAlignment(Qt::AlignCenter);
-
-    auto* runButton = new QToolButton(centerGroup);
+    auto* runButton = new QToolButton(rightControls);
     runButton->setObjectName(QStringLiteral("mainRunButton"));
     runButton->setDefaultAction(m_runAction);
     runButton->setAutoRaise(true);
@@ -1057,7 +1046,7 @@ void MainWindow::createCentralArea()
     runButton->setIconSize(QSize(20, 20));
     runButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 
-    auto* debugButton = new QToolButton(centerGroup);
+    auto* debugButton = new QToolButton(rightControls);
     debugButton->setObjectName(QStringLiteral("mainDebugButton"));
     debugButton->setDefaultAction(m_startDebugAction);
     debugButton->setAutoRaise(true);
@@ -1065,7 +1054,7 @@ void MainWindow::createCentralArea()
     debugButton->setIconSize(QSize(20, 20));
     debugButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 
-    m_runConfigButton = new QToolButton(centerGroup);
+    m_runConfigButton = new QToolButton(rightControls);
     m_runConfigButton->setObjectName(QStringLiteral("runConfigurationButton"));
     m_runConfigButton->setAutoRaise(true);
     m_runConfigButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -1079,34 +1068,32 @@ void MainWindow::createCentralArea()
         }
     });
 
-    constexpr int kIconButtonWidth = 28;
-    constexpr int kRunGap = 30;
-    constexpr int kButtonGap = 10;
-    // Mirror the Run/Debug group on the left so the project name itself stays centred.
-    m_runMirrorBaseWidth = kRunGap + 2 * kIconButtonWidth + kButtonGap;
-    m_runMirrorSpacer = new QSpacerItem(m_runMirrorBaseWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
-    centerLayout->addSpacerItem(m_runMirrorSpacer);
-    centerLayout->addWidget(m_titleLabel);
-    centerLayout->addSpacing(kRunGap);
-    centerLayout->addWidget(runButton);
-    centerLayout->addSpacing(kButtonGap);
-    centerLayout->addWidget(debugButton);
-    centerLayout->addWidget(m_runConfigButton);
+    rightControlsLayout->addWidget(m_runConfigButton);
+    rightControlsLayout->addWidget(runButton);
+    rightControlsLayout->addSpacing(4);
+    rightControlsLayout->addWidget(debugButton);
+    rightControlsLayout->addSpacing(6);
+    rightControlsLayout->addWidget(themeButton);
+#ifndef Q_OS_MACOS
+    // Window controls stay at the far right edge.
+    rightControlsLayout->addWidget(windowControls);
+#endif
 
-#ifdef Q_OS_MACOS
-    // The native menu bar lives outside the window on macOS.
-    const int sideWidth = rightControls->sizeHint().width();
-    toolbarLayout->addItem(new QSpacerItem(sideWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum), 0, 0);
-#else
-    // IntelliJ-style single title row: menu, project name, run/debug, controls.
+#ifndef Q_OS_MACOS
+    // IntelliJ-style single title row: menu, project name, ..., controls.
     if (QMenuBar* bar = menuBar()) {
         bar->setObjectName(QStringLiteral("mainMenuBar"));
         toolbarLayout->addWidget(bar, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
     }
 #endif
-    toolbarLayout->addWidget(centerGroup, 0, 1, Qt::AlignCenter);
-    toolbarLayout->addWidget(rightControls, 0, 2, Qt::AlignRight);
-    toolbarLayout->setColumnStretch(1, 1);
+    m_titleLabel = new QLabel(QFileInfo(m_projectRoot).fileName(), toolbarIsland);
+    m_titleLabel->setObjectName(QStringLiteral("projectTitle"));
+    m_titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_titleLabel->setContentsMargins(10, 0, 0, 0);
+    toolbarLayout->addWidget(m_titleLabel, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
+
+    toolbarLayout->addWidget(rightControls, 0, 3, Qt::AlignRight);
+    toolbarLayout->setColumnStretch(2, 1);
 
     m_titleBar = toolbarIsland;
     setupWindowChrome();
@@ -1649,15 +1636,6 @@ void MainWindow::updateRunConfigurationLabel(const QString& name)
             action->setChecked(configuration.id == currentId);
             action->setToolTip(
                 QStringLiteral("%1 %2").arg(configuration.program, configuration.arguments.join(QLatin1Char(' '))));
-        }
-    }
-
-    if (m_runMirrorSpacer) {
-        const int labelWidth =
-            name.isEmpty() ? 0 : qMax(metrics.horizontalAdvance(elided) + 16, m_runConfigButton->sizeHint().width());
-        m_runMirrorSpacer->changeSize(m_runMirrorBaseWidth + labelWidth, 0, QSizePolicy::Fixed, QSizePolicy::Minimum);
-        if (QLayout* layout = m_runMirrorSpacer->layout()) {
-            layout->invalidate();
         }
     }
 }

@@ -39,6 +39,7 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
 #include <QMimeData>
 #include <QPixmap>
 #include <QProcess>
@@ -986,21 +987,37 @@ void TestEditorArea::topToolbarLayout()
     auto* title = window.findChild<QLabel*>(QStringLiteral("projectTitle"));
     auto* runButton = window.findChild<QToolButton*>(QStringLiteral("mainRunButton"));
     auto* debugButton = window.findChild<QToolButton*>(QStringLiteral("mainDebugButton"));
+    auto* themeButton = window.findChild<QToolButton*>(QStringLiteral("mainThemeButton"));
     QVERIFY(toolbar == nullptr);
     QVERIFY(title != nullptr);
     QVERIFY(runButton != nullptr);
     QVERIFY(debugButton != nullptr);
+    QVERIFY(themeButton != nullptr);
     QVERIFY(!runButton->icon().isNull());
     QVERIFY(!debugButton->icon().isNull());
 
-    const int titleCenter = title->x() + title->width() / 2;
-    const int parentCenter = title->parentWidget()->width() / 2;
-    QVERIFY2(qAbs(titleCenter - parentCenter) <= 2,
-             qPrintable(QStringLiteral("titleCenter=%1 parentCenter=%2").arg(titleCenter).arg(parentCenter)));
+    // Project name follows the Help menu.
+    QMenuBar* menuBar = window.menuBar();
+    QVERIFY(menuBar != nullptr);
+    const QPoint titleOrigin = title->mapToGlobal(QPoint(0, 0));
+    const QPoint menuEnd = menuBar->mapToGlobal(QPoint(menuBar->width(), 0));
+    QVERIFY(titleOrigin.x() >= menuEnd.x());
 
-    const int gap = runButton->x() - (title->x() + title->width());
-    QCOMPARE(gap, 30);
-    QCOMPARE(debugButton->x() - (runButton->x() + runButton->width()), 10);
+    // Run and Debug sit directly left of the theme toggle, and the window
+    // controls stay at the far right.
+    QVERIFY(runButton->x() < debugButton->x());
+    QVERIFY(debugButton->x() < themeButton->x());
+#ifndef Q_OS_MACOS
+    auto* minimizeButton = window.findChild<QToolButton*>(QStringLiteral("windowMinimize"));
+    auto* closeButton = window.findChild<QToolButton*>(QStringLiteral("windowClose"));
+    QVERIFY(minimizeButton != nullptr);
+    QVERIFY(closeButton != nullptr);
+    const int themeX = themeButton->mapTo(&window, QPoint(0, 0)).x();
+    const int minimizeX = minimizeButton->mapTo(&window, QPoint(0, 0)).x();
+    const int closeX = closeButton->mapTo(&window, QPoint(0, 0)).x();
+    QVERIFY(themeX < minimizeX);
+    QVERIFY(closeX > minimizeX);
+#endif
 }
 
 void TestEditorArea::tabMetrics()
