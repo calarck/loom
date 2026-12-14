@@ -446,8 +446,35 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - AI 面板头部压缩：Agent 选择器限宽，任务历史行在没有任务时隐藏，操作按钮统一为 24×24 图标按钮，模型/模式改用紧凑下拉。
   - 底部工具窗口合并为单一容器，默认高度为窗口的 1/6；Terminal / Run / Git / Debug 入口移到左侧条纹底部，Problems / References / Search / Notifications 收进条纹底部的“更多”菜单。
 
+- **Diff 查看器并排视图（2026-12-14）**：
+  - 新增 `DiffViewer`：Unified / Side by Side 切换，统一视图保留原始 patch。
+  - 并排视图按行对齐删除与新增（相邻的删除/新增配成 Modified 行），左右各有行号栏，垂直滚动同步，行背景使用 diff token 着色。
+  - `DiffParser` 新增 `buildSideBySideRows`，记录每行左右行号、行类型与所属 hunk。
+  - Git 面板的两处 diff 与 Diff 审查对话框都改用 `DiffViewer`；按 hunk 暂存改用 `DiffViewer::currentHunkIndex()`。
+  - 双击 Commit 工具窗口的变更文件、或 Git Log 详情中的变更文件，会在编辑器区的可复用 Diff 标签中打开完整对比。
+  - Git Log 详情的文件列表按 Git 状态着色（A/M/D/R/U）。
+  - `EditorArea` 新增 `openWidgetTab`，用于 Diff 等非编辑器辅助标签；标签关闭后按需重建。
+
+- **Git Log 工具窗口（2026-12-14）**，参考 Rebased 的 Git 工具窗口：
+  - 三分栏：分支树（Local / Remote / Tags，点击过滤日志）、提交图列表、详情面板。
+  - 提交图：按父提交关系计算 lane，绘制分支连线、提交圆点、分支/远程/标签装饰和短哈希；算法独立在 `CommitGraph` 中并有单元测试。
+  - 详情面板：提交标题、作者/日期/哈希、完整提交信息、按目录分组的变更文件树（状态着色）。
+  - 详情面板不再内嵌 diff：双击文件在编辑器查看该文件 diff，双击提交在编辑器查看完整提交 diff。
+  - `GitService` 新增父提交、分支引用、提交详情与单文件 diff 查询。
+
+- **Git 工具窗口对齐（2026-12-14）**，参考 Rebased（基于 IntelliJ 平台的 Git 客户端）：
+  - Commit 与 Git 拆分为独立工具窗口：Commit 停靠左侧（`commitPanel`），Git 停靠底部，各有条纹按钮。
+  - Commit 工具窗口重排为 IntelliJ 布局：变更区（工具栏 + 可勾选变更树）在上，提交信息、作者和提交操作在下；diff 不再内嵌预览，双击在编辑器标签中查看。
+  - 变更树保留 View staged / Stage Hunk / Stage File / Mark Resolved 操作；多 hunk 文件点击 Stage Hunk 时弹出 hunk 选择菜单。
+  - 变更树按目录分组，区分 Changes / Unversioned Files，使用 VCS token 着色；组节点可全选/全不选。
+  - 工具栏：Refresh、Rollback、Show Diff、Group by Directory、Commit Options。
+  - 提交操作支持仅提交勾选文件、Amend、Sign Off、Commit and Push，并与 `GitService` 的新参数对应。
+  - Commit 工具窗口条纹图标改用 IntelliJ 的 commit 图形（圆点 + 横线），与其余工具窗口图标统一为单色 16×16。
+
 待继续：
 
+- Diff 查看器的 hunk 导航与忽略空白选项。
+- Git Log 的提交过滤、搜索和多选比较。
 - 组件原语迁移的全部面板。
 - 对话框、欢迎页、无障碍与截图审查。
 - 参考截图（需要可运行 OpenIDEA 的机器）。

@@ -33,6 +33,7 @@ public:
 
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
+    int openWidgetTab(QWidget* page, const QString& title);
     bool saveCurrent();
     bool saveCurrentAs();
     bool maybeSaveAll();

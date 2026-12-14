@@ -5,6 +5,8 @@
 
 #include <QProcess>
 
+#include <algorithm>
+
 namespace {
 
 QString statusKind(QChar index, QChar worktree)
@@ -177,27 +179,132 @@ void GitService::requestDiff(const QString& path, bool staged)
     });
 }
 
-void GitService::requestLog(int maxEntries)
+void GitService::requestLog(int maxEntries, const QString& revision)
 {
-    enqueue({QStringLiteral("log"), QStringLiteral("--pretty=format:%h%x09%an%x09%ar%x09%s"), QStringLiteral("-n"),
-             QString::number(maxEntries)},
+    QStringList arguments{QStringLiteral("log"), QStringLiteral("--date-order"), QStringLiteral("-n"),
+                          QString::number(maxEntries), QStringLiteral("--pretty=format:%H%x1f%P%x1f%an%x1f%ar%x1f%s")};
+    if (revision.isEmpty()) {
+        arguments.append(QStringLiteral("--all"));
+    } else {
+        arguments.append(revision);
+    }
+
+    enqueue(arguments, [this](int code, const QByteArray& output, const QByteArray& error) {
+        if (code != 0) {
+            emit operationFinished(false, QString::fromUtf8(error));
+            return;
+        }
+
+        QVector<GitLogEntry> entries;
+        for (const QByteArray& line : output.split('\n')) {
+            const QList<QByteArray> fields = line.split('\x1f');
+            if (fields.size() < 5) {
+                continue;
+            }
+            GitLogEntry entry;
+            entry.hash = QString::fromUtf8(fields.at(0));
+            entry.parents = QString::fromUtf8(fields.at(1)).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            entry.author = QString::fromUtf8(fields.at(2));
+            entry.date = QString::fromUtf8(fields.at(3));
+            entry.subject = QString::fromUtf8(fields.mid(4).join('\x1f'));
+            entries.append(entry);
+        }
+        emit logReady(entries);
+    });
+}
+
+void GitService::requestBranchTree()
+{
+    enqueue({QStringLiteral("for-each-ref"), QStringLiteral("--format=%(objectname)%09%(refname)%09%(HEAD)"),
+             QStringLiteral("refs/heads"), QStringLiteral("refs/remotes"), QStringLiteral("refs/tags")},
             [this](int code, const QByteArray& output, const QByteArray& error) {
                 if (code != 0) {
                     emit operationFinished(false, QString::fromUtf8(error));
                     return;
                 }
 
-                QVector<GitLogEntry> entries;
-                for (const QByteArray& line : output.split('\n')) {
-                    const QList<QByteArray> fields = line.split('\t');
-                    if (fields.size() < 4) {
+                QVector<GitBranchRef> locals;
+                QVector<GitBranchRef> remotes;
+                QVector<GitBranchRef> tags;
+                for (const QByteArray& raw : output.split('\n')) {
+                    const QList<QByteArray> fields = raw.split('\t');
+                    if (fields.size() < 3) {
                         continue;
                     }
-                    entries.append(GitLogEntry{QString::fromUtf8(fields.at(0)), QString::fromUtf8(fields.at(1)),
-                                               QString::fromUtf8(fields.at(2)),
-                                               QString::fromUtf8(fields.mid(3).join('\t'))});
+                    const QString refname = QString::fromUtf8(fields.at(1));
+                    GitBranchRef ref;
+                    ref.hash = QString::fromUtf8(fields.at(0));
+                    ref.current = fields.at(2).trimmed() == "*";
+                    if (refname.startsWith(QStringLiteral("refs/heads/"))) {
+                        ref.name = refname.mid(11);
+                        locals.append(ref);
+                    } else if (refname.startsWith(QStringLiteral("refs/remotes/"))) {
+                        ref.name = refname.mid(13);
+                        ref.remote = true;
+                        if (!ref.name.endsWith(QStringLiteral("/HEAD"))) {
+                            remotes.append(ref);
+                        }
+                    } else if (refname.startsWith(QStringLiteral("refs/tags/"))) {
+                        ref.name = refname.mid(10);
+                        ref.tag = true;
+                        tags.append(ref);
+                    }
                 }
-                emit logReady(entries);
+
+                const auto byName = [](const GitBranchRef& left, const GitBranchRef& right) {
+                    return left.name.localeAwareCompare(right.name) < 0;
+                };
+                std::sort(locals.begin(), locals.end(), byName);
+                std::sort(remotes.begin(), remotes.end(), byName);
+                std::sort(tags.begin(), tags.end(), byName);
+                emit branchTreeReady(locals + remotes + tags);
+            });
+}
+
+void GitService::requestCommitDetails(const QString& hash)
+{
+    enqueue({QStringLiteral("show"), QStringLiteral("-s"), QStringLiteral("--format=%H%x1f%an%x1f%ar%x1f%B"), hash},
+            [this, hash](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error).trimmed());
+                    return;
+                }
+
+                const QList<QByteArray> fields = output.split('\x1f');
+                GitCommitDetails details;
+                details.hash = QString::fromUtf8(fields.value(0));
+                details.author = QString::fromUtf8(fields.value(1));
+                details.date = QString::fromUtf8(fields.value(2));
+                details.message = QString::fromUtf8(fields.mid(3).join('\x1f')).trimmed();
+
+                enqueue({QStringLiteral("show"), QStringLiteral("--first-parent"), QStringLiteral("--name-status"),
+                         QStringLiteral("--format="), hash},
+                        [this, details](int fileCode, const QByteArray& files, const QByteArray& fileError) mutable {
+                            if (fileCode != 0) {
+                                emit operationFinished(false, QString::fromUtf8(fileError).trimmed());
+                                return;
+                            }
+                            for (const QByteArray& raw : files.split('\n')) {
+                                const QList<QByteArray> columns = raw.split('\t');
+                                if (columns.size() < 2) {
+                                    continue;
+                                }
+                                GitChangedFile file;
+                                file.status = QString::fromUtf8(columns.at(0).left(1));
+                                file.path = QString::fromUtf8(columns.last());
+                                details.files.append(file);
+                            }
+                            emit commitDetailsReady(details);
+                        });
+            });
+}
+
+void GitService::requestCommitFileDiff(const QString& hash, const QString& path)
+{
+    enqueue({QStringLiteral("show"), QStringLiteral("--first-parent"), QStringLiteral("--no-color"),
+             QStringLiteral("--format="), hash, QStringLiteral("--"), path},
+            [this, hash, path](int code, const QByteArray& output, const QByteArray& error) {
+                emit commitFileDiffReady(hash, path, code == 0 ? QString::fromUtf8(output) : QString::fromUtf8(error));
             });
 }
 
@@ -233,7 +340,10 @@ void GitService::requestBranches()
 
 void GitService::requestCommitDiff(const QString& hash)
 {
-    enqueue({QStringLiteral("show"), QStringLiteral("--no-color"), QStringLiteral("--format="), hash},
+    // --first-parent keeps merge commits readable: plain `git show` on a
+    // merge prints a combined diff that is often empty.
+    enqueue({QStringLiteral("show"), QStringLiteral("--first-parent"), QStringLiteral("--no-color"),
+             QStringLiteral("--format="), hash},
             [this, hash](int code, const QByteArray& output, const QByteArray& error) {
                 emit commitDiffReady(hash, code == 0 ? QString::fromUtf8(output) : QString::fromUtf8(error));
             });
@@ -328,22 +438,53 @@ void GitService::stageAll()
             });
 }
 
-void GitService::commit(const QString& message)
+void GitService::commit(const QString& message, const QStringList& paths, bool amend, bool signOff, bool push)
 {
-    enqueue({QStringLiteral("add"), QStringLiteral("-A")}, [this, message](int code, const QByteArray&,
-                                                                           const QByteArray& error) {
-        if (code != 0) {
-            emit operationFinished(false, QString::fromUtf8(error));
-            return;
+    const auto doCommit = [this, message, paths, amend, signOff, push] {
+        QStringList arguments{QStringLiteral("commit"), QStringLiteral("-m"), message};
+        if (amend) {
+            arguments.append(QStringLiteral("--amend"));
+        }
+        if (signOff) {
+            arguments.append(QStringLiteral("--signoff"));
+        }
+        if (!paths.isEmpty()) {
+            arguments.append(QStringLiteral("--"));
+            arguments.append(paths);
         }
 
-        enqueue({QStringLiteral("commit"), QStringLiteral("-m"), message}, [this](int commitCode, const QByteArray&,
-                                                                                  const QByteArray& commitError) {
-            emit operationFinished(commitCode == 0, commitCode == 0 ? tr("Committed") : QString::fromUtf8(commitError));
-            if (commitCode == 0) {
-                refreshStatus();
+        enqueue(arguments, [this, push](int commitCode, const QByteArray&, const QByteArray& commitError) {
+            if (commitCode != 0) {
+                emit operationFinished(false, QString::fromUtf8(commitError).trimmed());
+                return;
             }
+
+            if (!push) {
+                emit operationFinished(true, tr("Committed"));
+                refreshStatus();
+                return;
+            }
+
+            enqueue({QStringLiteral("push")}, [this](int pushCode, const QByteArray&, const QByteArray& pushError) {
+                emit operationFinished(pushCode == 0, pushCode == 0 ? tr("Committed and pushed")
+                                                                    : QString::fromUtf8(pushError).trimmed());
+                refreshStatus();
+            });
         });
+    };
+
+    QStringList addArguments{QStringLiteral("add"), QStringLiteral("-A")};
+    if (!paths.isEmpty()) {
+        addArguments.append(QStringLiteral("--"));
+        addArguments.append(paths);
+    }
+
+    enqueue(addArguments, [this, doCommit](int code, const QByteArray&, const QByteArray& error) {
+        if (code != 0) {
+            emit operationFinished(false, QString::fromUtf8(error).trimmed());
+            return;
+        }
+        doCommit();
     });
 }
 

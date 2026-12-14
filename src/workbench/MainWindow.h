@@ -11,6 +11,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPair>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 
@@ -46,6 +47,7 @@ class ActionRegistry;
 class BreadcrumbBar;
 class CodeEditor;
 class DebugPanel;
+class DiffViewer;
 class EditorAreaContainer;
 class GitPanel;
 class LspManager;
@@ -68,6 +70,8 @@ public:
     ~MainWindow() override;
     void openPath(const QString& path);
     void openFolderPath(const QString& path);
+    /// Show a unified or side-by-side diff in a reusable editor tab.
+    void showDiff(const QString& title, const QString& diff);
     void applyTheme(Theme::Variant variant);
     void saveToolWindowLayoutAs(const QString& name);
     void restoreToolWindowLayout(const QString& name);
@@ -194,6 +198,7 @@ private:
     QSet<QString> m_notifiedMissingLsp;
     TerminalPanel* m_terminal = nullptr;
     GitPanel* m_gitPanel = nullptr;
+    QPointer<DiffViewer> m_diffTab;
     RunPanel* m_runPanel = nullptr;
     AcpPanel* m_acpPanel = nullptr;
     DebugPanel* m_debugPanel = nullptr;
@@ -261,10 +266,12 @@ private:
     bool m_bottomCollapsed = false;
     QWidget* m_projectPanel = nullptr;
     QWidget* m_structurePanel = nullptr;
+    QWidget* m_commitPanel = nullptr;
     QWidget* m_assistantPanel = nullptr;
     QWidget* m_mcpPanel = nullptr;
     QToolButton* m_projectStripeButton = nullptr;
     QToolButton* m_structureStripeButton = nullptr;
+    QToolButton* m_commitStripeButton = nullptr;
     QToolButton* m_gitStripeButton = nullptr;
     QToolButton* m_terminalStripeButton = nullptr;
     QToolButton* m_runStripeButton = nullptr;

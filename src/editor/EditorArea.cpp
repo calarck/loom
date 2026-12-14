@@ -393,6 +393,23 @@ CodeEditor* EditorArea::newDocument()
     return createEditor(QString(), QString(), QStringLiteral("LF"), tr("Untitled %1").arg(m_untitledCounter));
 }
 
+int EditorArea::openWidgetTab(QWidget* page, const QString& title)
+{
+    if (!page) {
+        return -1;
+    }
+
+    int index = indexOf(page);
+    if (index < 0) {
+        index = addTab(page, title);
+    } else {
+        setTabText(index, title);
+    }
+    setCurrentIndex(index);
+    emit currentDocumentChanged();
+    return index;
+}
+
 CodeEditor* EditorArea::openFile(const QString& path, QString* errorMessage)
 {
     const QString absolutePath = QFileInfo(path).absoluteFilePath();

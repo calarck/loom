@@ -239,8 +239,14 @@ add_library(loom_lib STATIC
     src/terminal/VtScreen.h
     src/update/UpdateChecker.cpp
     src/update/UpdateChecker.h
+    src/vcs/CommitGraph.cpp
+    src/vcs/CommitGraph.h
+    src/vcs/CommitGraphList.cpp
+    src/vcs/CommitGraphList.h
     src/vcs/DiffHighlighter.cpp
     src/vcs/DiffHighlighter.h
+    src/vcs/DiffViewer.cpp
+    src/vcs/DiffViewer.h
     src/vcs/GitPanel.cpp
     src/vcs/GitPanel.h
     src/vcs/GitService.cpp

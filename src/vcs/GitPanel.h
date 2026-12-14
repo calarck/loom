@@ -5,21 +5,27 @@
 
 #include "vcs/GitService.h"
 
+#include <QColor>
+#include <QHash>
 #include <QVector>
 #include <QWidget>
 
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QEvent;
 class QLabel;
-class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QTabWidget;
+class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace loom {
 
-class DiffHighlighter;
+class CommitGraphList;
+class DiffViewer;
 
 class GitPanel : public QWidget
 {
@@ -34,8 +40,13 @@ public:
     /// Branch selector shown in the tool window header, IntelliJ-style.
     QWidget* branchWidget() const;
 
+    /// Pages mirroring IntelliJ's separate Commit and Git tool windows.
+    QWidget* commitWidget() const;
+    QWidget* gitWidget() const;
+
 signals:
-    void openFileRequested(const QString& path);
+    /// Show a full diff in the editor area.
+    void openDiffRequested(const QString& title, const QString& diff);
     void branchChanged(const QString& branch);
 
 protected:
@@ -48,32 +59,64 @@ private:
     void stageSelectedHunk();
     void stageSelectedFile();
     void markResolved();
+    void rebuildChangesTree();
+    void onChangesItemChanged(QTreeWidgetItem* item, int column);
+    void commitSelected(bool push);
+    void rollbackSelected();
+    void updateCommitSummary();
+    void updateAuthorLabel();
+    QStringList checkedPaths() const;
+    QStringList selectedPaths() const;
+    QColor colorForKind(const QString& kind) const;
+    QColor colorForStatusCode(const QString& status) const;
     void updateStatus(const GitStatus& status);
     void updateBranches(const QStringList& branches, const QString& current);
     void updateLog(const QVector<GitLogEntry>& entries);
+    void updateLogRefs();
+    void updateBranchTree(const QVector<GitBranchRef>& refs);
+    void updateCommitDetails(const GitCommitDetails& details);
     void checkoutSelectedBranch();
     void createBranch();
-    void showSelectedCommit();
 
     GitService* m_service = nullptr;
     QLabel* m_messageLabel = nullptr;
+    QWidget* m_commitPage = nullptr;
+    QWidget* m_gitPage = nullptr;
     QWidget* m_branchWidget = nullptr;
     QComboBox* m_branches = nullptr;
-    QTabWidget* m_tabs = nullptr;
-    QListWidget* m_changes = nullptr;
-    QPlainTextEdit* m_diff = nullptr;
-    QListWidget* m_logList = nullptr;
-    QPlainTextEdit* m_logDiff = nullptr;
+    QTabWidget* m_historyTabs = nullptr;
+    QTreeWidget* m_changes = nullptr;
+    DiffViewer* m_diff = nullptr;
+    CommitGraphList* m_commitGraph = nullptr;
+    QTreeWidget* m_branchTree = nullptr;
+    QLabel* m_commitSubject = nullptr;
+    QLabel* m_commitMeta = nullptr;
+    QPlainTextEdit* m_commitMessageView = nullptr;
+    QTreeWidget* m_commitFiles = nullptr;
     QPlainTextEdit* m_blameView = nullptr;
-    DiffHighlighter* m_diffHighlighter = nullptr;
-    DiffHighlighter* m_logDiffHighlighter = nullptr;
     QCheckBox* m_stagedCheck = nullptr;
-    QLineEdit* m_commitMessage = nullptr;
+    QPlainTextEdit* m_commitMessage = nullptr;
+    QLabel* m_commitSummary = nullptr;
+    QLabel* m_authorLabel = nullptr;
+    QAction* m_amendAction = nullptr;
+    QAction* m_signOffAction = nullptr;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
+    QVector<GitBranchRef> m_branchRefs;
+    QHash<QString, bool> m_included;
+    QString m_commitDetailsHash;
+    QString m_pendingDiffPath;
+    QString m_pendingCommitDiffHash;
+    QString m_pendingCommitDiffPath;
+    QString m_pendingCommitDiffOpenHash;
+    QString m_authorName;
+    QString m_authorEmail;
     QString m_currentBranch;
     QString m_currentDiffPath;
     bool m_currentDiffStaged = false;
+    bool m_commitPending = false;
+    bool m_groupByDirectory = true;
+    bool m_updatingTree = false;
 };
 
 } // namespace loom

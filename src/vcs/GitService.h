@@ -37,6 +37,31 @@ struct GitLogEntry
     QString author;
     QString date;
     QString subject;
+    QStringList parents;
+};
+
+struct GitBranchRef
+{
+    QString name;
+    QString hash;
+    bool remote = false;
+    bool tag = false;
+    bool current = false;
+};
+
+struct GitChangedFile
+{
+    QString status;
+    QString path;
+};
+
+struct GitCommitDetails
+{
+    QString hash;
+    QString author;
+    QString date;
+    QString message;
+    QVector<GitChangedFile> files;
 };
 
 struct GitBlameLine
@@ -62,15 +87,27 @@ public:
 
     void refreshStatus();
     void requestDiff(const QString& path, bool staged = false);
-    void requestLog(int maxEntries = 100);
+    /// Load the commit list. An empty revision loads every ref ("--all"),
+    /// otherwise only the given branch, remote branch or tag.
+    void requestLog(int maxEntries = 100, const QString& revision = {});
     void requestBranches();
+    /// Local, remote and tag refs grouped for the log's branch tree.
+    void requestBranchTree();
     void requestCommitDiff(const QString& hash);
+    /// Commit metadata, message and changed files for the details panel.
+    void requestCommitDetails(const QString& hash);
+    /// Diff of one file inside a commit.
+    void requestCommitFileDiff(const QString& hash, const QString& path);
     void requestBlame(const QString& path);
     void checkoutBranch(const QString& branch);
     void createBranch(const QString& branch);
     void deleteBranch(const QString& branch);
     void stageAll();
-    void commit(const QString& message);
+    /// Commit the selected paths. Empty paths keep the legacy behaviour of
+    /// committing every change. Amend and sign-off map to the matching git
+    /// commit options; push runs after a successful commit.
+    void commit(const QString& message, const QStringList& paths = {}, bool amend = false, bool signOff = false,
+                bool push = false);
 
     using CommandCallback = std::function<void(int exitCode, const QByteArray& output, const QByteArray& error)>;
     void runCommand(const QStringList& arguments, CommandCallback callback);
@@ -81,7 +118,10 @@ signals:
     void diffReady(const QString& path, const QString& diff);
     void logReady(const QVector<GitLogEntry>& entries);
     void branchesReady(const QStringList& branches, const QString& current);
+    void branchTreeReady(const QVector<GitBranchRef>& refs);
     void commitDiffReady(const QString& hash, const QString& diff);
+    void commitDetailsReady(const GitCommitDetails& details);
+    void commitFileDiffReady(const QString& hash, const QString& path, const QString& diff);
     void blameReady(const QString& path, const QVector<GitBlameLine>& lines);
     void operationFinished(bool success, const QString& message);
 

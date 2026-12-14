@@ -23,6 +23,8 @@
         <file alias="close_dark.svg">icons/expui/close_dark.svg</file>
         <file alias="commit.svg">icons/expui/commit.svg</file>
         <file alias="commit_dark.svg">icons/expui/commit_dark.svg</file>
+        <file alias="commitToolwindow.svg">icons/expui/commitToolwindow.svg</file>
+        <file alias="commitToolwindow_dark.svg">icons/expui/commitToolwindow_dark.svg</file>
         <file alias="debug.svg">icons/expui/debug.svg</file>
         <file alias="debug_dark.svg">icons/expui/debug_dark.svg</file>
         <file alias="down.svg">icons/expui/down.svg</file>

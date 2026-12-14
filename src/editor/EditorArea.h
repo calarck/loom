@@ -56,6 +56,10 @@ public:
     CodeEditor* newDocument();
     CodeEditor* openFile(const QString& path, QString* errorMessage = nullptr);
 
+    /// Add or activate a non-editor tab, such as a diff viewer. Reusing the
+    /// same page updates its title instead of opening a second tab.
+    int openWidgetTab(QWidget* page, const QString& title);
+
     bool saveCurrent();
     bool saveCurrentAs();
     bool saveDocumentTo(CodeEditor* editor, const QString& path);

@@ -26,6 +26,7 @@
 #include "settings/Settings.h"
 #include "terminal/TerminalPanel.h"
 #include "update/UpdateChecker.h"
+#include "vcs/DiffViewer.h"
 #include "vcs/GitPanel.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
@@ -786,7 +787,7 @@ void MainWindow::createActions()
         if (path.isEmpty()) {
             return;
         }
-        showToolWindow(m_gitPanel);
+        showToolWindow(m_gitPanel->gitWidget());
         m_gitPanel->showBlame(path);
     });
 
@@ -1128,6 +1129,8 @@ void MainWindow::createCentralArea()
     m_projectStripeButton->setObjectName(QStringLiteral("projectStripeButton"));
     m_structureStripeButton = createStripeButton(QStringLiteral("structure"), tr("Structure"), leftStripe);
     m_structureStripeButton->setObjectName(QStringLiteral("structureStripeButton"));
+    m_commitStripeButton = createStripeButton(QStringLiteral("commit"), tr("Commit"), leftStripe);
+    m_commitStripeButton->setObjectName(QStringLiteral("commitStripeButton"));
     m_gitStripeButton = createStripeButton(QStringLiteral("git"), tr("Git"), leftStripe);
     m_gitStripeButton->setObjectName(QStringLiteral("gitStripeButton"));
     m_terminalStripeButton = createStripeButton(QStringLiteral("terminal"), tr("Terminal"), leftStripe);
@@ -1139,6 +1142,7 @@ void MainWindow::createCentralArea()
     leftStripeLayout->addWidget(m_projectStripeButton);
     leftStripeLayout->addWidget(m_structureStripeButton);
     leftStripeLayout->addStretch(1);
+    leftStripeLayout->addWidget(m_commitStripeButton);
     leftStripeLayout->addWidget(m_gitStripeButton);
     leftStripeLayout->addWidget(m_terminalStripeButton);
     leftStripeLayout->addWidget(m_runStripeButton);
@@ -1360,7 +1364,7 @@ void MainWindow::createCentralArea()
     addToolTab(m_bottomTabs, m_runPanel, QStringLiteral("run"), tr("Run"));
 
     m_gitPanel = new GitPanel(m_bottomTabs);
-    connect(m_gitPanel, &GitPanel::openFileRequested, this, &MainWindow::openPath);
+    connect(m_gitPanel, &GitPanel::openDiffRequested, this, &MainWindow::showDiff);
     connect(m_gitPanel, &GitPanel::branchChanged, this, [this](const QString& branch) {
         if (!m_vcsLabel) {
             return;
@@ -1368,7 +1372,31 @@ void MainWindow::createCentralArea()
         m_vcsLabel->setText(branch.isEmpty() ? QString() : tr("Git: %1").arg(branch));
         m_vcsLabel->setVisible(!branch.isEmpty());
     });
-    addToolTab(m_bottomTabs, m_gitPanel, QStringLiteral("git"), tr("Git"));
+    addToolTab(m_bottomTabs, m_gitPanel->gitWidget(), QStringLiteral("git"), tr("Git"));
+
+    // Commit lives on the left like the Project tool window, matching
+    // IntelliJ's default dock layout.
+    auto* commitIsland = makeIsland();
+    auto* commitIslandLayout = new QVBoxLayout(commitIsland);
+    commitIslandLayout->setContentsMargins(0, 0, 0, 0);
+    commitIslandLayout->setSpacing(0);
+    auto* commitHeader = new ToolWindowHeader(QStringLiteral("commit"), tr("Commit"), commitIsland);
+    commitHeader->setMaximizeVisible(false);
+    commitHeader->setHideVisible(false);
+    commitIslandLayout->addWidget(commitHeader);
+    connect(commitHeader, &ToolWindowHeader::hideRequested, this, [this] {
+        if (m_leftTopArea) {
+            m_leftTopArea->hide();
+        }
+        updateStripeState();
+    });
+    connect(commitHeader, &ToolWindowHeader::maximizeRequested, this, [this, commitIsland, commitHeader] {
+        toggleMaximizeToolWindow(m_leftTopArea, commitIsland, commitHeader);
+    });
+    commitIslandLayout->addWidget(m_gitPanel->commitWidget(), 1);
+    commitIsland->setObjectName(QStringLiteral("commitPanel"));
+    m_leftTopArea->addWidget(commitIsland);
+    m_commitPanel = commitIsland;
 
     // IntelliJ keeps the branch widget in the tool window header; for the
     // bottom tab group that header is the tab bar, so dock it there and show
@@ -1377,7 +1405,8 @@ void MainWindow::createCentralArea()
         m_bottomTabs->setCornerWidget(branchWidget, Qt::TopRightCorner);
         const auto updateBranchWidget = [this] {
             if (QWidget* branch = m_gitPanel ? m_gitPanel->branchWidget() : nullptr) {
-                branch->setVisible(m_bottomTabs->currentWidget() == m_gitPanel);
+                const QWidget* current = m_bottomTabs ? m_bottomTabs->currentWidget() : nullptr;
+                branch->setVisible(m_gitPanel && current == m_gitPanel->gitWidget());
             }
         };
         connect(m_bottomTabs, &QTabWidget::currentChanged, this, updateBranchWidget);
@@ -1574,7 +1603,6 @@ void MainWindow::createCentralArea()
     if (auto* bottom = qobject_cast<ToolWindowTabWidget*>(m_bottomTabs)) {
         connect(bottom, &ToolWindowTabWidget::toolWindowDropped, this, handleToolWindowDrop);
     }
-    connect(m_gitStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_gitPanel); });
     connect(m_terminalStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_terminal); });
     connect(m_runStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_runPanel); });
     connect(m_debugStripeButton, &QToolButton::clicked, this, [this] { showToolWindow(m_debugPanel); });
@@ -1723,6 +1751,20 @@ void MainWindow::openPath(const QString& path)
     settings.lastFile = path;
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();
+}
+
+void MainWindow::showDiff(const QString& title, const QString& diff)
+{
+    if (!m_editorArea) {
+        return;
+    }
+
+    if (!m_diffTab) {
+        m_diffTab = new DiffViewer(m_editorArea->activeArea());
+        m_diffTab->setObjectName(QStringLiteral("editorDiffTab"));
+    }
+    m_diffTab->setDiff(diff);
+    m_editorArea->openWidgetTab(m_diffTab, tr("Diff: %1").arg(title));
 }
 
 void MainWindow::openProjectIndex(const QModelIndex& index)
@@ -3439,9 +3481,13 @@ void MainWindow::rebuildRecentProjectsMenu()
 QToolButton* MainWindow::createStripeButton(const QString& id, const QString& text, QWidget* parent)
 {
     auto* button = new StripeButton(id, parent);
+    // The Commit tool window uses the IntelliJ commit glyph (a dot on a
+    // line); "commit" itself stays the checkmark used by commit actions.
     const QString iconName = id == QStringLiteral("assistant")
                                  ? QStringLiteral("ai")
-                                 : (id == QStringLiteral("project") ? QStringLiteral("folder") : id);
+                                 : (id == QStringLiteral("project")
+                                        ? QStringLiteral("folder")
+                                        : (id == QStringLiteral("commit") ? QStringLiteral("commitToolwindow") : id));
     button->setIcon(IconRegistry::instance().icon(iconName));
     button->setIconSize(QSize(16, 16));
     button->setToolTip(text);
@@ -3463,6 +3509,10 @@ void MainWindow::setupSideToolWindows()
          QStringLiteral("right")},
         {QStringLiteral("mcp"), tr("MCP"), m_mcpPanel, m_mcpStripeButton, m_rightBottomArea, nullptr,
          QStringLiteral("right-split")},
+        {QStringLiteral("commit"), tr("Commit"), m_commitPanel, m_commitStripeButton, m_leftTopArea, nullptr,
+         QStringLiteral("left")},
+        {QStringLiteral("git"), tr("Git"), m_gitPanel ? m_gitPanel->gitWidget() : nullptr, m_gitStripeButton, nullptr,
+         m_bottomTabs, QStringLiteral("bottom")},
     };
 
     for (SideToolWindowEntry& entry : m_sideToolWindows) {
@@ -3678,6 +3728,8 @@ MainWindow::SideToolWindowEntry* MainWindow::ensureToolWindowEntry(const QString
             entry.panel = page;
             if (id == QStringLiteral("git")) {
                 entry.button = m_gitStripeButton;
+            } else if (id == QStringLiteral("commit")) {
+                entry.button = m_commitStripeButton;
             }
             entry.tabs = tabs;
             entry.anchor = anchorForTabs(tabs);
@@ -4144,7 +4196,10 @@ void MainWindow::updateStripeState()
         }
     };
     if (m_gitStripeButton && !sideEntry(QStringLiteral("git"))) {
-        setBottomButtonChecked(m_gitStripeButton, m_gitPanel);
+        setBottomButtonChecked(m_gitStripeButton, m_gitPanel ? m_gitPanel->gitWidget() : nullptr);
+    }
+    if (m_commitStripeButton && !sideEntry(QStringLiteral("commit"))) {
+        setBottomButtonChecked(m_commitStripeButton, m_gitPanel ? m_gitPanel->commitWidget() : nullptr);
     }
     setBottomButtonChecked(m_terminalStripeButton, m_terminal);
     setBottomButtonChecked(m_runStripeButton, m_runPanel);

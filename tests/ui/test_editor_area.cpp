@@ -9,6 +9,9 @@
 #include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
 #include "settings/Settings.h"
+#include "vcs/CommitGraphList.h"
+#include "vcs/DiffViewer.h"
+#include "vcs/GitPanel.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
 #include "workbench/IconRegistry.h"
@@ -37,6 +40,7 @@
 #include <QListWidget>
 #include <QMimeData>
 #include <QPixmap>
+#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -112,6 +116,10 @@ private slots:
     void layoutManagerDialog();
     void floatingToolWindow();
     void breadcrumbUpdates();
+    void gitCommitTreeShowsChanges();
+    void diffViewerSideBySide();
+    void diffTabReuse();
+    void diffOpensInEditorTab();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -1182,6 +1190,15 @@ void TestEditorArea::bottomToolWindowCollapses()
     clickAndCheck(QStringLiteral("debugStripeButton"), QStringLiteral("Debug"));
     clickAndCheck(QStringLiteral("gitStripeButton"), QStringLiteral("Git"));
 
+    auto* commitButton = window.findChild<QToolButton*>(QStringLiteral("commitStripeButton"));
+    auto* leftArea = window.findChild<QStackedWidget*>(QStringLiteral("leftToolArea"));
+    QVERIFY(commitButton != nullptr);
+    QVERIFY(leftArea != nullptr);
+    commitButton->click();
+    QTest::qWait(20);
+    QVERIFY(leftArea->currentWidget() != nullptr);
+    QCOMPARE(leftArea->currentWidget()->objectName(), QStringLiteral("commitPanel"));
+
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
 }
@@ -1568,6 +1585,164 @@ void TestEditorArea::breadcrumbUpdates()
     QCOMPARE(labels.last()->text(), QStringLiteral("sample.py"));
 
     QTest::qWait(100);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::gitCommitTreeShowsChanges()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+
+    QCOMPARE(runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}), 0);
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+
+    QFile file(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+
+    QVERIFY(file.open(QIODevice::Append));
+    file.write("b\n");
+    file.close();
+
+    // Build a branch and a merge so the graph has more than one lane.
+    runGit({QStringLiteral("checkout"), QStringLiteral("-b"), QStringLiteral("feature")});
+    QFile featureFile(dir.filePath(QStringLiteral("f.txt")));
+    QVERIFY(featureFile.open(QIODevice::WriteOnly));
+    featureFile.write("f\n");
+    featureFile.close();
+    runGit({QStringLiteral("add"), QStringLiteral("f.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("feature work")});
+    runGit({QStringLiteral("checkout"), QStringLiteral("main")});
+    QFile mainFile(dir.filePath(QStringLiteral("m.txt")));
+    QVERIFY(mainFile.open(QIODevice::WriteOnly));
+    mainFile.write("m\n");
+    mainFile.close();
+    runGit({QStringLiteral("add"), QStringLiteral("m.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("main work")});
+    runGit({QStringLiteral("merge"), QStringLiteral("--no-ff"), QStringLiteral("feature"), QStringLiteral("-m"),
+            QStringLiteral("merge feature")});
+
+    GitPanel panel;
+    panel.setRepositoryRoot(dir.path());
+
+    auto* tree = panel.findChild<QTreeWidget*>(QStringLiteral("gitChangesTree"));
+    QVERIFY(tree != nullptr);
+    QCOMPARE(tree->columnCount(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(tree->topLevelItemCount() > 0, 5000);
+    QVERIFY(tree->topLevelItem(0)->childCount() > 0);
+    QCOMPARE(tree->topLevelItem(0)->child(0)->checkState(0), Qt::Checked);
+
+    auto* graph = panel.findChild<CommitGraphList*>(QStringLiteral("gitCommitGraph"));
+    QVERIFY(graph != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(graph->entryCount() >= 4, 5000);
+
+    auto* branchTree = panel.findChild<QTreeWidget*>(QStringLiteral("gitBranchTree"));
+    QVERIFY(branchTree != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(branchTree->topLevelItemCount() >= 2, 5000);
+
+    // Selecting a commit fills the details pane and its changed file tree.
+    auto* detailsFiles = panel.findChild<QTreeWidget*>(QStringLiteral("commitDetailsFiles"));
+    auto* detailsMeta = panel.findChild<QLabel*>(QStringLiteral("commitDetailsMeta"));
+    QVERIFY(detailsFiles != nullptr);
+    QVERIFY(detailsMeta != nullptr);
+    graph->setFocus();
+    QTest::keyClick(graph, Qt::Key_Down);
+    QTRY_VERIFY_WITH_TIMEOUT(!detailsMeta->text().isEmpty(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(detailsFiles->topLevelItemCount() > 0, 5000);
+    QVERIFY(detailsFiles->topLevelItem(0)->childCount() > 0);
+}
+
+void TestEditorArea::diffViewerSideBySide()
+{
+    DiffViewer viewer;
+    viewer.setDiff(QStringLiteral("diff --git a/a.txt b/a.txt\n"
+                                  "--- a/a.txt\n"
+                                  "+++ b/a.txt\n"
+                                  "@@ -1,2 +1,2 @@\n"
+                                  " keep\n"
+                                  "-old\n"
+                                  "+new\n"));
+
+    auto* unified = viewer.findChild<QPlainTextEdit*>(QStringLiteral("diffUnifiedPane"));
+    auto* left = viewer.findChild<QPlainTextEdit*>(QStringLiteral("diffLeftPane"));
+    auto* right = viewer.findChild<QPlainTextEdit*>(QStringLiteral("diffRightPane"));
+    auto* sideButton = viewer.findChild<QToolButton*>(QStringLiteral("diffSideBySideButton"));
+    QVERIFY(unified != nullptr);
+    QVERIFY(left != nullptr);
+    QVERIFY(right != nullptr);
+    QVERIFY(sideButton != nullptr);
+
+    QVERIFY(!viewer.isSideBySide());
+    QVERIFY(unified->toPlainText().contains(QStringLiteral("-old")));
+
+    sideButton->click();
+    QVERIFY(viewer.isSideBySide());
+    QCOMPARE(left->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nold"));
+    QCOMPARE(right->toPlainText(), QStringLiteral("a.txt\n@@ -1,2 +1,2 @@\nkeep\nnew"));
+}
+
+void TestEditorArea::diffTabReuse()
+{
+    EditorAreaContainer area;
+    auto* page = new QWidget;
+    const int index = area.openWidgetTab(page, QStringLiteral("Diff: a.txt"));
+    QCOMPARE(index, 0);
+    QCOMPARE(area.activeArea()->count(), 1);
+    QCOMPARE(area.currentTabText(), QStringLiteral("Diff: a.txt"));
+
+    area.openWidgetTab(page, QStringLiteral("Diff: b.txt"));
+    QCOMPARE(area.activeArea()->count(), 1);
+    QCOMPARE(area.currentTabText(), QStringLiteral("Diff: b.txt"));
+
+    area.activeArea()->closeTab(0);
+    QCOMPARE(area.activeArea()->count(), 0);
+}
+
+void TestEditorArea::diffOpensInEditorTab()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = configDir.path();
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    const QString diff = QStringLiteral("diff --git a/a.txt b/a.txt\n"
+                                        "--- a/a.txt\n"
+                                        "+++ b/a.txt\n"
+                                        "@@ -1 +1 @@\n"
+                                        "-old\n"
+                                        "+new\n");
+    window.showDiff(QStringLiteral("a.txt"), diff);
+
+    auto* viewer = window.findChild<DiffViewer*>(QStringLiteral("editorDiffTab"));
+    auto* editorArea = window.findChild<EditorAreaContainer*>(QStringLiteral("editorArea"));
+    QVERIFY(viewer != nullptr);
+    QVERIFY(editorArea != nullptr);
+    QVERIFY(viewer->diff().contains(QStringLiteral("-old")));
+    QCOMPARE(editorArea->currentTabText(), QStringLiteral("Diff: a.txt"));
+
+    window.showDiff(QStringLiteral("b.txt"), diff);
+    QCOMPARE(window.findChild<DiffViewer*>(QStringLiteral("editorDiffTab")), viewer);
+    QCOMPARE(editorArea->currentTabText(), QStringLiteral("Diff: b.txt"));
+
+    QTest::qWait(50);
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
 }

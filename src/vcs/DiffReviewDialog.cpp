@@ -6,13 +6,13 @@
 #include "workbench/components/Ui.h"
 
 #include "core/DiffParser.h"
+#include "vcs/DiffViewer.h"
 
 #include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
 #include <QVBoxLayout>
@@ -44,9 +44,7 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
 
     auto* rightSplitter = new QSplitter(Qt::Vertical, splitter);
 
-    m_diff = new QPlainTextEdit(rightSplitter);
-    m_diff->setReadOnly(true);
-    m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_diff = new DiffViewer(rightSplitter);
 
     m_hunks = ui::list(rightSplitter);
     m_hunks->setMaximumHeight(150);
@@ -112,7 +110,7 @@ DiffReviewDialog::DiffReviewDialog(const QString& repositoryRoot, bool allowReve
         if (path != m_currentPath) {
             return;
         }
-        m_diff->setPlainText(diff);
+        m_diff->setDiff(diff);
         populateHunks(diff);
     });
     connect(m_git, &GitService::operationFinished, this, [this](bool success, const QString& message) {
@@ -154,8 +152,8 @@ void DiffReviewDialog::showSelectedDiff()
         if (file.kind == QStringLiteral("Untracked")) {
             QFile untracked(m_root + QLatin1Char('/') + path);
             if (untracked.open(QIODevice::ReadOnly)) {
-                m_diff->setPlainText(QStringLiteral("--- untracked: %1\n").arg(path) +
-                                     QString::fromUtf8(untracked.readAll()));
+                m_diff->setDiff(QStringLiteral("--- untracked: %1\n").arg(path) +
+                                QString::fromUtf8(untracked.readAll()));
             }
         } else {
             m_git->requestDiff(path);

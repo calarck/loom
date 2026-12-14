@@ -4,25 +4,32 @@
 #include "vcs/GitPanel.h"
 
 #include "workbench/IconRegistry.h"
+#include "workbench/Theme.h"
 #include "workbench/components/Ui.h"
 
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
 #include "notifications/NotificationService.h"
+#include "vcs/CommitGraphList.h"
 #include "vcs/ConflictResolutionDialog.h"
-#include "vcs/DiffHighlighter.h"
+#include "vcs/DiffViewer.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCursor>
 #include <QDir>
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -30,16 +37,14 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
 namespace loom {
 
 GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(this))
 {
-    auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(4);
-
     const auto iconButton = [](const QString& iconName, const QString& toolTip, QWidget* owner) {
         QToolButton* button = ui::toolButton({}, owner);
         button->setIcon(IconRegistry::instance().icon(iconName));
@@ -66,145 +71,282 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     auto* newBranchButton = iconButton(QStringLiteral("new"), tr("New Branch"), m_branchWidget);
     branchRow->addWidget(newBranchButton);
 
-    root->addWidget(m_branchWidget);
+    // Commit page: change tree with its diff on top, commit message and
+    // actions at the bottom, mirroring IntelliJ's Commit tool window.
+    m_commitPage = new QWidget(this);
+    auto* commitPageLayout = new QVBoxLayout(m_commitPage);
+    commitPageLayout->setContentsMargins(0, 0, 0, 0);
+    commitPageLayout->setSpacing(0);
 
-    m_tabs = new QTabWidget(this);
+    auto* changesArea = new QWidget(m_commitPage);
+    auto* changesAreaLayout = new QVBoxLayout(changesArea);
+    changesAreaLayout->setContentsMargins(0, 0, 0, 0);
+    changesAreaLayout->setSpacing(0);
 
-    auto* changesPage = new QWidget(m_tabs);
-    auto* changesLayout = new QVBoxLayout(changesPage);
-    changesLayout->setContentsMargins(0, 0, 0, 0);
-    changesLayout->setSpacing(2);
-
-    // Action toolbar above the change list, ordered like IntelliJ's commit
+    // Action toolbar above the change tree, ordered like IntelliJ's Commit
     // tool window.
     auto* changesToolbar = new QHBoxLayout;
-    changesToolbar->setContentsMargins(0, 0, 0, 0);
+    changesToolbar->setContentsMargins(4, 2, 4, 2);
     changesToolbar->setSpacing(2);
 
-    auto* refreshButton = iconButton(QStringLiteral("refresh"), tr("Refresh"), changesPage);
+    auto* refreshButton = iconButton(QStringLiteral("refresh"), tr("Refresh"), changesArea);
     changesToolbar->addWidget(refreshButton);
 
-    auto* stageButton = iconButton(QStringLiteral("new"), tr("Stage All"), changesPage);
-    changesToolbar->addWidget(stageButton);
+    auto* rollbackButton = iconButton(QStringLiteral("undo"), tr("Rollback"), changesArea);
+    changesToolbar->addWidget(rollbackButton);
 
-    auto* commitToolButton = iconButton(QStringLiteral("commit"), tr("Commit"), changesPage);
-    changesToolbar->addWidget(commitToolButton);
+    auto* groupButton = iconButton(QStringLiteral("structure"), tr("Group by Directory"), changesArea);
+    groupButton->setCheckable(true);
+    groupButton->setChecked(true);
+    changesToolbar->addWidget(groupButton);
 
     changesToolbar->addStretch(1);
-    changesLayout->addLayout(changesToolbar);
 
-    auto* changesSplitter = new QSplitter(Qt::Horizontal, changesPage);
-    m_changes = ui::list(changesSplitter);
-    m_changes->setMinimumWidth(220);
+    auto* optionsButton = iconButton(QStringLiteral("settings"), tr("Commit Options"), changesArea);
+    optionsButton->setPopupMode(QToolButton::InstantPopup);
+    changesToolbar->addWidget(optionsButton);
+    changesAreaLayout->addLayout(changesToolbar);
 
-    auto* diffPane = new QWidget(changesSplitter);
-    auto* diffLayout = new QVBoxLayout(diffPane);
-    diffLayout->setContentsMargins(0, 0, 0, 0);
-    diffLayout->setSpacing(2);
-
-    // Actions that apply to the selected file or hunk live above the diff.
+    // Actions that apply to the selected file. The diff itself opens in the
+    // editor on double-click, so the tool window keeps only the actions.
     auto* diffToolbar = new QHBoxLayout;
-    diffToolbar->setContentsMargins(0, 0, 0, 0);
+    diffToolbar->setContentsMargins(4, 0, 4, 2);
     diffToolbar->setSpacing(2);
 
-    m_stagedCheck = ui::checkBox(tr("View staged"), false, diffPane);
+    m_stagedCheck = ui::checkBox(tr("View staged"), false, changesArea);
     diffToolbar->addWidget(m_stagedCheck);
 
-    auto* stageHunkButton = iconButton(QStringLiteral("up"), tr("Stage Hunk"), diffPane);
+    auto* stageHunkButton = iconButton(QStringLiteral("up"), tr("Stage Hunk"), changesArea);
     diffToolbar->addWidget(stageHunkButton);
 
-    auto* stageFileButton = iconButton(QStringLiteral("file"), tr("Stage File"), diffPane);
+    auto* stageFileButton = iconButton(QStringLiteral("file"), tr("Stage File"), changesArea);
     diffToolbar->addWidget(stageFileButton);
 
-    auto* markResolvedButton = iconButton(QStringLiteral("commit"), tr("Mark Resolved"), diffPane);
+    auto* markResolvedButton = iconButton(QStringLiteral("commit"), tr("Mark Resolved"), changesArea);
     diffToolbar->addWidget(markResolvedButton);
     diffToolbar->addStretch(1);
-    diffLayout->addLayout(diffToolbar);
+    changesAreaLayout->addLayout(diffToolbar);
 
-    m_diff = new QPlainTextEdit(diffPane);
-    m_diff->setReadOnly(true);
-    m_diff->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_diff->setPlaceholderText(tr("Select a changed file to see its diff."));
-    m_diffHighlighter = new DiffHighlighter(m_diff->document());
-    diffLayout->addWidget(m_diff, 1);
+    m_changes = ui::tree({tr("Changes")}, changesArea);
+    m_changes->setObjectName(QStringLiteral("gitChangesTree"));
+    m_changes->setHeaderHidden(true);
+    m_changes->setUniformRowHeights(true);
+    m_changes->setIconSize(QSize(16, 16));
+    m_changes->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_changes->setMinimumWidth(220);
+    changesAreaLayout->addWidget(m_changes, 1);
 
-    changesSplitter->addWidget(m_changes);
-    changesSplitter->addWidget(diffPane);
-    changesSplitter->setStretchFactor(0, 1);
-    changesSplitter->setStretchFactor(1, 3);
-    changesLayout->addWidget(changesSplitter);
-    m_tabs->addTab(changesPage, tr("Changes"));
+    // Hidden diff: it loads the selected file so the actions and the editor
+    // tab work without a preview inside the tool window.
+    m_diff = new DiffViewer(m_commitPage);
+    m_diff->setObjectName(QStringLiteral("gitDiffViewer"));
+    m_diff->hide();
 
-    auto* logPage = new QWidget(m_tabs);
-    auto* logLayout = new QVBoxLayout(logPage);
-    logLayout->setContentsMargins(0, 0, 0, 0);
+    commitPageLayout->addWidget(changesArea, 1);
 
-    auto* logSplitter = new QSplitter(Qt::Horizontal, logPage);
-    m_logList = ui::list(logSplitter);
-    m_logList->setMinimumWidth(280);
+    // Commit message, author and actions, like IntelliJ's commit panel.
+    auto* messageArea = new QWidget(m_commitPage);
+    auto* messageLayout = new QVBoxLayout(messageArea);
+    messageLayout->setContentsMargins(4, 2, 4, 4);
+    messageLayout->setSpacing(4);
 
-    m_logDiff = new QPlainTextEdit(logSplitter);
-    m_logDiff->setReadOnly(true);
-    m_logDiff->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_logDiff->setPlaceholderText(tr("Select a commit to see its diff."));
-    m_logDiffHighlighter = new DiffHighlighter(m_logDiff->document());
+    m_commitMessage = new QPlainTextEdit(messageArea);
+    m_commitMessage->setObjectName(QStringLiteral("commitMessage"));
+    m_commitMessage->setPlaceholderText(tr("Commit message"));
+    m_commitMessage->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_commitMessage->setFixedHeight(72);
+    messageLayout->addWidget(m_commitMessage);
 
-    logSplitter->addWidget(m_logList);
-    logSplitter->addWidget(m_logDiff);
-    logSplitter->setStretchFactor(0, 1);
-    logSplitter->setStretchFactor(1, 3);
-    logLayout->addWidget(logSplitter);
-    m_tabs->addTab(logPage, tr("Log"));
-
-    m_blameView = new QPlainTextEdit(m_tabs);
-    m_blameView->setReadOnly(true);
-    m_blameView->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_blameView->setPlaceholderText(tr("Run Git Blame on a file."));
-    m_tabs->addTab(m_blameView, tr("Blame"));
-
-    root->addWidget(m_tabs, 1);
-
-    m_messageLabel = new QLabel(this);
-    m_messageLabel->setObjectName(QStringLiteral("PanelHint"));
-    root->addWidget(m_messageLabel);
+    m_authorLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
+    messageLayout->addWidget(m_authorLabel);
 
     auto* commitRow = new QHBoxLayout;
     commitRow->setContentsMargins(0, 0, 0, 0);
-    commitRow->setSpacing(4);
+    commitRow->setSpacing(2);
 
-    m_commitMessage = ui::lineEdit(tr("Commit message"), this);
-    commitRow->addWidget(m_commitMessage, 1);
-
-    auto* commitButton = ui::button(tr("Commit"), ui::ButtonVariant::Primary, this);
+    auto* commitButton = ui::button(tr("Commit"), ui::ButtonVariant::Primary, messageArea);
+    commitButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
+    commitButton->setToolTip(tr("Commit (Ctrl+Enter)"));
     commitRow->addWidget(commitButton);
 
-    root->addLayout(commitRow);
+    auto* commitMenuButton = iconButton(QStringLiteral("down"), tr("Commit Options"), messageArea);
+    commitMenuButton->setPopupMode(QToolButton::InstantPopup);
+    commitRow->addWidget(commitMenuButton);
+
+    commitRow->addStretch(1);
+
+    m_commitSummary = ui::label({}, ui::LabelRole::Hint, messageArea);
+    commitRow->addWidget(m_commitSummary);
+    messageLayout->addLayout(commitRow);
+
+    m_messageLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
+    m_messageLabel->setWordWrap(true);
+    messageLayout->addWidget(m_messageLabel);
+
+    commitPageLayout->addWidget(messageArea);
+
+    auto* commitMenu = ui::menu(m_commitPage);
+    auto* commitAction = commitMenu->addAction(tr("Commit"));
+    auto* commitPushAction = commitMenu->addAction(tr("Commit and Push..."));
+    commitMenuButton->setMenu(commitMenu);
+
+    auto* optionsMenu = ui::menu(m_commitPage);
+    m_amendAction = optionsMenu->addAction(tr("Amend Commit"));
+    m_amendAction->setCheckable(true);
+    m_signOffAction = optionsMenu->addAction(tr("Sign Off"));
+    m_signOffAction->setCheckable(true);
+    optionsButton->setMenu(optionsMenu);
+
+    // Git page: commit history and blame, mirroring IntelliJ's Git tool
+    // window.
+    m_gitPage = new QWidget(this);
+    auto* gitPageLayout = new QVBoxLayout(m_gitPage);
+    gitPageLayout->setContentsMargins(0, 0, 0, 0);
+    gitPageLayout->setSpacing(2);
+
+    m_historyTabs = new QTabWidget(m_gitPage);
+
+    auto* logPage = new QWidget(m_historyTabs);
+    auto* logLayout = new QVBoxLayout(logPage);
+    logLayout->setContentsMargins(0, 0, 0, 0);
+    logLayout->setSpacing(2);
+
+    auto* logToolbar = new QHBoxLayout;
+    logToolbar->setContentsMargins(4, 2, 4, 2);
+    logToolbar->setSpacing(2);
+    auto* refreshLogButton = iconButton(QStringLiteral("refresh"), tr("Refresh"), logPage);
+    logToolbar->addWidget(refreshLogButton);
+    logToolbar->addStretch(1);
+    logLayout->addLayout(logToolbar);
+
+    auto* logSplitter = new QSplitter(Qt::Horizontal, logPage);
+
+    // Branch tree: local, remote and tag refs. Selecting one filters the log.
+    m_branchTree = ui::tree({tr("Branches")}, logSplitter);
+    m_branchTree->setObjectName(QStringLiteral("gitBranchTree"));
+    m_branchTree->setHeaderHidden(true);
+    m_branchTree->setMinimumWidth(140);
+
+    m_commitGraph = new CommitGraphList(logSplitter);
+    m_commitGraph->setObjectName(QStringLiteral("gitCommitGraph"));
+
+    // Details pane: commit metadata and message, changed files and the diff.
+    auto* detailsPane = new QWidget(logSplitter);
+    auto* detailsLayout = new QVBoxLayout(detailsPane);
+    detailsLayout->setContentsMargins(4, 2, 4, 2);
+    detailsLayout->setSpacing(2);
+
+    m_commitSubject = ui::label({}, ui::LabelRole::Title, detailsPane);
+    m_commitSubject->setObjectName(QStringLiteral("commitDetailsSubject"));
+    m_commitSubject->setWordWrap(true);
+    detailsLayout->addWidget(m_commitSubject);
+
+    m_commitMeta = ui::label({}, ui::LabelRole::Hint, detailsPane);
+    m_commitMeta->setObjectName(QStringLiteral("commitDetailsMeta"));
+    m_commitMeta->setWordWrap(true);
+    detailsLayout->addWidget(m_commitMeta);
+
+    m_commitMessageView = new QPlainTextEdit(detailsPane);
+    m_commitMessageView->setObjectName(QStringLiteral("commitDetailsMessage"));
+    m_commitMessageView->setReadOnly(true);
+    m_commitMessageView->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_commitMessageView->setMaximumHeight(72);
+    detailsLayout->addWidget(m_commitMessageView);
+
+    m_commitFiles = ui::tree({tr("Files")}, detailsPane);
+    m_commitFiles->setObjectName(QStringLiteral("commitDetailsFiles"));
+    m_commitFiles->setHeaderHidden(true);
+    m_commitFiles->setUniformRowHeights(true);
+    m_commitFiles->setIconSize(QSize(16, 16));
+    detailsLayout->addWidget(m_commitFiles, 1);
+
+    logSplitter->addWidget(m_branchTree);
+    logSplitter->addWidget(m_commitGraph);
+    logSplitter->addWidget(detailsPane);
+    logSplitter->setStretchFactor(0, 1);
+    logSplitter->setStretchFactor(1, 3);
+    logSplitter->setStretchFactor(2, 3);
+    logLayout->addWidget(logSplitter, 1);
+    m_historyTabs->addTab(logPage, tr("Log"));
+
+    m_blameView = new QPlainTextEdit(m_historyTabs);
+    m_blameView->setReadOnly(true);
+    m_blameView->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_blameView->setPlaceholderText(tr("Run Git Blame on a file."));
+    m_historyTabs->addTab(m_blameView, tr("Blame"));
+
+    gitPageLayout->addWidget(m_historyTabs, 1);
 
     connect(checkoutButton, &QToolButton::clicked, this, &GitPanel::checkoutSelectedBranch);
     connect(newBranchButton, &QToolButton::clicked, this, &GitPanel::createBranch);
     connect(refreshButton, &QToolButton::clicked, this, &GitPanel::refresh);
-    connect(stageButton, &QToolButton::clicked, m_service, &GitService::stageAll);
-    const auto commitNow = [this] {
-        const QString message = m_commitMessage->text().trimmed();
-        if (message.isEmpty()) {
-            m_messageLabel->setText(tr("Commit message required"));
+    connect(rollbackButton, &QToolButton::clicked, this, &GitPanel::rollbackSelected);
+    connect(groupButton, &QToolButton::toggled, this, [this](bool grouped) {
+        m_groupByDirectory = grouped;
+        rebuildChangesTree();
+    });
+    connect(commitButton, &QPushButton::clicked, this, [this] { commitSelected(false); });
+    connect(commitAction, &QAction::triggered, this, [this] { commitSelected(false); });
+    connect(commitPushAction, &QAction::triggered, this, [this] { commitSelected(true); });
+    connect(m_changes, &QTreeWidget::itemChanged, this, &GitPanel::onChangesItemChanged);
+    connect(m_changes, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+        if (current) {
+            const QString path = current->data(0, Qt::UserRole).toString();
+            if (!path.isEmpty()) {
+                showDiff(path);
+            }
+        }
+    });
+    connect(m_changes, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item) {
             return;
         }
-        m_service->commit(message);
-    };
-    connect(commitButton, &QPushButton::clicked, this, commitNow);
-    connect(commitToolButton, &QToolButton::clicked, this, commitNow);
-    connect(m_changes, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (row >= 0 && row < m_files.size()) {
-            showDiff(m_files.at(row).path);
+        const QString path = item->data(0, Qt::UserRole).toString();
+        if (path.isEmpty()) {
+            return;
+        }
+
+        // IntelliJ opens the full diff in the editor on double-click.
+        m_pendingDiffPath = path;
+        if (path == m_currentDiffPath && !m_diff->diff().isEmpty()) {
+            m_pendingDiffPath.clear();
+            emit openDiffRequested(path, m_diff->diff());
+        } else {
+            showDiff(path);
         }
     });
-    connect(m_changes, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        if (item) {
-            emit openFileRequested(item->data(Qt::UserRole).toString());
-        }
+    connect(refreshLogButton, &QToolButton::clicked, this, [this] {
+        m_service->requestBranchTree();
+        m_service->requestLog(200);
     });
-    connect(m_logList, &QListWidget::currentRowChanged, this, [this](int) { showSelectedCommit(); });
+    connect(m_commitGraph, &CommitGraphList::commitSelected, this,
+            [this](const QString& hash) { m_service->requestCommitDetails(hash); });
+    connect(m_commitGraph, &CommitGraphList::commitActivated, this, [this](const QString& hash) {
+        m_pendingCommitDiffOpenHash = hash;
+        m_service->requestCommitDiff(hash);
+    });
+    connect(m_branchTree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item) {
+            return;
+        }
+        const QVariant revision = item->data(0, Qt::UserRole);
+        if (!revision.isValid()) {
+            return;
+        }
+        m_service->requestLog(200, revision.toString());
+    });
+    connect(m_commitFiles, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem* item, int) {
+        if (!item || m_commitDetailsHash.isEmpty()) {
+            return;
+        }
+        const QString path = item->data(0, Qt::UserRole).toString();
+        if (path.isEmpty()) {
+            return;
+        }
+        m_pendingCommitDiffHash = m_commitDetailsHash;
+        m_pendingCommitDiffPath = path;
+        m_service->requestCommitFileDiff(m_pendingCommitDiffHash, m_pendingCommitDiffPath);
+    });
     connect(m_stagedCheck, &QCheckBox::toggled, this, [this](bool) { requestCurrentDiff(); });
     connect(stageHunkButton, &QToolButton::clicked, this, &GitPanel::stageSelectedHunk);
     connect(stageFileButton, &QToolButton::clicked, this, &GitPanel::stageSelectedFile);
@@ -212,11 +354,31 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     connect(m_service, &GitService::statusReady, this, &GitPanel::updateStatus);
     connect(m_service, &GitService::branchesReady, this, &GitPanel::updateBranches);
+    connect(m_service, &GitService::branchTreeReady, this, &GitPanel::updateBranchTree);
     connect(m_service, &GitService::logReady, this, &GitPanel::updateLog);
-    connect(m_service, &GitService::diffReady, this,
-            [this](const QString&, const QString& diff) { m_diff->setPlainText(diff); });
-    connect(m_service, &GitService::commitDiffReady, this,
-            [this](const QString&, const QString& diff) { m_logDiff->setPlainText(diff); });
+    connect(m_service, &GitService::diffReady, this, [this](const QString& path, const QString& diff) {
+        m_diff->setDiff(diff);
+        if (path == m_pendingDiffPath) {
+            m_pendingDiffPath.clear();
+            emit openDiffRequested(path, diff);
+        }
+    });
+    connect(m_service, &GitService::commitDiffReady, this, [this](const QString& hash, const QString& diff) {
+        if (hash == m_pendingCommitDiffOpenHash) {
+            m_pendingCommitDiffOpenHash.clear();
+            emit openDiffRequested(hash.left(8), diff);
+        }
+    });
+    connect(m_service, &GitService::commitDetailsReady, this, &GitPanel::updateCommitDetails);
+    connect(m_service, &GitService::commitFileDiffReady, this,
+            [this](const QString& hash, const QString& path, const QString& diff) {
+                if (hash == m_pendingCommitDiffHash && path == m_pendingCommitDiffPath) {
+                    m_pendingCommitDiffHash.clear();
+                    m_pendingCommitDiffPath.clear();
+                    emit openDiffRequested(QStringLiteral("%1 %2").arg(hash.left(8), path),
+                                           diff.isEmpty() ? tr("No textual changes for %1").arg(path) : diff);
+                }
+            });
     connect(m_service, &GitService::blameReady, this, [this](const QString&, const QVector<GitBlameLine>& lines) {
         QStringList output;
         for (const GitBlameLine& line : lines) {
@@ -230,9 +392,12 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     });
     connect(m_service, &GitService::operationFinished, this, [this](bool success, const QString& message) {
         m_messageLabel->setText(message);
-        if (success) {
+        const bool committed = m_commitPending && success;
+        m_commitPending = false;
+        if (committed) {
             m_commitMessage->clear();
-        } else {
+            m_service->requestLog(200);
+        } else if (!success) {
             NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
         }
     });
@@ -249,14 +414,44 @@ void GitPanel::refresh()
     m_messageLabel->clear();
     m_service->refreshStatus();
     m_service->requestBranches();
+    m_service->requestBranchTree();
     m_service->requestLog(200);
+
+    m_service->runCommand({QStringLiteral("config"), QStringLiteral("user.name")},
+                          [this](int code, const QByteArray& output, const QByteArray&) {
+                              m_authorName = code == 0 ? QString::fromUtf8(output).trimmed() : QString();
+                              updateAuthorLabel();
+                          });
+    m_service->runCommand({QStringLiteral("config"), QStringLiteral("user.email")},
+                          [this](int code, const QByteArray& output, const QByteArray&) {
+                              m_authorEmail = code == 0 ? QString::fromUtf8(output).trimmed() : QString();
+                              updateAuthorLabel();
+                          });
+}
+
+void GitPanel::updateAuthorLabel()
+{
+    if (!m_authorLabel) {
+        return;
+    }
+
+    QString author = m_authorName;
+    if (!m_authorEmail.isEmpty()) {
+        author = author.isEmpty() ? m_authorEmail : QStringLiteral("%1 <%2>").arg(author, m_authorEmail);
+    }
+    m_authorLabel->setText(author.isEmpty() ? QString() : tr("Author: %1").arg(author));
+    m_authorLabel->setVisible(!author.isEmpty());
 }
 
 QWidget* GitPanel::branchWidget() const { return m_branchWidget; }
 
+QWidget* GitPanel::commitWidget() const { return m_commitPage; }
+
+QWidget* GitPanel::gitWidget() const { return m_gitPage; }
+
 void GitPanel::showBlame(const QString& path)
 {
-    m_tabs->setCurrentWidget(m_blameView);
+    m_historyTabs->setCurrentWidget(m_blameView);
     m_blameView->setPlainText(tr("Loading blame for %1...").arg(path));
     m_service->requestBlame(path);
 }
@@ -283,28 +478,29 @@ void GitPanel::stageSelectedHunk()
         return;
     }
 
-    const QString text = m_diff->toPlainText();
-    const QVector<FileDiff> files = parseUnifiedDiff(text);
-    if (files.isEmpty()) {
+    const QVector<FileDiff> files = parseUnifiedDiff(m_diff->diff());
+    if (files.isEmpty() || files.first().hunks.isEmpty()) {
         m_messageLabel->setText(tr("No hunk to stage"));
         return;
     }
 
-    const int cursorLine = m_diff->textCursor().blockNumber();
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    int hunkIndex = -1;
-    for (int i = 0; i <= cursorLine && i < lines.size(); ++i) {
-        if (lines.at(i).startsWith(QStringLiteral("@@"))) {
-            ++hunkIndex;
+    const FileDiff& file = files.first();
+    int hunkIndex = 0;
+    if (file.hunks.size() > 1) {
+        // Without a diff preview there is no cursor to pick a hunk from, so
+        // offer the hunks in a menu.
+        QMenu menu(this);
+        for (int i = 0; i < file.hunks.size(); ++i) {
+            menu.addAction(file.hunks.at(i).header)->setData(i);
         }
+        QAction* chosen = menu.exec(QCursor::pos());
+        if (!chosen) {
+            return;
+        }
+        hunkIndex = chosen->data().toInt();
     }
 
-    if (hunkIndex < 0 || hunkIndex >= files.first().hunks.size()) {
-        m_messageLabel->setText(tr("Place the cursor inside a hunk"));
-        return;
-    }
-
-    const QString patch = buildHunkPatch(files.first(), {hunkIndex});
+    const QString patch = buildHunkPatch(file, {hunkIndex});
     if (patch.isEmpty()) {
         return;
     }
@@ -406,16 +602,291 @@ void GitPanel::markResolved()
 void GitPanel::updateStatus(const GitStatus& status)
 {
     m_files = status.files;
-    m_changes->clear();
-
-    for (const GitFileStatus& file : m_files) {
-        auto* item = new QListWidgetItem(QStringLiteral("%1  %2").arg(file.kind, file.path), m_changes);
-        item->setData(Qt::UserRole, file.path);
-    }
+    rebuildChangesTree();
 
     if (m_files.isEmpty()) {
-        m_diff->setPlainText(tr("Working tree clean."));
+        m_diff->setDiff(tr("Working tree clean."));
     }
+    updateCommitSummary();
+}
+
+QColor GitPanel::colorForKind(const QString& kind) const
+{
+    const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+    if (kind == QStringLiteral("Added")) {
+        return tokens.vcsAdded;
+    }
+    if (kind == QStringLiteral("Deleted")) {
+        return tokens.vcsDeleted;
+    }
+    if (kind == QStringLiteral("Untracked")) {
+        return tokens.vcsUntracked;
+    }
+    if (kind == QStringLiteral("Conflict")) {
+        return tokens.vcsConflict;
+    }
+    if (kind == QStringLiteral("Renamed")) {
+        return tokens.vcsRenamed;
+    }
+    if (kind == QStringLiteral("Ignored")) {
+        return tokens.vcsIgnored;
+    }
+    return tokens.vcsModified;
+}
+
+QColor GitPanel::colorForStatusCode(const QString& status) const
+{
+    const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+    const QChar code = status.isEmpty() ? QLatin1Char('M') : status.at(0);
+    switch (code.unicode()) {
+    case 'A':
+        return tokens.vcsAdded;
+    case 'D':
+        return tokens.vcsDeleted;
+    case 'R':
+    case 'C':
+        return tokens.vcsRenamed;
+    case 'U':
+        return tokens.vcsConflict;
+    default:
+        return tokens.vcsModified;
+    }
+}
+
+void GitPanel::rebuildChangesTree()
+{
+    if (!m_changes) {
+        return;
+    }
+
+    const QHash<QString, bool> previous = m_included;
+    m_updatingTree = true;
+    m_changes->clear();
+    m_included.clear();
+
+    const auto addGroup = [this, &previous](const QString& title, const QVector<const GitFileStatus*>& groupFiles) {
+        if (groupFiles.isEmpty()) {
+            return;
+        }
+
+        auto* group = new QTreeWidgetItem(m_changes);
+        group->setText(0, QStringLiteral("%1 (%2)").arg(title).arg(groupFiles.size()));
+        group->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        group->setCheckState(0, Qt::Checked);
+        group->setFirstColumnSpanned(true);
+
+        QHash<QString, QTreeWidgetItem*> directories;
+        for (const GitFileStatus* file : groupFiles) {
+            QTreeWidgetItem* parent = group;
+            if (m_groupByDirectory) {
+                QString accumulated;
+                const QString directory = QFileInfo(file->path).path();
+                const QStringList parts = directory == QLatin1String(".")
+                                              ? QStringList()
+                                              : directory.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+                for (const QString& part : parts) {
+                    accumulated = accumulated.isEmpty() ? part : accumulated + QLatin1Char('/') + part;
+                    auto it = directories.find(accumulated);
+                    if (it == directories.end()) {
+                        auto* directory = new QTreeWidgetItem(parent);
+                        directory->setText(0, part);
+                        directory->setIcon(0, IconRegistry::instance().icon(QStringLiteral("folder")));
+                        directory->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+                        directory->setCheckState(0, Qt::Checked);
+                        directory->setFirstColumnSpanned(true);
+                        directories.insert(accumulated, directory);
+                        parent = directory;
+                    } else {
+                        parent = *it;
+                    }
+                }
+            }
+
+            auto* item = new QTreeWidgetItem(parent);
+            item->setText(0, QFileInfo(file->path).fileName());
+            item->setIcon(0, IconRegistry::instance().fileIcon(file->path));
+            item->setToolTip(0, QStringLiteral("%1\n%2").arg(file->path, file->kind));
+            item->setData(0, Qt::UserRole, file->path);
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+            item->setCheckState(0, previous.value(file->path, true) ? Qt::Checked : Qt::Unchecked);
+            item->setForeground(0, colorForKind(file->kind));
+            m_included.insert(file->path, item->checkState(0) == Qt::Checked);
+        }
+    };
+
+    QVector<const GitFileStatus*> changes;
+    QVector<const GitFileStatus*> untracked;
+    for (const GitFileStatus& file : m_files) {
+        (file.kind == QStringLiteral("Untracked") ? untracked : changes).append(&file);
+    }
+    addGroup(tr("Changes"), changes);
+    addGroup(tr("Unversioned Files"), untracked);
+
+    m_changes->expandAll();
+    m_updatingTree = false;
+}
+
+void GitPanel::onChangesItemChanged(QTreeWidgetItem* item, int column)
+{
+    if (m_updatingTree || column != 0 || !item) {
+        return;
+    }
+
+    const bool checked = item->checkState(0) == Qt::Checked;
+    m_updatingTree = true;
+
+    const auto apply = [&](auto&& self, QTreeWidgetItem* node) -> void {
+        for (int i = 0; i < node->childCount(); ++i) {
+            QTreeWidgetItem* child = node->child(i);
+            child->setCheckState(0, checked ? Qt::Checked : Qt::Unchecked);
+            const QString path = child->data(0, Qt::UserRole).toString();
+            if (path.isEmpty()) {
+                self(self, child);
+            } else {
+                m_included[path] = checked;
+            }
+        }
+    };
+
+    const QString path = item->data(0, Qt::UserRole).toString();
+    if (path.isEmpty()) {
+        apply(apply, item);
+    } else {
+        m_included[path] = checked;
+    }
+
+    m_updatingTree = false;
+    updateCommitSummary();
+}
+
+QStringList GitPanel::checkedPaths() const
+{
+    QStringList paths;
+    for (auto it = m_included.cbegin(); it != m_included.cend(); ++it) {
+        if (it.value()) {
+            paths.append(it.key());
+        }
+    }
+    paths.sort();
+    return paths;
+}
+
+QStringList GitPanel::selectedPaths() const
+{
+    QStringList paths;
+    if (!m_changes) {
+        return paths;
+    }
+    for (QTreeWidgetItem* item : m_changes->selectedItems()) {
+        const QString path = item->data(0, Qt::UserRole).toString();
+        if (!path.isEmpty()) {
+            paths.append(path);
+        }
+    }
+    paths.sort();
+    return paths;
+}
+
+void GitPanel::updateCommitSummary()
+{
+    if (!m_commitSummary) {
+        return;
+    }
+
+    int included = 0;
+    for (bool value : m_included) {
+        if (value) {
+            ++included;
+        }
+    }
+    m_commitSummary->setText(tr("%1 of %2 files").arg(included).arg(m_files.size()));
+}
+
+void GitPanel::commitSelected(bool push)
+{
+    const QString message = m_commitMessage->toPlainText().trimmed();
+    if (message.isEmpty()) {
+        m_messageLabel->setText(tr("Commit message required"));
+        m_commitMessage->setFocus();
+        return;
+    }
+
+    const bool amend = m_amendAction && m_amendAction->isChecked();
+    const QStringList paths = checkedPaths();
+    if (paths.isEmpty() && !amend) {
+        m_messageLabel->setText(tr("Select at least one file"));
+        return;
+    }
+
+    m_commitPending = true;
+    m_service->commit(message, paths, amend, m_signOffAction && m_signOffAction->isChecked(), push);
+}
+
+void GitPanel::rollbackSelected()
+{
+    QStringList paths = selectedPaths();
+    if (paths.isEmpty()) {
+        paths = checkedPaths();
+    }
+    if (paths.isEmpty()) {
+        m_messageLabel->setText(tr("Select files to roll back"));
+        return;
+    }
+
+    if (QMessageBox::question(this, tr("Rollback Changes"),
+                              tr("Revert %n file(s) to the last committed state?\n"
+                                 "Unversioned files are deleted.",
+                                 "", paths.size()),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+
+    QStringList tracked;
+    QStringList untracked;
+    for (const GitFileStatus& file : m_files) {
+        if (!paths.contains(file.path)) {
+            continue;
+        }
+        (file.kind == QStringLiteral("Untracked") ? untracked : tracked).append(file.path);
+    }
+
+    QStringList cleanArguments;
+    if (!untracked.isEmpty()) {
+        cleanArguments = {QStringLiteral("clean"), QStringLiteral("-f"), QStringLiteral("--")};
+        cleanArguments.append(untracked);
+    }
+
+    const auto runClean = [this, cleanArguments] {
+        if (cleanArguments.isEmpty()) {
+            m_service->refreshStatus();
+            return;
+        }
+        m_service->runCommand(cleanArguments, [this](int code, const QByteArray&, const QByteArray& error) {
+            if (code != 0) {
+                NotificationService::instance().notify(QStringLiteral("error"), tr("Git"),
+                                                       QString::fromUtf8(error).trimmed());
+            }
+            m_service->refreshStatus();
+        });
+    };
+
+    if (tracked.isEmpty()) {
+        runClean();
+        return;
+    }
+
+    QStringList restoreArguments{QStringLiteral("restore"), QStringLiteral("--staged"), QStringLiteral("--worktree"),
+                                 QStringLiteral("--")};
+    restoreArguments.append(tracked);
+    m_service->runCommand(restoreArguments, [this, runClean](int code, const QByteArray&, const QByteArray& error) {
+        if (code != 0) {
+            NotificationService::instance().notify(QStringLiteral("error"), tr("Git"),
+                                                   QString::fromUtf8(error).trimmed());
+            m_service->refreshStatus();
+            return;
+        }
+        runClean();
+    });
 }
 
 void GitPanel::updateBranches(const QStringList& branches, const QString& current)
@@ -429,18 +900,134 @@ void GitPanel::updateBranches(const QStringList& branches, const QString& curren
     if (index >= 0) {
         m_branches->setCurrentIndex(index);
     }
+    m_service->requestBranchTree();
     emit branchChanged(current);
 }
 
 void GitPanel::updateLog(const QVector<GitLogEntry>& entries)
 {
     m_logEntries = entries;
-    m_logList->clear();
+    if (m_commitGraph) {
+        m_commitGraph->setEntries(entries);
+    }
+    updateLogRefs();
+}
 
-    for (const GitLogEntry& entry : entries) {
-        auto* item = new QListWidgetItem(QStringLiteral("%1  %2").arg(entry.hash.left(8), entry.subject), m_logList);
-        item->setToolTip(QStringLiteral("%1\n%2  %3").arg(entry.hash, entry.author, entry.date));
-        item->setData(Qt::UserRole, entry.hash);
+void GitPanel::updateLogRefs()
+{
+    if (!m_commitGraph) {
+        return;
+    }
+
+    QHash<QString, QVector<GitBranchRef>> refs;
+    for (const GitBranchRef& ref : m_branchRefs) {
+        refs[ref.hash].append(ref);
+    }
+    m_commitGraph->setRefs(refs);
+}
+
+void GitPanel::updateBranchTree(const QVector<GitBranchRef>& refs)
+{
+    if (!m_branchTree) {
+        return;
+    }
+
+    m_branchRefs = refs;
+    m_branchTree->clear();
+
+    auto* all = new QTreeWidgetItem(m_branchTree);
+    all->setText(0, tr("All Branches"));
+    all->setData(0, Qt::UserRole, QString());
+
+    const auto addGroup = [this](const QString& title, bool remote, bool tag) {
+        const QStringList names = [&] {
+            QStringList result;
+            for (const GitBranchRef& ref : m_branchRefs) {
+                if (ref.remote == remote && ref.tag == tag) {
+                    result.append(ref.name);
+                }
+            }
+            return result;
+        }();
+        if (names.isEmpty()) {
+            return;
+        }
+
+        auto* group = new QTreeWidgetItem(m_branchTree);
+        group->setText(0, title);
+        for (const QString& name : names) {
+            auto* item = new QTreeWidgetItem(group);
+            item->setText(0, name);
+            item->setData(0, Qt::UserRole, name);
+            if (name == m_currentBranch) {
+                QFont font = item->font(0);
+                font.setBold(true);
+                item->setFont(0, font);
+            }
+        }
+    };
+
+    addGroup(tr("Local"), false, false);
+    addGroup(tr("Remote"), true, false);
+    addGroup(tr("Tags"), false, true);
+    m_branchTree->expandAll();
+
+    updateLogRefs();
+}
+
+void GitPanel::updateCommitDetails(const GitCommitDetails& details)
+{
+    m_commitDetailsHash = details.hash;
+
+    if (m_commitSubject) {
+        m_commitSubject->setText(details.message.section(QLatin1Char('\n'), 0, 0));
+    }
+    if (m_commitMeta) {
+        m_commitMeta->setText(QStringLiteral("%1 · %2 · %3").arg(details.hash.left(10), details.author, details.date));
+    }
+    if (m_commitMessageView) {
+        m_commitMessageView->setPlainText(details.message);
+    }
+    if (m_commitFiles) {
+        const QSignalBlocker blocker(m_commitFiles);
+        m_commitFiles->clear();
+
+        auto* group = new QTreeWidgetItem(m_commitFiles);
+        group->setText(0, tr("Changes (%1)").arg(details.files.size()));
+        group->setFirstColumnSpanned(true);
+        group->setFlags(Qt::ItemIsEnabled);
+
+        QHash<QString, QTreeWidgetItem*> directories;
+        for (const GitChangedFile& file : details.files) {
+            QTreeWidgetItem* parent = group;
+            QString accumulated;
+            const QString directory = QFileInfo(file.path).path();
+            const QStringList parts =
+                directory == QLatin1String(".") ? QStringList() : directory.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            for (const QString& part : parts) {
+                accumulated = accumulated.isEmpty() ? part : accumulated + QLatin1Char('/') + part;
+                auto it = directories.find(accumulated);
+                if (it == directories.end()) {
+                    auto* node = new QTreeWidgetItem(parent);
+                    node->setText(0, part);
+                    node->setIcon(0, IconRegistry::instance().icon(QStringLiteral("folder")));
+                    node->setFlags(Qt::ItemIsEnabled);
+                    directories.insert(accumulated, node);
+                    parent = node;
+                } else {
+                    parent = *it;
+                }
+            }
+
+            auto* item = new QTreeWidgetItem(parent);
+            item->setText(0, QStringLiteral("%1  %2").arg(file.status, QFileInfo(file.path).fileName()));
+            item->setToolTip(0, file.path);
+            item->setData(0, Qt::UserRole, file.path);
+            item->setIcon(0, IconRegistry::instance().fileIcon(file.path));
+            item->setForeground(0, colorForStatusCode(file.status));
+            item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        }
+        m_commitFiles->expandAll();
     }
 }
 
@@ -470,28 +1057,14 @@ void GitPanel::createBranch()
     m_service->createBranch(name.trimmed());
 }
 
-void GitPanel::showSelectedCommit()
-{
-    QListWidgetItem* item = m_logList->currentItem();
-    if (!item) {
-        return;
-    }
-    m_service->requestCommitDiff(item->data(Qt::UserRole).toString());
-}
-
 void GitPanel::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() != QEvent::PaletteChange) {
         return;
     }
-    if (m_diffHighlighter) {
-        m_diffHighlighter->refreshColors();
-        m_diffHighlighter->rehighlight();
-    }
-    if (m_logDiffHighlighter) {
-        m_logDiffHighlighter->refreshColors();
-        m_logDiffHighlighter->rehighlight();
+    if (m_diff) {
+        m_diff->refreshColors();
     }
 }
 

@@ -110,6 +110,11 @@ CodeEditor* EditorAreaContainer::openFile(const QString& path, QString* errorMes
     return m_activeArea ? m_activeArea->openFile(path, errorMessage) : nullptr;
 }
 
+int EditorAreaContainer::openWidgetTab(QWidget* page, const QString& title)
+{
+    return m_activeArea ? m_activeArea->openWidgetTab(page, title) : -1;
+}
+
 bool EditorAreaContainer::saveCurrent() { return m_activeArea && m_activeArea->saveCurrent(); }
 
 bool EditorAreaContainer::saveCurrentAs() { return m_activeArea && m_activeArea->saveCurrentAs(); }

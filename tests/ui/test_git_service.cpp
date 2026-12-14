@@ -4,6 +4,7 @@
 #include "vcs/GitService.h"
 
 #include "core/DiffParser.h"
+#include "vcs/CommitGraph.h"
 
 #include <QDir>
 #include <QFile>
@@ -37,6 +38,11 @@ private slots:
     void branchesAndLog();
     void blame();
     void hunkStaging();
+    void commitSelection();
+    void logGraphAndDetails();
+    void graphLanes();
+    void sideBySideRows();
+    void mergeCommitDiffs();
 
 private:
     QTemporaryDir m_dir;
@@ -230,6 +236,211 @@ void TestGitService::hunkStaging()
     QCOMPARE(hunkCount(unstaged), 1);
 
     git(m_dir.path(), {QStringLiteral("reset"), QStringLiteral("--hard")});
+}
+
+void TestGitService::commitSelection()
+{
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    bool finished = false;
+    bool succeeded = false;
+    connect(&service, &GitService::operationFinished, this, [&](bool success, const QString&) {
+        finished = true;
+        succeeded = success;
+    });
+
+    QFile tracked(m_dir.filePath(QStringLiteral("a.py")));
+    QVERIFY(tracked.open(QIODevice::Append));
+    tracked.write("print('changed')\n");
+    tracked.close();
+
+    QFile untracked(m_dir.filePath(QStringLiteral("b.py")));
+    QVERIFY(untracked.open(QIODevice::WriteOnly));
+    untracked.write("print('b')\n");
+    untracked.close();
+
+    service.commit(QStringLiteral("only a"), {QStringLiteral("a.py")});
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY(succeeded);
+
+    const QByteArray untrackedStatus = git(m_dir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain"),
+                                                          QStringLiteral("--"), QStringLiteral("b.py")});
+    QVERIFY(untrackedStatus.startsWith("??"));
+    const QByteArray committedFiles = git(m_dir.path(), {QStringLiteral("show"), QStringLiteral("--name-only"),
+                                                         QStringLiteral("--format="), QStringLiteral("HEAD")});
+    QVERIFY(committedFiles.contains("a.py"));
+    QVERIFY(!committedFiles.contains("b.py"));
+
+    finished = false;
+    service.commit(QStringLiteral("add b"), {QStringLiteral("b.py")}, false, true);
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY(succeeded);
+    QVERIFY(git(m_dir.path(), {QStringLiteral("log"), QStringLiteral("-1"), QStringLiteral("--format=%B")})
+                .contains("Signed-off-by"));
+
+    const QByteArray beforeAmend =
+        git(m_dir.path(), {QStringLiteral("rev-list"), QStringLiteral("--count"), QStringLiteral("HEAD")});
+    QVERIFY(tracked.open(QIODevice::Append));
+    tracked.write("print('amended')\n");
+    tracked.close();
+
+    finished = false;
+    service.commit(QStringLiteral("amended"), {QStringLiteral("a.py")}, true);
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY(succeeded);
+    QCOMPARE(git(m_dir.path(), {QStringLiteral("rev-list"), QStringLiteral("--count"), QStringLiteral("HEAD")}),
+             beforeAmend);
+    QVERIFY(git(m_dir.path(), {QStringLiteral("show"), QStringLiteral("--name-only"), QStringLiteral("--format="),
+                               QStringLiteral("HEAD")})
+                .contains("a.py"));
+}
+
+void TestGitService::logGraphAndDetails()
+{
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    QVector<GitLogEntry> entries;
+    connect(&service, &GitService::logReady, this, [&entries](const QVector<GitLogEntry>& value) { entries = value; });
+    service.requestLog(50);
+    QTRY_VERIFY_WITH_TIMEOUT(!entries.isEmpty(), 5000);
+    QCOMPARE(entries.first().hash.size(), 40);
+    QVERIFY(entries.first().parents.size() <= 1);
+
+    QVector<GitBranchRef> refs;
+    connect(&service, &GitService::branchTreeReady, this,
+            [&refs](const QVector<GitBranchRef>& value) { refs = value; });
+    service.requestBranchTree();
+    QTRY_VERIFY_WITH_TIMEOUT(!refs.isEmpty(), 5000);
+    bool foundMain = false;
+    for (const GitBranchRef& ref : refs) {
+        if (ref.name == QStringLiteral("main") && ref.current && !ref.remote && !ref.tag) {
+            foundMain = true;
+        }
+    }
+    QVERIFY(foundMain);
+
+    GitCommitDetails details;
+    connect(&service, &GitService::commitDetailsReady, this,
+            [&details](const GitCommitDetails& value) { details = value; });
+    service.requestCommitDetails(entries.first().hash);
+    QTRY_VERIFY_WITH_TIMEOUT(!details.files.isEmpty(), 5000);
+    QCOMPARE(details.hash, entries.first().hash);
+    QVERIFY(details.message.contains(QStringLiteral("initial")));
+    QCOMPARE(details.files.first().path, QStringLiteral("a.py"));
+
+    QString fileDiff;
+    connect(&service, &GitService::commitFileDiffReady, this,
+            [&fileDiff](const QString&, const QString&, const QString& value) { fileDiff = value; });
+    service.requestCommitFileDiff(entries.first().hash, QStringLiteral("a.py"));
+    QTRY_VERIFY_WITH_TIMEOUT(fileDiff.contains(QStringLiteral("print('a')")), 5000);
+}
+
+void TestGitService::graphLanes()
+{
+    GitLogEntry merge;
+    merge.hash = QStringLiteral("m");
+    merge.parents = {QStringLiteral("a"), QStringLiteral("b")};
+    GitLogEntry first;
+    first.hash = QStringLiteral("a");
+    GitLogEntry second;
+    second.hash = QStringLiteral("b");
+
+    const QVector<GraphRow> rows = computeGraphRows({merge, first, second});
+    QCOMPARE(rows.size(), 3);
+    QCOMPARE(rows.at(0).lane, 0);
+    QVERIFY(rows.at(0).laneCount >= 2);
+
+    bool mergedIntoSecondLane = false;
+    for (const GraphEdge& edge : rows.at(0).edges) {
+        if (edge.fromRow == 1 && edge.toRow == 2 && edge.toLane == 1) {
+            mergedIntoSecondLane = true;
+        }
+    }
+    QVERIFY(mergedIntoSecondLane);
+}
+
+void TestGitService::sideBySideRows()
+{
+    const QString diff = QStringLiteral("diff --git a/a.txt b/a.txt\n"
+                                        "--- a/a.txt\n"
+                                        "+++ b/a.txt\n"
+                                        "@@ -1,3 +1,3 @@\n"
+                                        " context\n"
+                                        "-old\n"
+                                        "+new\n"
+                                        " tail\n");
+    const QVector<DiffSideBySideRow> rows = buildSideBySideRows(diff);
+    QCOMPARE(rows.size(), 5);
+    QCOMPARE(rows.at(0).kind, DiffRowKind::FileHeader);
+    QCOMPARE(rows.at(0).leftText, QStringLiteral("a.txt"));
+    QCOMPARE(rows.at(1).kind, DiffRowKind::HunkHeader);
+    QCOMPARE(rows.at(1).hunkIndex, 0);
+    QCOMPARE(rows.at(2).kind, DiffRowKind::Context);
+    QCOMPARE(rows.at(2).leftLine, 1);
+    QCOMPARE(rows.at(2).rightLine, 1);
+    QCOMPARE(rows.at(3).kind, DiffRowKind::Modified);
+    QCOMPARE(rows.at(3).leftLine, 2);
+    QCOMPARE(rows.at(3).leftText, QStringLiteral("old"));
+    QCOMPARE(rows.at(3).rightLine, 2);
+    QCOMPARE(rows.at(3).rightText, QStringLiteral("new"));
+    QCOMPARE(rows.at(3).hunkIndex, 0);
+    QCOMPARE(rows.at(4).kind, DiffRowKind::Context);
+    QCOMPARE(rows.at(4).leftLine, 3);
+    QCOMPARE(rows.at(4).rightLine, 3);
+}
+
+void TestGitService::mergeCommitDiffs()
+{
+    git(m_dir.path(), {QStringLiteral("checkout"), QStringLiteral("-b"), QStringLiteral("feature")});
+    QFile feature(m_dir.filePath(QStringLiteral("f.txt")));
+    QVERIFY(feature.open(QIODevice::WriteOnly));
+    feature.write("feature\n");
+    feature.close();
+    git(m_dir.path(), {QStringLiteral("add"), QStringLiteral("f.txt")});
+    git(m_dir.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("feature work")});
+
+    git(m_dir.path(), {QStringLiteral("checkout"), QStringLiteral("main")});
+    QFile mainFile(m_dir.filePath(QStringLiteral("a.py")));
+    QVERIFY(mainFile.open(QIODevice::Append));
+    mainFile.write("print('main')\n");
+    mainFile.close();
+    git(m_dir.path(), {QStringLiteral("commit"), QStringLiteral("-am"), QStringLiteral("main work")});
+    git(m_dir.path(), {QStringLiteral("merge"), QStringLiteral("--no-ff"), QStringLiteral("feature"),
+                       QStringLiteral("-m"), QStringLiteral("merge feature")});
+    const QString merge =
+        QString::fromUtf8(git(m_dir.path(), {QStringLiteral("rev-parse"), QStringLiteral("HEAD")})).trimmed();
+
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    GitCommitDetails details;
+    connect(&service, &GitService::commitDetailsReady, this,
+            [&details](const GitCommitDetails& value) { details = value; });
+    service.requestCommitDetails(merge);
+    QTRY_VERIFY_WITH_TIMEOUT(!details.files.isEmpty(), 5000);
+    bool foundFeature = false;
+    for (const GitChangedFile& file : details.files) {
+        if (file.path == QStringLiteral("f.txt") && file.status == QStringLiteral("A")) {
+            foundFeature = true;
+        }
+    }
+    QVERIFY(foundFeature);
+
+    QString fileDiff;
+    connect(&service, &GitService::commitFileDiffReady, this,
+            [&fileDiff](const QString&, const QString&, const QString& value) { fileDiff = value; });
+    service.requestCommitFileDiff(merge, QStringLiteral("f.txt"));
+    QTRY_VERIFY_WITH_TIMEOUT(!fileDiff.isEmpty(), 5000);
+    QVERIFY(fileDiff.contains(QStringLiteral("+feature")));
+
+    QString commitDiff;
+    connect(&service, &GitService::commitDiffReady, this,
+            [&commitDiff](const QString&, const QString& value) { commitDiff = value; });
+    service.requestCommitDiff(merge);
+    QTRY_VERIFY_WITH_TIMEOUT(!commitDiff.isEmpty(), 5000);
+    QVERIFY(commitDiff.contains(QStringLiteral("feature")));
 }
 
 QTEST_GUILESS_MAIN(TestGitService)

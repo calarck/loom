@@ -11,10 +11,11 @@
 
 class QLabel;
 class QListWidget;
-class QPlainTextEdit;
 class QPushButton;
 
 namespace loom {
+
+class DiffViewer;
 
 class DiffReviewDialog : public QDialog
 {
@@ -36,7 +37,7 @@ private:
     QString m_currentPath;
     bool m_allowRevert = false;
     QListWidget* m_files = nullptr;
-    QPlainTextEdit* m_diff = nullptr;
+    DiffViewer* m_diff = nullptr;
     QListWidget* m_hunks = nullptr;
     QLabel* m_status = nullptr;
     QPushButton* m_applyHunksButton = nullptr;

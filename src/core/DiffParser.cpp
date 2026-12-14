@@ -113,4 +113,112 @@ QString buildHunkPatch(const FileDiff& file, const QVector<int>& hunkIndices)
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
+QVector<DiffSideBySideRow> buildSideBySideRows(const QString& diffText)
+{
+    QVector<DiffSideBySideRow> rows;
+    for (const FileDiff& file : parseUnifiedDiff(diffText)) {
+        DiffSideBySideRow fileHeader;
+        fileHeader.kind = DiffRowKind::FileHeader;
+        fileHeader.leftText = file.path;
+        fileHeader.rightText = file.path;
+        rows.append(fileHeader);
+
+        for (int hunkIndex = 0; hunkIndex < file.hunks.size(); ++hunkIndex) {
+            const int hunkFirstRow = rows.size();
+            const DiffHunk& hunk = file.hunks.at(hunkIndex);
+            DiffSideBySideRow hunkHeader;
+            hunkHeader.kind = DiffRowKind::HunkHeader;
+            hunkHeader.hunkIndex = hunkIndex;
+            hunkHeader.leftText = hunk.header;
+            hunkHeader.rightText = hunk.header;
+            rows.append(hunkHeader);
+
+            int oldLine = hunk.oldStart;
+            int newLine = hunk.newStart;
+            int oldUsed = 0;
+            int newUsed = 0;
+            QVector<QString> removedTexts;
+            QVector<int> removedLines;
+
+            const auto flushRemoved = [&rows, &removedTexts, &removedLines] {
+                for (int i = 0; i < removedTexts.size(); ++i) {
+                    DiffSideBySideRow row;
+                    row.kind = DiffRowKind::Removed;
+                    row.leftLine = removedLines.at(i);
+                    row.leftText = removedTexts.at(i);
+                    rows.append(row);
+                }
+                removedTexts.clear();
+                removedLines.clear();
+            };
+
+            for (const QString& raw : hunk.lines) {
+                if (oldUsed >= hunk.oldCount && newUsed >= hunk.newCount) {
+                    break;
+                }
+                if (raw.isEmpty()) {
+                    continue;
+                }
+
+                const QChar type = raw.at(0);
+                const QString text = raw.mid(1);
+                if (type == QLatin1Char('-')) {
+                    removedTexts.append(text);
+                    removedLines.append(oldLine);
+                    ++oldLine;
+                    ++oldUsed;
+                } else if (type == QLatin1Char('+')) {
+                    if (!removedTexts.isEmpty()) {
+                        DiffSideBySideRow row;
+                        row.kind = DiffRowKind::Modified;
+                        row.leftLine = removedLines.takeFirst();
+                        row.leftText = removedTexts.takeFirst();
+                        row.rightLine = newLine;
+                        row.rightText = text;
+                        rows.append(row);
+                    } else {
+                        DiffSideBySideRow row;
+                        row.kind = DiffRowKind::Added;
+                        row.rightLine = newLine;
+                        row.rightText = text;
+                        rows.append(row);
+                    }
+                    ++newLine;
+                    ++newUsed;
+                } else if (type == QLatin1Char(' ')) {
+                    flushRemoved();
+                    DiffSideBySideRow row;
+                    row.kind = DiffRowKind::Context;
+                    row.leftLine = oldLine;
+                    row.leftText = text;
+                    row.rightLine = newLine;
+                    row.rightText = text;
+                    rows.append(row);
+                    ++oldLine;
+                    ++newLine;
+                    ++oldUsed;
+                    ++newUsed;
+                } else if (type == QLatin1Char('\\') && !rows.isEmpty()) {
+                    DiffSideBySideRow& last = rows.last();
+                    const QString marker = raw;
+                    if (last.kind == DiffRowKind::Removed) {
+                        last.leftText += QLatin1Char('\n') + marker;
+                    } else if (last.kind == DiffRowKind::Added) {
+                        last.rightText += QLatin1Char('\n') + marker;
+                    } else {
+                        last.leftText += QLatin1Char('\n') + marker;
+                        last.rightText += QLatin1Char('\n') + marker;
+                    }
+                }
+            }
+            flushRemoved();
+
+            for (int i = hunkFirstRow; i < rows.size(); ++i) {
+                rows[i].hunkIndex = hunkIndex;
+            }
+        }
+    }
+    return rows;
+}
+
 } // namespace loom
