@@ -63,7 +63,6 @@ private:
     void onChangesItemChanged(QTreeWidgetItem* item, int column);
     void commitSelected(bool push);
     void rollbackSelected();
-    void updateCommitSummary();
     void updateAuthorLabel();
     QStringList checkedPaths() const;
     QStringList selectedPaths() const;
@@ -96,10 +95,7 @@ private:
     QPlainTextEdit* m_blameView = nullptr;
     QCheckBox* m_stagedCheck = nullptr;
     QPlainTextEdit* m_commitMessage = nullptr;
-    QLabel* m_commitSummary = nullptr;
     QLabel* m_authorLabel = nullptr;
-    QAction* m_amendAction = nullptr;
-    QAction* m_signOffAction = nullptr;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QVector<GitBranchRef> m_branchRefs;

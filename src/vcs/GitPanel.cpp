@@ -101,10 +101,6 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     changesToolbar->addWidget(groupButton);
 
     changesToolbar->addStretch(1);
-
-    auto* optionsButton = iconButton(QStringLiteral("settings"), tr("Commit Options"), changesArea);
-    optionsButton->setPopupMode(QToolButton::InstantPopup);
-    changesToolbar->addWidget(optionsButton);
     changesAreaLayout->addLayout(changesToolbar);
 
     // Actions that apply to the selected file. The diff itself opens in the
@@ -142,8 +138,6 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_diff->setObjectName(QStringLiteral("gitDiffViewer"));
     m_diff->hide();
 
-    commitPageLayout->addWidget(changesArea, 1);
-
     // Commit message, author and actions, like IntelliJ's commit panel.
     auto* messageArea = new QWidget(m_commitPage);
     auto* messageLayout = new QVBoxLayout(messageArea);
@@ -154,48 +148,41 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_commitMessage->setObjectName(QStringLiteral("commitMessage"));
     m_commitMessage->setPlaceholderText(tr("Commit message"));
     m_commitMessage->setLineWrapMode(QPlainTextEdit::WidgetWidth);
-    m_commitMessage->setFixedHeight(72);
-    messageLayout->addWidget(m_commitMessage);
+    m_commitMessage->setMinimumHeight(40);
+    messageLayout->addWidget(m_commitMessage, 1);
 
     m_authorLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
     messageLayout->addWidget(m_authorLabel);
 
     auto* commitRow = new QHBoxLayout;
     commitRow->setContentsMargins(0, 0, 0, 0);
-    commitRow->setSpacing(2);
+    commitRow->setSpacing(4);
 
     auto* commitButton = ui::button(tr("Commit"), ui::ButtonVariant::Primary, messageArea);
     commitButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
     commitButton->setToolTip(tr("Commit (Ctrl+Enter)"));
     commitRow->addWidget(commitButton);
 
-    auto* commitMenuButton = iconButton(QStringLiteral("down"), tr("Commit Options"), messageArea);
-    commitMenuButton->setPopupMode(QToolButton::InstantPopup);
-    commitRow->addWidget(commitMenuButton);
+    auto* commitPushButton = ui::button(tr("Commit and Push..."), ui::ButtonVariant::Secondary, messageArea);
+    commitRow->addWidget(commitPushButton);
 
     commitRow->addStretch(1);
-
-    m_commitSummary = ui::label({}, ui::LabelRole::Hint, messageArea);
-    commitRow->addWidget(m_commitSummary);
     messageLayout->addLayout(commitRow);
 
     m_messageLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
     m_messageLabel->setWordWrap(true);
     messageLayout->addWidget(m_messageLabel);
 
-    commitPageLayout->addWidget(messageArea);
-
-    auto* commitMenu = ui::menu(m_commitPage);
-    auto* commitAction = commitMenu->addAction(tr("Commit"));
-    auto* commitPushAction = commitMenu->addAction(tr("Commit and Push..."));
-    commitMenuButton->setMenu(commitMenu);
-
-    auto* optionsMenu = ui::menu(m_commitPage);
-    m_amendAction = optionsMenu->addAction(tr("Amend Commit"));
-    m_amendAction->setCheckable(true);
-    m_signOffAction = optionsMenu->addAction(tr("Sign Off"));
-    m_signOffAction->setCheckable(true);
-    optionsButton->setMenu(optionsMenu);
+    // A splitter lets the user resize the message editor against the change
+    // list instead of a fixed height.
+    auto* commitSplitter = new QSplitter(Qt::Vertical, m_commitPage);
+    commitSplitter->addWidget(changesArea);
+    commitSplitter->addWidget(messageArea);
+    commitSplitter->setStretchFactor(0, 3);
+    commitSplitter->setStretchFactor(1, 1);
+    commitSplitter->setCollapsible(0, false);
+    commitSplitter->setCollapsible(1, false);
+    commitPageLayout->addWidget(commitSplitter, 1);
 
     // Git page: commit history and blame, mirroring IntelliJ's Git tool
     // window.
@@ -287,8 +274,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
         rebuildChangesTree();
     });
     connect(commitButton, &QPushButton::clicked, this, [this] { commitSelected(false); });
-    connect(commitAction, &QAction::triggered, this, [this] { commitSelected(false); });
-    connect(commitPushAction, &QAction::triggered, this, [this] { commitSelected(true); });
+    connect(commitPushButton, &QPushButton::clicked, this, [this] { commitSelected(true); });
     connect(m_changes, &QTreeWidget::itemChanged, this, &GitPanel::onChangesItemChanged);
     connect(m_changes, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
         if (current) {
@@ -608,7 +594,6 @@ void GitPanel::updateStatus(const GitStatus& status)
     if (m_files.isEmpty()) {
         m_diff->setDiff(tr("Working tree clean."));
     }
-    updateCommitSummary();
 }
 
 QColor GitPanel::colorForKind(const QString& kind) const
@@ -757,7 +742,6 @@ void GitPanel::onChangesItemChanged(QTreeWidgetItem* item, int column)
     }
 
     m_updatingTree = false;
-    updateCommitSummary();
 }
 
 QStringList GitPanel::checkedPaths() const
@@ -788,21 +772,6 @@ QStringList GitPanel::selectedPaths() const
     return paths;
 }
 
-void GitPanel::updateCommitSummary()
-{
-    if (!m_commitSummary) {
-        return;
-    }
-
-    int included = 0;
-    for (bool value : m_included) {
-        if (value) {
-            ++included;
-        }
-    }
-    m_commitSummary->setText(tr("%1 of %2 files").arg(included).arg(m_files.size()));
-}
-
 void GitPanel::commitSelected(bool push)
 {
     const QString message = m_commitMessage->toPlainText().trimmed();
@@ -812,15 +781,14 @@ void GitPanel::commitSelected(bool push)
         return;
     }
 
-    const bool amend = m_amendAction && m_amendAction->isChecked();
     const QStringList paths = checkedPaths();
-    if (paths.isEmpty() && !amend) {
+    if (paths.isEmpty()) {
         m_messageLabel->setText(tr("Select at least one file"));
         return;
     }
 
     m_commitPending = true;
-    m_service->commit(message, paths, amend, m_signOffAction && m_signOffAction->isChecked(), push);
+    m_service->commit(message, paths, false, false, push);
 }
 
 void GitPanel::rollbackSelected()

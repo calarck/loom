@@ -468,7 +468,8 @@ AI 高频编码可并行部分工作，乐观估计 10–12 周；审查与截�
   - 变更树保留 View staged / Stage Hunk / Stage File / Mark Resolved 操作；多 hunk 文件点击 Stage Hunk 时弹出 hunk 选择菜单。
   - 变更树按目录分组，区分 Changes / Unversioned Files，使用 VCS token 着色；组节点可全选/全不选。
   - 工具栏：Refresh、Rollback、Show Diff、Group by Directory、Commit Options。
-  - 提交操作支持仅提交勾选文件、Amend、Sign Off、Commit and Push，并与 `GitService` 的新参数对应。
+  - 提交操作支持仅提交勾选文件与 Commit / Commit and Push；`GitService` 仍支持 Amend、Sign Off 参数。
+  - 变更区与提交信息区之间用垂直分隔条，提交信息输入框高度可拖动调节。
   - Commit 工具窗口条纹图标改用 IntelliJ 的 commit 图形（圆点 + 横线），与其余工具窗口图标统一为单色 16×16。
 
 待继续：
