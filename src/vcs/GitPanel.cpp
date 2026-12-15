@@ -17,6 +17,7 @@
 #include "vcs/ConflictResolutionDialog.h"
 #include "vcs/DiffViewer.h"
 #include "vcs/GitBranchWidget.h"
+#include "vcs/GitPushDialog.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -412,10 +413,17 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     connect(m_service, &GitService::operationFinished, this, [this](bool success, const QString& message) {
         m_messageLabel->setText(message);
         const bool committed = m_commitPending && success;
+        const bool pushAfterCommit = committed && m_pushAfterCommit;
         m_commitPending = false;
+        m_pushAfterCommit = false;
         if (committed) {
             m_commitMessage->clear();
             m_service->requestLog(200);
+            if (pushAfterCommit) {
+                // Defer the dialog so it does not run inside the git process's
+                // finished handler.
+                QTimer::singleShot(0, this, [this] { requestPush(); });
+            }
         } else if (!success) {
             NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
         }
@@ -1011,7 +1019,34 @@ void GitPanel::commitSelected(bool push)
     }
 
     m_commitPending = true;
-    m_service->commit(message, paths, false, false, push);
+    m_pushAfterCommit = push;
+    // The push runs after the commit through requestPush(), which confirms the
+    // target branch and the outgoing files first.
+    m_service->commit(message, paths, false, false, false);
+}
+
+void GitPanel::requestPush()
+{
+    GitPushDialog dialog(m_service, m_currentBranch, {}, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    QStringList arguments{QStringLiteral("push")};
+    if (dialog.createsUpstream()) {
+        arguments << QStringLiteral("-u") << QStringLiteral("origin") << dialog.branch();
+    }
+
+    m_messageLabel->setText(tr("Pushing..."));
+    m_service->runCommand(arguments, [this](int code, const QByteArray&, const QByteArray& error) {
+        const QString message = code == 0 ? tr("Pushed") : QString::fromUtf8(error).trimmed();
+        m_messageLabel->setText(message);
+        if (code != 0) {
+            NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
+        }
+        m_service->refreshStatus();
+        m_service->requestLog(200);
+    });
 }
 
 void GitPanel::setRestricted(bool restricted)

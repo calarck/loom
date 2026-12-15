@@ -5,6 +5,7 @@
 
 #include "core/DiffParser.h"
 #include "vcs/CommitGraph.h"
+#include "vcs/GitPushDialog.h"
 
 #include <QDir>
 #include <QFile>
@@ -45,6 +46,7 @@ private slots:
     void graphLanes();
     void sideBySideRows();
     void mergeCommitDiffs();
+    void pushPreviewParsing();
 
 private:
     QTemporaryDir m_dir;
@@ -486,6 +488,36 @@ void TestGitService::mergeCommitDiffs()
     service.requestCommitDiff(merge);
     QTRY_VERIFY_WITH_TIMEOUT(!commitDiff.isEmpty(), 5000);
     QVERIFY(commitDiff.contains(QStringLiteral("feature")));
+}
+
+void TestGitService::pushPreviewParsing()
+{
+    // `git log --name-status --pretty=format:%h%x1f%s` output, newest first.
+    const QByteArray output = "a1b2c3d\x1f"
+                              "First change\n"
+                              "M\tfile1.txt\n"
+                              "A\tfile2.txt\n"
+                              "\n"
+                              "e4f5g6h\x1f"
+                              "Second change\n"
+                              "M\tfile1.txt\n"
+                              "D\told.txt\n"
+                              "R100\told name.txt\tnew name.txt\n";
+
+    const GitPushPreview preview = parsePushLog(output);
+    QCOMPARE(preview.commits.size(), 2);
+    QCOMPARE(preview.commits.at(0).hash, QStringLiteral("a1b2c3d"));
+    QCOMPARE(preview.commits.at(0).subject, QStringLiteral("First change"));
+    QCOMPARE(preview.commits.at(1).hash, QStringLiteral("e4f5g6h"));
+
+    // A path touched by several commits appears once, with the newest status.
+    QCOMPARE(preview.files.size(), 4);
+    QCOMPARE(preview.files.at(0).path, QStringLiteral("file1.txt"));
+    QCOMPARE(preview.files.at(0).status, QStringLiteral("M"));
+    QCOMPARE(preview.files.at(1).status, QStringLiteral("A"));
+    QCOMPARE(preview.files.at(2).status, QStringLiteral("D"));
+    QCOMPARE(preview.files.at(3).path, QStringLiteral("new name.txt"));
+    QCOMPARE(preview.files.at(3).status, QStringLiteral("R100"));
 }
 
 QTEST_GUILESS_MAIN(TestGitService)

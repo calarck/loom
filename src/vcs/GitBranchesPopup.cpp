@@ -5,6 +5,7 @@
 
 #include "notifications/NotificationService.h"
 #include "vcs/GitBranchModel.h"
+#include "vcs/GitPushDialog.h"
 #include "workbench/IconRegistry.h"
 #include "workbench/Theme.h"
 
@@ -663,9 +664,14 @@ void GitBranchesPopup::runBranchAction(Action action, const GitBranchRef& ref)
             fetchAll();
         }
         break;
-    case Action::PushSelected:
-        runMutation({QStringLiteral("push"), QStringLiteral("origin"), ref.name});
+    case Action::PushSelected: {
+        closePopup();
+        GitPushDialog dialog(m_service, ref.name, QStringLiteral("origin/") + ref.name, dialogParent());
+        if (dialog.exec() == QDialog::Accepted) {
+            runMutation({QStringLiteral("push"), QStringLiteral("origin"), ref.name});
+        }
         break;
+    }
     case Action::PullIntoSelected:
         if (isCurrent) {
             pullCurrent();
@@ -860,7 +866,12 @@ void GitBranchesPopup::pushCurrent()
     if (m_currentBranch.isEmpty()) {
         return;
     }
-    if (currentUpstream().isEmpty()) {
+    closePopup();
+    GitPushDialog dialog(m_service, m_currentBranch, {}, dialogParent());
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (dialog.createsUpstream()) {
         runMutation({QStringLiteral("push"), QStringLiteral("-u"), QStringLiteral("origin"), m_currentBranch});
     } else {
         runMutation({QStringLiteral("push")});

@@ -84,6 +84,8 @@ private:
     void rebuildChangesTree();
     void onChangesItemChanged(QTreeWidgetItem* item, int column);
     void commitSelected(bool push);
+    /// Confirm the pending commits and files with GitPushDialog, then push.
+    void requestPush();
     void generateCommitMessage();
     void openCommitMessageSettings();
     void startCommitMessageGeneration(const QString& context);
@@ -159,6 +161,7 @@ private:
     QString m_loadedDiffPath;
     bool m_currentDiffStaged = false;
     bool m_commitPending = false;
+    bool m_pushAfterCommit = false;
     bool m_groupByDirectory = true;
     bool m_updatingTree = false;
     bool m_restricted = false;
