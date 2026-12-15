@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMimeDatabase>
+#include <QStandardPaths>
 
 namespace loom {
 
@@ -46,6 +47,64 @@ QVector<AcpAgentConfig> builtinAcpAgents()
     };
 }
 
+QString resolveAcpExecutable(const QString& program)
+{
+    if (program.isEmpty()) {
+        return {};
+    }
+
+    const QFileInfo direct(program);
+    if (direct.isFile() && direct.isExecutable()) {
+        return direct.absoluteFilePath();
+    }
+
+    const QString fromPath = QStandardPaths::findExecutable(program);
+    if (!fromPath.isEmpty()) {
+        return fromPath;
+    }
+
+    const QString home = QDir::homePath();
+    const QStringList directories{
+        home + QStringLiteral("/.local/bin"),
+        home + QStringLiteral("/.volta/bin"),
+        home + QStringLiteral("/.fnm/aliases/default/bin"),
+        home + QStringLiteral("/.npm-global/bin"),
+        home + QStringLiteral("/.bun/bin"),
+        QStringLiteral("/usr/local/bin"),
+        QStringLiteral("/opt/homebrew/bin"),
+        QStringLiteral("/usr/bin"),
+    };
+    for (const QString& directory : directories) {
+        const QString candidate = directory + QLatin1Char('/') + program;
+        if (QFileInfo(candidate).isExecutable()) {
+            return candidate;
+        }
+    }
+
+    const QDir nvm(home + QStringLiteral("/.nvm/versions/node"));
+    const QFileInfoList versions = nvm.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+    for (const QFileInfo& version : versions) {
+        const QString candidate = version.absoluteFilePath() + QStringLiteral("/bin/") + program;
+        if (QFileInfo(candidate).isExecutable()) {
+            return candidate;
+        }
+    }
+
+#ifdef Q_OS_WIN
+    const QString appData = qEnvironmentVariable("APPDATA");
+    if (!appData.isEmpty()) {
+        for (const QString& suffix : {QString(), QStringLiteral(".cmd"), QStringLiteral(".exe")}) {
+            const QString candidate = appData + QStringLiteral("/npm/") + program + suffix;
+            if (QFileInfo(candidate).isExecutable()) {
+                return candidate;
+            }
+        }
+    }
+#endif
+
+    return {};
+}
+
 AcpClient::AcpClient(QObject* parent) : QObject(parent), m_transport(new JsonRpcTransport(this))
 {
     m_transport->setFraming(JsonRpcTransport::Framing::NewlineDelimited);
@@ -68,6 +127,16 @@ AcpClient::~AcpClient() = default;
 
 bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
 {
+    const QString program = resolveAcpExecutable(config.program);
+    if (program.isEmpty()) {
+        if (errorMessage) {
+            *errorMessage =
+                QStringLiteral("Agent executable not found: %1. Set an absolute command in Settings > Agents.")
+                    .arg(config.program);
+        }
+        return false;
+    }
+
     m_config = config;
     m_sessionId.clear();
     m_availableModels = {};
@@ -80,7 +149,7 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
     m_canLoadSession = false;
     m_ready = false;
     emit stateChanged(QStringLiteral("starting"));
-    return m_transport->start(config.program, config.arguments, config.workingDirectory, errorMessage);
+    return m_transport->start(program, config.arguments, config.workingDirectory, errorMessage);
 }
 
 void AcpClient::stop()
@@ -160,9 +229,9 @@ void AcpClient::setMode(const QString& modeId)
                 });
 }
 
-void AcpClient::setThoughtLevel(const QString& levelId)
+void AcpClient::setThoughtLevel(const QString& levelId, bool force)
 {
-    if (!m_ready || levelId.isEmpty() || levelId == m_currentThoughtLevelId) {
+    if (!m_ready || levelId.isEmpty() || (!force && levelId == m_currentThoughtLevelId)) {
         return;
     }
 
@@ -257,7 +326,7 @@ void AcpClient::onStarted()
     const QJsonObject params{
         {QStringLiteral("protocolVersion"), 1},
         {QStringLiteral("clientInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("Loom")},
-                                                   {QStringLiteral("version"), QStringLiteral("0.1.0")}}},
+                                                   {QStringLiteral("version"), QStringLiteral("0.1.1")}}},
         {QStringLiteral("clientCapabilities"),
          QJsonObject{
              {QStringLiteral("fs"),

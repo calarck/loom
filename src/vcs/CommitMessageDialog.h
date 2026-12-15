@@ -10,25 +10,41 @@
 
 class QComboBox;
 class QDialogButtonBox;
-class QJsonArray;
-class QJsonObject;
-class QJsonValue;
 class QLabel;
-class QPushButton;
+class QPlainTextEdit;
 
 namespace loom {
 
-/// Lets the user pick an ACP agent and model, then asks the agent to write a
-/// commit message for the given diff context.
-class CommitMessageDialog : public QDialog
+struct Settings;
+
+/// Instruction sent to the agent before the diff. The diff is appended
+/// automatically, so the prompt itself only describes what to write.
+QString defaultCommitMessagePrompt();
+
+/// Agent choices available for commit messages, including the custom agent
+/// configured in the settings.
+QVector<AcpAgentConfig> commitMessageAgentConfigs();
+
+/// Provider and model label for the configured commit message model.
+QString commitMessageModelLabel(const Settings& settings);
+
+/// Id of the cheapest effort level the agent offers, or an empty string.
+QString lowestThoughtLevelId(const QJsonArray& levels);
+
+/// The instructions followed by the (truncated) diff context.
+QString buildCommitMessagePrompt(const QString& instructions, const QString& context);
+
+/// Strips markdown fences and surrounding whitespace from an agent reply.
+QString cleanCommitMessage(const QString& text);
+
+/// Configures the ACP agent, model and prompt used for AI commit messages.
+class CommitMessageSettingsDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    CommitMessageDialog(const QString& projectRoot, const QString& context, QWidget* parent = nullptr);
-    ~CommitMessageDialog() override;
-
-    QString message() const;
+    explicit CommitMessageSettingsDialog(const QString& projectRoot, QWidget* parent = nullptr);
+    ~CommitMessageSettingsDialog() override;
 
 protected:
     void reject() override;
@@ -36,23 +52,18 @@ protected:
 private:
     void startAgent();
     void stopAgent();
-    void generate();
     void updateModelList();
-    void handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
-    QString prompt() const;
-    static QString cleanMessage(const QString& text);
+    void save();
+    void restoreDefaultPrompt();
 
     AcpClient* m_client = nullptr;
     QComboBox* m_agents = nullptr;
     QComboBox* m_models = nullptr;
+    QPlainTextEdit* m_prompt = nullptr;
     QLabel* m_status = nullptr;
-    QPushButton* m_generateButton = nullptr;
     QDialogButtonBox* m_buttons = nullptr;
     QVector<AcpAgentConfig> m_agentConfigs;
     QString m_projectRoot;
-    QString m_context;
-    QString m_buffer;
-    QString m_message;
     int m_generation = 0;
 };
 

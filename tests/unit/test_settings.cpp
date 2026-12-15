@@ -58,6 +58,10 @@ TEST_CASE("settings survive a TOML round trip")
     settings.lastProject = QStringLiteral("/tmp/project");
     settings.lastFile = QStringLiteral("/tmp/project/a.py");
     settings.customAgentCommand = QStringLiteral("opencode acp");
+    settings.commitMessageAgent = QStringLiteral("opencode");
+    settings.commitMessageModel = QStringLiteral("anthropic/claude-sonnet");
+    settings.commitMessageModelName = QStringLiteral("Claude Sonnet");
+    settings.commitMessagePrompt = QStringLiteral("Summarize the diff.");
     settings.leftStripeWidth = 80;
     settings.rightStripeWidth = 72;
     settings.projectTrust.insert(QStringLiteral("/tmp/demo"), QStringLiteral("trusted"));
@@ -106,6 +110,10 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.lastProject == QStringLiteral("/tmp/project"));
     REQUIRE(loaded.lastFile == QStringLiteral("/tmp/project/a.py"));
     REQUIRE(loaded.customAgentCommand == QStringLiteral("opencode acp"));
+    REQUIRE(loaded.commitMessageAgent == QStringLiteral("opencode"));
+    REQUIRE(loaded.commitMessageModel == QStringLiteral("anthropic/claude-sonnet"));
+    REQUIRE(loaded.commitMessageModelName == QStringLiteral("Claude Sonnet"));
+    REQUIRE(loaded.commitMessagePrompt == QStringLiteral("Summarize the diff."));
     REQUIRE(loaded.leftStripeWidth == 80);
     REQUIRE(loaded.rightStripeWidth == 72);
     REQUIRE(loaded.projectTrust.value(QStringLiteral("/tmp/demo")) == QStringLiteral("trusted"));

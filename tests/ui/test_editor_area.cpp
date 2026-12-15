@@ -2021,14 +2021,28 @@ void TestEditorArea::gitCommitTreeShowsChanges()
     QVERIFY(!detailsDiffSpy.isEmpty());
     QVERIFY(!detailsDiffSpy.first().at(1).toString().isEmpty());
 
-    // AI generation is available for checked files, except in restricted mode.
+    // AI generation needs a configured model and checked files, and stays
+    // disabled while the project is restricted.
     auto* aiButton = panel.findChild<QToolButton*>(QStringLiteral("generateCommitMessageButton"));
     QVERIFY(aiButton != nullptr);
+    QVERIFY(panel.findChild<QToolButton*>(QStringLiteral("generateCommitMessageSettingsButton")) != nullptr);
+    QVERIFY(panel.findChild<QLabel*>(QStringLiteral("commitMessageModelLabel")) != nullptr);
+
+    const Settings savedSettings = SettingsService::instance().settings();
+    Settings settings = savedSettings;
+    settings.commitMessageModel.clear();
+    SettingsService::instance().setSettings(settings);
+    QVERIFY(!aiButton->isEnabled());
+
+    settings.commitMessageModel = QStringLiteral("opencode/test-model");
+    SettingsService::instance().setSettings(settings);
     QTRY_VERIFY_WITH_TIMEOUT(aiButton->isEnabled(), 5000);
+
     panel.setRestricted(true);
     QVERIFY(!aiButton->isEnabled());
     panel.setRestricted(false);
     QVERIFY(aiButton->isEnabled());
+    SettingsService::instance().setSettings(savedSettings);
 }
 
 void TestEditorArea::diffViewerSideBySide()

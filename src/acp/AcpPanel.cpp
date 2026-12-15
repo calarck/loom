@@ -464,63 +464,7 @@ void AcpPanel::populateAgents()
     }
 }
 
-QString AcpPanel::resolveExecutable(const QString& program) const
-{
-    if (program.isEmpty()) {
-        return {};
-    }
-
-    const QFileInfo direct(program);
-    if (direct.isFile() && direct.isExecutable()) {
-        return direct.absoluteFilePath();
-    }
-
-    const QString fromPath = QStandardPaths::findExecutable(program);
-    if (!fromPath.isEmpty()) {
-        return fromPath;
-    }
-
-    const QString home = QDir::homePath();
-    const QStringList directories{
-        home + QStringLiteral("/.local/bin"),
-        home + QStringLiteral("/.volta/bin"),
-        home + QStringLiteral("/.fnm/aliases/default/bin"),
-        home + QStringLiteral("/.npm-global/bin"),
-        home + QStringLiteral("/.bun/bin"),
-        QStringLiteral("/usr/local/bin"),
-        QStringLiteral("/opt/homebrew/bin"),
-        QStringLiteral("/usr/bin"),
-    };
-    for (const QString& directory : directories) {
-        const QString candidate = directory + QLatin1Char('/') + program;
-        if (QFileInfo(candidate).isExecutable()) {
-            return candidate;
-        }
-    }
-
-    const QDir nvm(home + QStringLiteral("/.nvm/versions/node"));
-    const QFileInfoList versions = nvm.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
-    for (const QFileInfo& version : versions) {
-        const QString candidate = version.absoluteFilePath() + QStringLiteral("/bin/") + program;
-        if (QFileInfo(candidate).isExecutable()) {
-            return candidate;
-        }
-    }
-
-#ifdef Q_OS_WIN
-    const QString appData = qEnvironmentVariable("APPDATA");
-    if (!appData.isEmpty()) {
-        for (const QString& suffix : {QString(), QStringLiteral(".cmd"), QStringLiteral(".exe")}) {
-            const QString candidate = appData + QStringLiteral("/npm/") + program + suffix;
-            if (QFileInfo(candidate).isExecutable()) {
-                return candidate;
-            }
-        }
-    }
-#endif
-
-    return {};
-}
+QString AcpPanel::resolveExecutable(const QString& program) const { return resolveAcpExecutable(program); }
 
 void AcpPanel::startTask()
 {

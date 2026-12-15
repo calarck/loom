@@ -73,7 +73,7 @@ QJsonObject McpServer::handleMessage(const QJsonObject& message, bool* hasRespon
              params.value(QStringLiteral("protocolVersion")).toString(QStringLiteral("2025-03-26"))},
             {QStringLiteral("capabilities"), QJsonObject{{QStringLiteral("tools"), QJsonObject{}}}},
             {QStringLiteral("serverInfo"), QJsonObject{{QStringLiteral("name"), QStringLiteral("loom")},
-                                                       {QStringLiteral("version"), QStringLiteral("0.1.0")}}},
+                                                       {QStringLiteral("version"), QStringLiteral("0.1.1")}}},
         };
     } else if (method == QStringLiteral("notifications/initialized")) {
         return {};

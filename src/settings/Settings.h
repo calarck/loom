@@ -50,6 +50,10 @@ struct Settings
     QString lastProject;
     QString lastFile;
     QString customAgentCommand;
+    QString commitMessageAgent;
+    QString commitMessageModel;
+    QString commitMessageModelName;
+    QString commitMessagePrompt;
     QStringList recentProjects;
     QStringList enabledPlugins;
     QHash<QString, QString> projectTrust;

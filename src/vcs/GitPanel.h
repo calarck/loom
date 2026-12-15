@@ -25,6 +25,7 @@ class QTreeWidgetItem;
 
 namespace loom {
 
+class AcpClient;
 class CommitGraphList;
 class DiffViewer;
 class GitBranchWidget;
@@ -35,6 +36,7 @@ class GitPanel : public QWidget
 
 public:
     explicit GitPanel(QWidget* parent = nullptr);
+    ~GitPanel() override;
 
     void setRepositoryRoot(const QString& root);
     /// Root of the workspace; the fallback repository when no file is active.
@@ -79,6 +81,10 @@ private:
     void onChangesItemChanged(QTreeWidgetItem* item, int column);
     void commitSelected(bool push);
     void generateCommitMessage();
+    void openCommitMessageSettings();
+    void startCommitMessageGeneration(const QString& context);
+    void stopCommitMessageGeneration();
+    void updateCommitMessageModelLabel();
     void updateGenerateButton();
     void rollbackSelected();
     void updateAuthorLabel();
@@ -117,6 +123,12 @@ private:
     QPlainTextEdit* m_commitMessage = nullptr;
     QLabel* m_authorLabel = nullptr;
     QToolButton* m_aiMessageButton = nullptr;
+    QToolButton* m_aiSettingsButton = nullptr;
+    QLabel* m_aiModelLabel = nullptr;
+    AcpClient* m_aiClient = nullptr;
+    QString m_aiBuffer;
+    QString m_aiContext;
+    int m_aiGeneration = 0;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QVector<GitBranchRef> m_branchRefs;

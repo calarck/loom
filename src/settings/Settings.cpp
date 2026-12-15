@@ -108,6 +108,18 @@ void SettingsService::load()
         if (auto value = table["agents"]["custom_command"].value<std::string>()) {
             m_settings.customAgentCommand = QString::fromStdString(*value);
         }
+        if (auto value = table["commit_message"]["agent"].value<std::string>()) {
+            m_settings.commitMessageAgent = QString::fromStdString(*value);
+        }
+        if (auto value = table["commit_message"]["model"].value<std::string>()) {
+            m_settings.commitMessageModel = QString::fromStdString(*value);
+        }
+        if (auto value = table["commit_message"]["model_name"].value<std::string>()) {
+            m_settings.commitMessageModelName = QString::fromStdString(*value);
+        }
+        if (auto value = table["commit_message"]["prompt"].value<std::string>()) {
+            m_settings.commitMessagePrompt = QString::fromStdString(*value);
+        }
         if (auto value = table["keymap"]["preset"].value<std::string>()) {
             m_settings.keymap = QString::fromStdString(*value);
         }
@@ -415,6 +427,13 @@ void SettingsService::save()
          toml::table{
              {QStringLiteral("use_worktree").toStdString(), m_settings.agentUseWorktree},
              {QStringLiteral("custom_command").toStdString(), m_settings.customAgentCommand.toStdString()},
+         }},
+        {QStringLiteral("commit_message").toStdString(),
+         toml::table{
+             {QStringLiteral("agent").toStdString(), m_settings.commitMessageAgent.toStdString()},
+             {QStringLiteral("model").toStdString(), m_settings.commitMessageModel.toStdString()},
+             {QStringLiteral("model_name").toStdString(), m_settings.commitMessageModelName.toStdString()},
+             {QStringLiteral("prompt").toStdString(), m_settings.commitMessagePrompt.toStdString()},
          }},
         {QStringLiteral("mcp").toStdString(),
          toml::table{

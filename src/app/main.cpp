@@ -36,7 +36,7 @@ int main(int argc, char* argv[])
         if (std::strcmp(argv[i], "--mcp-stdio") == 0) {
             QCoreApplication app(argc, argv);
             QCoreApplication::setApplicationName(QStringLiteral("Loom"));
-            QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+            QCoreApplication::setApplicationVersion(QStringLiteral("0.1.1"));
 
             QString project = QDir::currentPath();
             const QStringList arguments = app.arguments();
@@ -73,7 +73,7 @@ int main(int argc, char* argv[])
 
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Loom"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.1.1"));
     QCoreApplication::setOrganizationName(QStringLiteral("Loom IDE contributors"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/loom.svg")));
 

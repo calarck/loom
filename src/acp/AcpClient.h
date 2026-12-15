@@ -30,6 +30,10 @@ struct AcpAgentConfig
 /// settings is appended by the UI that owns it.
 QVector<AcpAgentConfig> builtinAcpAgents();
 
+/// Resolves an agent program name to an executable, searching PATH and common
+/// package-manager locations (nvm, volta, bun, npm global, ...).
+QString resolveAcpExecutable(const QString& program);
+
 class AcpClient : public QObject
 {
     Q_OBJECT
@@ -54,7 +58,9 @@ public:
 
     void setModel(const QString& modelId);
     void setMode(const QString& modeId);
-    void setThoughtLevel(const QString& levelId);
+    /// Changes the thought level. With force, the request is sent even when the
+    /// level looks unchanged locally, for example right after a model switch.
+    void setThoughtLevel(const QString& levelId, bool force = false);
     void setConfigOption(const QString& configId, const QString& value);
 
     void sendPrompt(const QString& text, const QStringList& imagePaths = {});

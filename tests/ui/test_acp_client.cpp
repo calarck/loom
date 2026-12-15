@@ -34,6 +34,10 @@ void TestAcpClient::builtinAgents()
         names.insert(agent.name);
     }
     QCOMPARE(names.size(), agents.size());
+
+    // A known executable resolves, and an unknown name does not.
+    QVERIFY(!resolveAcpExecutable(QStringLiteral(TEST_PYTHON_EXECUTABLE)).isEmpty());
+    QVERIFY(resolveAcpExecutable(QStringLiteral("loom-missing-agent-for-test")).isEmpty());
 }
 
 void TestAcpClient::promptPermissionAndFileRead()
