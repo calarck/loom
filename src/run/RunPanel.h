@@ -27,6 +27,7 @@ public:
     void runSelected();
     void runFile(const QString& path);
     void stop();
+    bool isRunning() const;
 
     const QVector<RunConfiguration>& configurations() const;
     QString currentConfigurationId() const;

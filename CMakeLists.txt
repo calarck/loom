@@ -13,7 +13,7 @@ if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 endif()
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core5Compat LinguistTools Network Test Widgets)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Concurrent Core5Compat LinguistTools Network Sql Test Widgets)
 find_package(Catch2 3 REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
 find_package(ZLIB QUIET)
@@ -315,6 +315,7 @@ target_link_libraries(loom_lib PUBLIC
     Qt6::Widgets
     Qt6::Concurrent
     Qt6::Network
+    Qt6::Sql
     Qt6::Core5Compat
     ZLIB::ZLIB
     ${LOOM_VTERM_TARGET}
@@ -487,6 +488,12 @@ target_link_libraries(loom_acp_chat_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_acp_chat_tests COMMAND loom_acp_chat_tests)
 set_tests_properties(loom_acp_chat_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
+add_executable(loom_acp_policy_tests
+    tests/ui/test_permission_policy.cpp
+)
+target_link_libraries(loom_acp_policy_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_acp_policy_tests COMMAND loom_acp_policy_tests)
+
 add_executable(loom_dap_tests
     tests/ui/test_dap_client.cpp
 )
@@ -525,6 +532,13 @@ add_executable(loom_terminal_tests
 target_link_libraries(loom_terminal_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_terminal_tests COMMAND loom_terminal_tests)
 set_tests_properties(loom_terminal_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
+
+add_executable(loom_run_tests
+    tests/ui/test_run_service.cpp
+)
+target_link_libraries(loom_run_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_run_tests COMMAND loom_run_tests)
+set_tests_properties(loom_run_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
 add_executable(loom_mcp_tests
     tests/ui/test_mcp_server.cpp

@@ -231,22 +231,33 @@ void CommitGraphList::paintEvent(QPaintEvent*)
         painter.setBrush(laneColor(graph.lane));
         painter.drawEllipse(center, 4, 4);
 
-        // Subject and decorations.
+        // Subject, decorations and metadata. Author and date are right-aligned,
+        // IntelliJ log style, so the subject gets the remaining space. The
+        // commit hash stays out of the row and is shown in the details pane.
+        const GitLogEntry& entry = m_entries.at(row);
         int textX = gwidth + 6;
-        const int hashWidth = metrics.horizontalAdvance(m_entries.at(row).hash.left(8)) + 10;
-        const int available = viewport()->width() - textX - hashWidth;
-        const QString subject = metrics.elidedText(m_entries.at(row).subject, Qt::ElideRight, available);
+
+        const int metaGap = 12;
+        const int authorLimit = std::clamp(viewport()->width() / 5, 40, 160);
+        const QString author = metrics.elidedText(entry.author, Qt::ElideRight, authorLimit);
+        const QString separator = author.isEmpty() || entry.date.isEmpty() ? QString() : QStringLiteral(" · ");
+        const QString meta = author + separator + entry.date;
+        const int metaWidth = meta.isEmpty() ? 0 : metrics.horizontalAdvance(meta) + metaGap;
+        const int metaX = viewport()->width() - metaWidth;
+
+        const int available = std::max(0, metaX - textX - 6);
+        const QString subject = metrics.elidedText(entry.subject, Qt::ElideRight, available);
         painter.setPen(tokens.text);
         painter.drawText(QRect(textX, top, available, m_rowHeight), Qt::AlignVCenter | Qt::AlignLeft, subject);
 
         int chipX = textX + metrics.horizontalAdvance(subject) + 8;
-        for (const GitBranchRef& ref : m_refs.value(m_entries.at(row).hash)) {
+        for (const GitBranchRef& ref : m_refs.value(entry.hash)) {
             const QColor color = ref.tag ? QColor(QStringLiteral("#d19a66"))
                                          : (ref.remote ? QColor(QStringLiteral("#8c9bb3"))
                                                        : (ref.current ? QColor(QStringLiteral("#73a86b"))
                                                                       : QColor(QStringLiteral("#5b9dd9"))));
             const int width = metrics.horizontalAdvance(ref.name) + 10;
-            if (chipX + width > viewport()->width() - hashWidth) {
+            if (chipX + width > metaX - 4) {
                 break;
             }
             const QRect chip(chipX, top + 5, width, m_rowHeight - 10);
@@ -260,9 +271,11 @@ void CommitGraphList::paintEvent(QPaintEvent*)
             chipX += width + 4;
         }
 
-        painter.setPen(tokens.textMuted);
-        painter.drawText(QRect(viewport()->width() - hashWidth, top, hashWidth - 6, m_rowHeight),
-                         Qt::AlignVCenter | Qt::AlignRight, m_entries.at(row).hash.left(8));
+        if (!meta.isEmpty()) {
+            painter.setPen(tokens.textMuted);
+            painter.drawText(QRect(metaX, top, metaWidth - metaGap, m_rowHeight), Qt::AlignVCenter | Qt::AlignRight,
+                             meta);
+        }
     }
 }
 

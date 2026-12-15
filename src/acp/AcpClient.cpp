@@ -147,6 +147,9 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
     m_currentModeId.clear();
     m_currentThoughtLevelId.clear();
     m_canLoadSession = false;
+    m_canListSessions = false;
+    m_initialized = false;
+    m_pendingSessionListCwd.clear();
     m_ready = false;
     emit stateChanged(QStringLiteral("starting"));
     return m_transport->start(program, config.arguments, config.workingDirectory, errorMessage);
@@ -178,6 +181,8 @@ QString AcpClient::currentModeId() const { return m_currentModeId; }
 QString AcpClient::currentThoughtLevelId() const { return m_currentThoughtLevelId; }
 
 bool AcpClient::canLoadSession() const { return m_canLoadSession; }
+
+bool AcpClient::canListSessions() const { return m_canListSessions; }
 
 void AcpClient::setResumeSessionId(const QString& sessionId) { m_resumeSessionId = sessionId; }
 
@@ -345,7 +350,17 @@ void AcpClient::onStarted()
 
         const QJsonObject agentCapabilities = result.toObject().value(QStringLiteral("agentCapabilities")).toObject();
         m_canLoadSession = agentCapabilities.value(QStringLiteral("loadSession")).toBool();
+        m_canListSessions =
+            agentCapabilities.value(QStringLiteral("sessionCapabilities")).toObject().contains(QStringLiteral("list"));
+        m_initialized = true;
         emit capabilitiesChanged();
+
+        if (!m_pendingSessionListCwd.isEmpty()) {
+            const QString cwd = m_pendingSessionListCwd;
+            m_pendingSessionListCwd.clear();
+            listSessionsInternal(cwd);
+            return;
+        }
 
         if (!m_resumeSessionId.isEmpty()) {
             if (!m_canLoadSession) {
@@ -399,6 +414,45 @@ void AcpClient::loadSessionInternal(const QString& sessionId)
         }
         applySessionResult(result.toObject());
     });
+}
+
+void AcpClient::requestSessionList(const QString& cwd)
+{
+    if (!m_initialized) {
+        m_pendingSessionListCwd = cwd;
+        return;
+    }
+    if (!m_canListSessions) {
+        emit sessionListFailed(tr("Agent does not support session listing"));
+        return;
+    }
+    listSessionsInternal(cwd);
+}
+
+void AcpClient::listSessionsInternal(const QString& cwd)
+{
+    sendRequest(QStringLiteral("session/list"), QJsonObject{{QStringLiteral("cwd"), cwd}},
+                [this](const QJsonValue& result, const QJsonObject& error) {
+                    if (!error.isEmpty()) {
+                        emit sessionListFailed(error.value(QStringLiteral("message")).toString());
+                        return;
+                    }
+                    emit sessionsListed(result.toObject().value(QStringLiteral("sessions")).toArray());
+                });
+}
+
+void AcpClient::loadSessionById(const QString& sessionId)
+{
+    if (!m_initialized || sessionId.isEmpty()) {
+        return;
+    }
+    if (!m_canLoadSession) {
+        emit logMessage(tr("Agent does not support session/load"));
+        emit stateChanged(QStringLiteral("error"));
+        return;
+    }
+    m_resumeSessionId = sessionId;
+    loadSessionInternal(sessionId);
 }
 
 void AcpClient::applySessionResult(const QJsonObject& sessionObject)

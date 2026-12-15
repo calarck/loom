@@ -15,6 +15,7 @@ class QAction;
 class QCheckBox;
 class QComboBox;
 class QEvent;
+class QFileSystemWatcher;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
@@ -46,6 +47,9 @@ public:
     void followFile(const QString& path);
     void setRestricted(bool restricted);
     void showBlame(const QString& path);
+    /// Re-read the working tree status after edits. Debounced so a burst of
+    /// saves or file system events results in a single `git status`.
+    void scheduleStatusRefresh();
 
     /// Branch selector shown in the tool window header, IntelliJ-style.
     QWidget* branchWidget() const;
@@ -93,6 +97,9 @@ private:
     QColor colorForKind(const QString& kind) const;
     QColor colorForStatusCode(const QString& status) const;
     void updateStatus(const GitStatus& status);
+    /// Keep file system watches on the repository root, changed files and
+    /// their directories so external edits also refresh the change list.
+    void watchRepositoryPaths();
     void updateBranchWidgetCurrent();
     void updateBranches(const QStringList& branches, const QString& current);
     void updateLog(const QVector<GitLogEntry>& entries);
@@ -145,6 +152,8 @@ private:
     QString m_projectRoot;
     QString m_pendingFollowPath;
     QTimer* m_followTimer = nullptr;
+    QFileSystemWatcher* m_fsWatcher = nullptr;
+    QTimer* m_statusRefreshTimer = nullptr;
     int m_followGeneration = 0;
     QString m_currentDiffPath;
     QString m_loadedDiffPath;

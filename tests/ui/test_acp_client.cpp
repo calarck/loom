@@ -2,9 +2,12 @@
 // Copyright (C) 2026 The Loom IDE contributors
 
 #include "acp/AcpClient.h"
+#include "acp/AgentTaskStore.h"
 
+#include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonDocument>
 #include <QJsonValue>
 #include <QSet>
 #include <QSignalSpy>
@@ -20,6 +23,9 @@ class TestAcpClient : public QObject
 private slots:
     void promptPermissionAndFileRead();
     void resumeSession();
+    void listSessions();
+    void agentTaskStore();
+    void agentTaskStoreMigratesLegacyJson();
     void builtinAgents();
 };
 
@@ -157,6 +163,123 @@ void TestAcpClient::resumeSession()
     QVERIFY(client.canLoadSession());
 
     client.stop();
+}
+
+void TestAcpClient::listSessions()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    QSignalSpy listed(&client, &AcpClient::sessionsListed);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    // Like the import UI: ask before initialize has completed.
+    client.requestSessionList(dir.path());
+
+    QTRY_VERIFY_WITH_TIMEOUT(listed.count() > 0, 10000);
+    QVERIFY(client.canListSessions());
+    const QJsonArray sessions = listed.at(0).at(0).toJsonArray();
+    QCOMPARE(sessions.size(), 1);
+    const QJsonObject session = sessions.at(0).toObject();
+    QCOMPARE(session.value(QStringLiteral("sessionId")).toString(), QStringLiteral("mock-session-2"));
+    QCOMPARE(session.value(QStringLiteral("cwd")).toString(), dir.path());
+
+    client.stop();
+}
+
+void TestAcpClient::agentTaskStore()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString projectA = dir.filePath(QStringLiteral("project-a"));
+    const QString projectB = dir.filePath(QStringLiteral("project-b"));
+    QVERIFY(QDir().mkpath(projectA));
+    QVERIFY(QDir().mkpath(projectB));
+    const QString database = dir.filePath(QStringLiteral("agent-tasks.db"));
+
+    AgentTask task;
+    task.id = QStringLiteral("task-1");
+    task.name = QStringLiteral("Test task");
+    task.agentName = QStringLiteral("Mock Agent");
+    task.workingDirectory = projectA;
+    task.sessionId = QStringLiteral("session-1");
+    task.status = QStringLiteral("ready");
+    task.createdAt = QDateTime::currentDateTimeUtc();
+    task.updatedAt = task.createdAt;
+    task.messages.append(AgentTaskMessage{QStringLiteral("user"), QStringLiteral("hello"), task.createdAt});
+
+    {
+        AgentTaskStore store(projectA, database);
+        QVERIFY(store.save(task));
+        QCOMPARE(store.loadAll().size(), 1);
+    }
+
+    // Another project sharing the database does not see the task.
+    {
+        AgentTaskStore other(projectB, database);
+        QVERIFY(other.loadAll().isEmpty());
+    }
+
+    // The data survives reopening, and removal is project scoped.
+    {
+        AgentTaskStore store(projectA, database);
+        const QVector<AgentTask> loaded = store.loadAll();
+        QCOMPARE(loaded.size(), 1);
+        QCOMPARE(loaded.first().id, QStringLiteral("task-1"));
+        QCOMPARE(loaded.first().messages.first().text, QStringLiteral("hello"));
+        QVERIFY(store.remove(QStringLiteral("task-1")));
+        QVERIFY(store.loadAll().isEmpty());
+    }
+}
+
+void TestAcpClient::agentTaskStoreMigratesLegacyJson()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString project = dir.filePath(QStringLiteral("project"));
+    const QString legacy = project + QStringLiteral("/.loom/agent/tasks");
+    QVERIFY(QDir().mkpath(legacy));
+
+    const auto writeTask = [&legacy](const QString& id) {
+        AgentTask task;
+        task.id = id;
+        task.name = id;
+        task.status = QStringLiteral("ready");
+        task.createdAt = QDateTime::currentDateTimeUtc();
+        task.updatedAt = task.createdAt;
+        QFile file(legacy + QLatin1Char('/') + id + QStringLiteral(".json"));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        file.write(QJsonDocument(task.toJson()).toJson());
+        return true;
+    };
+    QVERIFY(writeTask(QStringLiteral("legacy-task")));
+
+    const QString database = dir.filePath(QStringLiteral("agent-tasks.db"));
+    {
+        AgentTaskStore store(project, database);
+        const QVector<AgentTask> loaded = store.loadAll();
+        QCOMPARE(loaded.size(), 1);
+        QCOMPARE(loaded.first().id, QStringLiteral("legacy-task"));
+    }
+
+    // The import runs once: a file added afterwards is not picked up again.
+    QVERIFY(writeTask(QStringLiteral("late-task")));
+    {
+        AgentTaskStore store(project, database);
+        QCOMPARE(store.loadAll().size(), 1);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestAcpClient)

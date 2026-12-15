@@ -788,6 +788,11 @@ void TestEditorArea::toolWindowStripes()
     QVERIFY(aiButton != nullptr);
     QVERIFY(mcpButton == nullptr);
 
+    // The AI entry is the primary action of the right stripe and is larger
+    // than the other stripe buttons.
+    QCOMPARE(aiButton->iconSize(), QSize(20, 20));
+    QCOMPARE(projectButton->iconSize(), QSize(16, 16));
+
     QVERIFY(!leftTop->isHidden());
     projectButton->click();
     QVERIFY(leftTop->isHidden());
@@ -1078,7 +1083,7 @@ void TestEditorArea::fixedMetrics()
     const ThemeMetrics metrics = Theme::metrics();
     QCOMPARE(leftStripe->minimumWidth(), 40);
     QCOMPARE(leftStripe->maximumWidth(), 96);
-    QCOMPARE(rightStripe->minimumWidth(), 28);
+    QCOMPARE(rightStripe->minimumWidth(), 32);
     QCOMPARE(rightStripe->maximumWidth(), 96);
     QCOMPARE(toolbar->height(), metrics.titleBarHeight);
     QCOMPARE(window.statusBar()->height(), metrics.statusBarHeight);
@@ -1227,7 +1232,7 @@ void TestEditorArea::rightDockCollapses()
              qPrintable(QStringLiteral("collapsed=%1 expanded=%2").arg(collapsed.at(2)).arg(expanded.at(2))));
     auto* rightDockSplitter = window.findChild<QSplitter*>(QStringLiteral("rightDockSplitter"));
     QVERIFY(rightDockSplitter != nullptr);
-    QVERIFY2(collapsed.at(2) <= 30, qPrintable(QStringLiteral("collapsed right=%1 dockMin=%2 dockSizes=%3")
+    QVERIFY2(collapsed.at(2) <= 34, qPrintable(QStringLiteral("collapsed right=%1 dockMin=%2 dockSizes=%3")
                                                    .arg(collapsed.at(2))
                                                    .arg(rightDockSplitter->minimumSizeHint().width())
                                                    .arg(QStringList([&] {
@@ -1451,13 +1456,13 @@ void TestEditorArea::stripeWidths()
 
     QCOMPARE(leftStripe->minimumWidth(), 40);
     QCOMPARE(leftStripe->maximumWidth(), 96);
-    QCOMPARE(rightStripe->minimumWidth(), 28);
+    QCOMPARE(rightStripe->minimumWidth(), 32);
     QCOMPARE(rightStripe->maximumWidth(), 96);
 
     window.show();
     QTest::qWait(100);
 
-    QCOMPARE(rightSplitter->sizes().last(), 28);
+    QCOMPARE(rightSplitter->sizes().last(), 32);
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("leftStripeMoreButton")) != nullptr);
     QVERIFY(window.findChild<QToolButton*>(QStringLiteral("rightStripeMoreButton")) == nullptr);
 

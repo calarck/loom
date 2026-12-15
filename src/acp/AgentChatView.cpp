@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollBar>
+#include <QSizePolicy>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -280,6 +281,9 @@ QLabel* AgentChatView::createTextLabel(const QString& text, const QString& objec
 {
     auto* label = new QLabel(text, parent);
     label->setObjectName(objectName);
+    // Rows must hug their text; otherwise the layout hands the free vertical
+    // space of the view to the only visible message until another row appears.
+    label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     label->setWordWrap(true);
     label->setTextFormat(Qt::PlainText);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
@@ -305,6 +309,7 @@ void AgentChatView::addUserMessage(const QString& text)
     hideEmptyState();
 
     auto* row = new QWidget(m_content);
+    row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(0);
@@ -338,6 +343,7 @@ QWidget* AgentChatView::createAgentRow(QLabel** textLabelOut)
     hideEmptyState();
 
     auto* row = new QWidget(m_content);
+    row->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     auto* layout = new QVBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(2);
@@ -375,6 +381,7 @@ void AgentChatView::appendThoughtChunk(const QString& text)
     if (!m_thoughtRow) {
         hideEmptyState();
         m_thoughtRow = new QWidget(m_content);
+        m_thoughtRow->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto* layout = new QVBoxLayout(m_thoughtRow);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);

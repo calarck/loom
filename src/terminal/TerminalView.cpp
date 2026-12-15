@@ -173,6 +173,8 @@ void TerminalView::stopShell()
     m_shellRunning = false;
 }
 
+bool TerminalView::hasRunningProcess() const { return m_shellRunning && m_pty && m_pty->hasForegroundProcess(); }
+
 void TerminalView::setTerminalFontSize(int pointSize)
 {
     m_baseFont.setPointSize(qBound(6, pointSize, 32));

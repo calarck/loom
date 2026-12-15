@@ -48,6 +48,7 @@ public:
     bool isReady() const;
     QString sessionId() const;
     bool canLoadSession() const;
+    bool canListSessions() const;
     void setResumeSessionId(const QString& sessionId);
     QJsonArray availableModels() const;
     QJsonArray availableModes() const;
@@ -67,6 +68,14 @@ public:
     void cancelTurn();
     void respondPermission(const QJsonValue& requestId, const QString& optionId);
 
+    /// Lists the agent's sessions for a directory. Can be called right after
+    /// start(): the request is sent once initialize completes. The result
+    /// arrives through sessionsListed().
+    void requestSessionList(const QString& cwd);
+    /// Loads an existing agent session. History is replayed as session/update
+    /// notifications, so the usual chunk and tool-call signals fire.
+    void loadSessionById(const QString& sessionId);
+
 signals:
     void ready(const QString& sessionId);
     void messageChunk(const QString& text);
@@ -84,6 +93,8 @@ signals:
     void logMessage(const QString& message);
     void fileRead(const QString& path);
     void fileWritten(const QString& path);
+    void sessionsListed(const QJsonArray& sessions);
+    void sessionListFailed(const QString& message);
 
 private:
     using ResponseHandler = std::function<void(const QJsonValue&, const QJsonObject&)>;
@@ -99,6 +110,7 @@ private:
     bool pathAllowed(const QString& path) const;
     void createSession();
     void loadSessionInternal(const QString& sessionId);
+    void listSessionsInternal(const QString& cwd);
     void applySessionResult(const QJsonObject& sessionObject);
     void applyConfigOptions(const QJsonArray& options);
     QString configIdForCategory(const QString& category) const;
@@ -116,7 +128,10 @@ private:
     QString m_currentModeId;
     QString m_currentThoughtLevelId;
     QString m_resumeSessionId;
+    QString m_pendingSessionListCwd;
     bool m_canLoadSession = false;
+    bool m_canListSessions = false;
+    bool m_initialized = false;
     bool m_ready = false;
 };
 

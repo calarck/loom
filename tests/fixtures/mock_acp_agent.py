@@ -75,7 +75,25 @@ def main():
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
-                    "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}},
+                    "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True, "sessionCapabilities": {"list": {}}}},
+                }
+            )
+        elif method == "session/list":
+            cwd = message["params"].get("cwd", "")
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "result": {
+                        "sessions": [
+                            {
+                                "sessionId": "mock-session-2",
+                                "cwd": cwd,
+                                "title": "Session from another editor",
+                                "updatedAt": "2026-12-14T08:00:00Z",
+                            }
+                        ]
+                    },
                 }
             )
         elif method == "session/new":

@@ -3,6 +3,7 @@
 
 #include "acp/AgentChatView.h"
 
+#include <QFrame>
 #include <QLabel>
 #include <QtTest/QtTest>
 
@@ -14,6 +15,7 @@ class TestAgentChatView : public QObject
 
 private slots:
     void toolCallUpdatesInPlace();
+    void userMessageStaysCompact();
 };
 
 void TestAgentChatView::toolCallUpdatesInPlace()
@@ -37,6 +39,23 @@ void TestAgentChatView::toolCallUpdatesInPlace()
     // A different call keeps its own row.
     view.addToolCall(QStringLiteral("call-2"), QStringLiteral("Run tests"), QStringLiteral("execute · pending"));
     QCOMPARE(view.findChildren<QLabel*>(QStringLiteral("ChatTool")).size(), 2);
+}
+
+void TestAgentChatView::userMessageStaysCompact()
+{
+    AgentChatView view;
+    view.resize(480, 720);
+    view.show();
+    QTest::qWait(50);
+
+    view.addUserMessage(QStringLiteral("hello"));
+    QCoreApplication::processEvents();
+
+    // The bubble must hug its text instead of absorbing the free vertical
+    // space of the conversation view.
+    auto* bubble = view.findChild<QFrame*>(QStringLiteral("ChatUserBubble"));
+    QVERIFY(bubble != nullptr);
+    QVERIFY2(bubble->height() < 120, qPrintable(QString::number(bubble->height())));
 }
 
 QTEST_MAIN(TestAgentChatView)

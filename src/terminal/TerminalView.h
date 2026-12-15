@@ -27,6 +27,7 @@ public:
     void startShell(const QString& workingDirectory);
     void setWorkingDirectory(const QString& workingDirectory);
     void stopShell();
+    bool hasRunningProcess() const;
     void sendInterrupt();
     void setTerminalFontSize(int pointSize);
     void copySelection();

@@ -27,6 +27,7 @@
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -334,6 +335,7 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
 
 AcpPanel::~AcpPanel()
 {
+    stopImportClient();
     if (m_client) {
         m_client->stop();
     }
@@ -345,7 +347,7 @@ void AcpPanel::setProjectRoot(const QString& root)
     if (m_chat) {
         m_chat->setProjectRoot(root);
     }
-    m_taskStore = std::make_unique<AgentTaskStore>(root + QStringLiteral("/.loom/agent/tasks"));
+    m_taskStore = std::make_unique<AgentTaskStore>(root);
     reloadTasks();
 }
 
@@ -480,6 +482,10 @@ void AcpPanel::startTask()
         m_client->deleteLater();
         m_client = nullptr;
     }
+
+    // Permissions are scoped to one conversation.
+    m_permissionQueue.clear();
+    m_permissionPolicy = PermissionPolicy::Ask;
 
     m_turnRunning = false;
     m_queue.clear();
@@ -1024,27 +1030,72 @@ bool AcpPanel::eventFilter(QObject* watched, QEvent* event)
 
 void AcpPanel::handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options)
 {
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Question);
-    box.setWindowTitle(tr("Agent Permission"));
-    box.setText(tr("The agent wants to: %1").arg(toolCall.value(QStringLiteral("title")).toString()));
-    box.setInformativeText(toolCall.value(QStringLiteral("kind")).toString());
+    m_permissionQueue.append(PendingPermission{requestId, toolCall, options});
+    processPermissionQueue();
+}
 
-    QVector<QString> optionIds;
-    QVector<QAbstractButton*> buttons;
-    for (const QJsonValue& value : options) {
-        const QJsonObject option = value.toObject();
-        const QString optionId = option.value(QStringLiteral("optionId")).toString();
-        const QString name = option.value(QStringLiteral("name")).toString(optionId);
-        optionIds.append(optionId);
-        buttons.append(box.addButton(name, QMessageBox::ActionRole));
+void AcpPanel::processPermissionQueue()
+{
+    // A dialog runs a nested event loop, so more requests can arrive while it
+    // is open. Queue them instead of stacking one dialog on top of another.
+    if (m_permissionDialogOpen) {
+        return;
     }
 
-    box.exec();
+    while (!m_permissionQueue.isEmpty()) {
+        const PendingPermission request = m_permissionQueue.takeFirst();
 
-    const int index = buttons.indexOf(box.clickedButton());
-    if (index >= 0 && m_client) {
-        m_client->respondPermission(requestId, optionIds.at(index));
+        const PermissionDecision decision = decidePermission(m_permissionPolicy, request.options);
+        if (decision.reply) {
+            if (m_client) {
+                m_client->respondPermission(request.requestId, decision.optionId);
+            }
+            continue;
+        }
+
+        const QString allowOnce =
+            permissionOptionId(request.options, {QStringLiteral("allow_once"), QStringLiteral("allow_always")});
+        const QString rejectOnce =
+            permissionOptionId(request.options, {QStringLiteral("reject_once"), QStringLiteral("reject_always")});
+
+        QMessageBox box(this);
+        box.setIcon(QMessageBox::Question);
+        box.setWindowTitle(tr("Agent Permission"));
+        box.setText(tr("The agent wants to: %1").arg(request.toolCall.value(QStringLiteral("title")).toString()));
+        box.setInformativeText(request.toolCall.value(QStringLiteral("kind")).toString());
+
+        QAbstractButton* allowOnceButton = nullptr;
+        QAbstractButton* allowAllButton = nullptr;
+        QAbstractButton* rejectButton = nullptr;
+        if (!allowOnce.isEmpty()) {
+            allowOnceButton = box.addButton(tr("Allow once"), QMessageBox::ActionRole);
+            allowAllButton = box.addButton(tr("Allow all"), QMessageBox::ActionRole);
+        }
+        if (!rejectOnce.isEmpty()) {
+            rejectButton = box.addButton(tr("Reject"), QMessageBox::ActionRole);
+        }
+
+        m_permissionDialogOpen = true;
+        box.exec();
+        m_permissionDialogOpen = false;
+
+        const QAbstractButton* clicked = box.clickedButton();
+        QString reply;
+        if (clicked == allowAllButton) {
+            // Only for this conversation: Loom remembers the choice and keeps
+            // answering with allow_once instead of saving a rule in the agent.
+            m_permissionPolicy = PermissionPolicy::AllowAll;
+            reply = allowOnce;
+        } else if (clicked == allowOnceButton) {
+            reply = allowOnce;
+        } else {
+            // Reject, including closing the dialog without choosing.
+            reply = rejectOnce;
+        }
+
+        if (m_client && !reply.isEmpty()) {
+            m_client->respondPermission(request.requestId, reply);
+        }
     }
 }
 
@@ -1275,9 +1326,149 @@ void AcpPanel::openTask(const QString& id)
             }
             stop();
         }
+        m_permissionQueue.clear();
+        m_permissionPolicy = PermissionPolicy::Ask;
         showTask(task);
         return;
     }
+}
+
+void AcpPanel::importSessions()
+{
+    if (m_restricted) {
+        return;
+    }
+
+    const int index = m_agents->currentIndex();
+    if (index < 0 || index >= m_entries.size()) {
+        return;
+    }
+
+    const AgentEntry entry = m_entries.at(index);
+    const QString executable = resolveExecutable(entry.program);
+    if (executable.isEmpty()) {
+        appendLine(
+            tr("Agent executable not found: %1\nSet an absolute command in Settings > Agents.").arg(entry.program));
+        return;
+    }
+
+    stopImportClient();
+    m_importAgentName = entry.name;
+    m_importClient = new AcpClient(this);
+
+    connect(m_importClient, &AcpClient::sessionsListed, this, [this](const QJsonArray& sessions) {
+        QStringList items;
+        QVector<QJsonObject> listed;
+        for (const QJsonValue& value : sessions) {
+            const QJsonObject session = value.toObject();
+            if (session.value(QStringLiteral("sessionId")).toString().isEmpty()) {
+                continue;
+            }
+            QString title = session.value(QStringLiteral("title")).toString();
+            if (title.isEmpty()) {
+                title = tr("Untitled session");
+            }
+            const QDateTime updated =
+                QDateTime::fromString(session.value(QStringLiteral("updatedAt")).toString(), Qt::ISODate);
+            const QString when = updated.isValid() ? updated.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                                                   : session.value(QStringLiteral("updatedAt")).toString();
+            items.append(when.isEmpty() ? title : QStringLiteral("%1  ·  %2").arg(title, when));
+            listed.append(session);
+        }
+
+        if (items.isEmpty()) {
+            appendLine(tr("No agent sessions found for this project"));
+            stopImportClient();
+            return;
+        }
+
+        bool ok = false;
+        const QString chosen = QInputDialog::getItem(
+            this, tr("Import Agent Session"), tr("Sessions stored by %1 for this project:").arg(m_importAgentName),
+            items, 0, false, &ok);
+        const int chosenIndex = items.indexOf(chosen);
+        const QJsonObject session = ok && chosenIndex >= 0 ? listed.at(chosenIndex) : QJsonObject{};
+        stopImportClient();
+        if (!session.isEmpty()) {
+            importSession(session);
+        }
+    });
+    connect(m_importClient, &AcpClient::sessionListFailed, this, [this](const QString& error) {
+        appendLine(tr("Could not list agent sessions: %1").arg(error));
+        stopImportClient();
+    });
+
+    AcpAgentConfig config;
+    config.id = entry.name;
+    config.name = entry.name;
+    config.program = executable;
+    config.arguments = entry.arguments;
+    config.workingDirectory = m_projectRoot;
+
+    QString error;
+    if (!m_importClient->start(config, &error)) {
+        appendLine(tr("Failed to start: %1").arg(error));
+        stopImportClient();
+        return;
+    }
+    m_importClient->requestSessionList(m_projectRoot);
+}
+
+void AcpPanel::importSession(const QJsonObject& session)
+{
+    const QString sessionId = session.value(QStringLiteral("sessionId")).toString();
+    if (sessionId.isEmpty()) {
+        return;
+    }
+
+    // A session imported before is just another task.
+    for (const AgentTask& task : m_savedTasks) {
+        if (task.sessionId == sessionId) {
+            openTask(task.id);
+            return;
+        }
+    }
+
+    if (m_turnRunning || (m_client && m_client->isReady())) {
+        if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
+                                  QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+            return;
+        }
+        stop();
+    }
+
+    AgentTask task;
+    task.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    task.name = session.value(QStringLiteral("title")).toString();
+    if (task.name.isEmpty()) {
+        task.name = tr("Imported session %1").arg(sessionId.left(8));
+    }
+    task.agentName = m_importAgentName;
+    task.workingDirectory = session.value(QStringLiteral("cwd")).toString(m_projectRoot);
+    task.sessionId = sessionId;
+    task.status = QStringLiteral("imported");
+    task.createdAt = QDateTime::currentDateTimeUtc();
+    task.updatedAt = task.createdAt;
+
+    QString error;
+    if (!m_taskStore || !m_taskStore->save(task, &error)) {
+        appendLine(tr("Could not save imported task: %1").arg(error));
+        return;
+    }
+
+    reloadTasks(task.id);
+    showTask(task);
+    resumeTask();
+}
+
+void AcpPanel::stopImportClient()
+{
+    if (!m_importClient) {
+        return;
+    }
+    m_importClient->stop();
+    m_importClient->deleteLater();
+    m_importClient = nullptr;
 }
 
 void AcpPanel::rebuildOverflowMenu()
@@ -1299,6 +1490,10 @@ void AcpPanel::rebuildOverflowMenu()
         QAction* empty = history->addAction(tr("No saved tasks"));
         empty->setEnabled(false);
     }
+
+    QAction* import = m_overflowMenu->addAction(tr("Import Agent Session..."));
+    import->setEnabled(!m_restricted);
+    connect(import, &QAction::triggered, this, &AcpPanel::importSessions);
 
     m_overflowMenu->addSeparator();
 

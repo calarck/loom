@@ -185,8 +185,12 @@ void GitService::requestDiff(const QString& path, bool staged, bool againstHead)
 
 void GitService::requestLog(int maxEntries, const QString& revision)
 {
-    QStringList arguments{QStringLiteral("log"), QStringLiteral("--date-order"), QStringLiteral("-n"),
-                          QString::number(maxEntries), QStringLiteral("--pretty=format:%H%x1f%P%x1f%an%x1f%ar%x1f%s")};
+    QStringList arguments{QStringLiteral("log"),
+                          QStringLiteral("--date-order"),
+                          QStringLiteral("--date=format-local:%Y-%m-%d %H:%M"),
+                          QStringLiteral("-n"),
+                          QString::number(maxEntries),
+                          QStringLiteral("--pretty=format:%H%x1f%P%x1f%an%x1f%ad%x1f%s")};
     if (revision.isEmpty()) {
         arguments.append(QStringLiteral("--all"));
     } else {
@@ -294,7 +298,8 @@ void GitService::requestBranchTree()
 
 void GitService::requestCommitDetails(const QString& hash)
 {
-    enqueue({QStringLiteral("show"), QStringLiteral("-s"), QStringLiteral("--format=%H%x1f%an%x1f%ar%x1f%B"), hash},
+    enqueue({QStringLiteral("show"), QStringLiteral("-s"), QStringLiteral("--date=format-local:%Y-%m-%d %H:%M"),
+             QStringLiteral("--format=%H%x1f%an%x1f%ad%x1f%B"), hash},
             [this, hash](int code, const QByteArray& output, const QByteArray& error) {
                 if (code != 0) {
                     emit operationFinished(false, QString::fromUtf8(error).trimmed());

@@ -54,6 +54,11 @@ signals:
     void runFinished(int exitCode);
 
 private:
+    /// Signals the run process and everything it spawned. The run process is
+    /// started in its own process group on Unix, so a tool such as npm cannot
+    /// leave its node server behind.
+    void terminateProcessTree(bool force);
+
     QProcess* m_process = nullptr;
     bool m_running = false;
 };

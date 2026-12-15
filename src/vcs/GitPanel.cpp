@@ -27,6 +27,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -61,6 +62,22 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
         button->setToolTip(toolTip);
         return button;
     };
+
+    // Auto-refresh of the change list: saves and external file system events
+    // are coalesced into one status request.
+    m_statusRefreshTimer = new QTimer(this);
+    m_statusRefreshTimer->setSingleShot(true);
+    m_statusRefreshTimer->setInterval(250);
+    connect(m_statusRefreshTimer, &QTimer::timeout, this, [this] {
+        if (!m_service->repositoryRoot().isEmpty()) {
+            m_service->refreshStatus();
+        }
+    });
+
+    m_fsWatcher = new QFileSystemWatcher(this);
+    connect(m_fsWatcher, &QFileSystemWatcher::fileChanged, this, [this](const QString&) { scheduleStatusRefresh(); });
+    connect(m_fsWatcher, &QFileSystemWatcher::directoryChanged, this,
+            [this](const QString&) { scheduleStatusRefresh(); });
 
     // Branch widget. IntelliJ keeps it in the tool window title bar; the
     // MainWindow moves this widget into the tab bar's corner widget.
@@ -449,12 +466,66 @@ void GitPanel::setRepositoryRoot(const QString& root)
     if (root != m_service->repositoryRoot()) {
         m_currentBranch.clear();
         m_statusBranch.clear();
+        m_files.clear();
         if (m_editorBranchWidget) {
             m_editorBranchWidget->clear();
         }
     }
     m_service->setRepositoryRoot(root);
     refresh();
+    watchRepositoryPaths();
+}
+
+void GitPanel::scheduleStatusRefresh()
+{
+    if (m_statusRefreshTimer) {
+        m_statusRefreshTimer->start();
+    }
+}
+
+void GitPanel::watchRepositoryPaths()
+{
+    if (!m_fsWatcher) {
+        return;
+    }
+
+    QStringList desired;
+    const QString root = m_service->repositoryRoot();
+    if (!root.isEmpty() && QFileInfo(root).isDir()) {
+        desired.append(root);
+
+        QStringList directories;
+        for (const GitFileStatus& file : m_files) {
+            const QString absolute =
+                QFileInfo(file.path).isAbsolute() ? file.path : root + QLatin1Char('/') + file.path;
+            const QFileInfo info(absolute);
+            if (!directories.contains(info.absolutePath())) {
+                directories.append(info.absolutePath());
+            }
+            if (info.exists() && !desired.contains(info.absoluteFilePath())) {
+                desired.append(info.absoluteFilePath());
+            }
+        }
+        for (const QString& directory : directories) {
+            if (QFileInfo(directory).isDir() && !desired.contains(directory)) {
+                desired.append(directory);
+            }
+        }
+    }
+
+    const QStringList watched = m_fsWatcher->files() + m_fsWatcher->directories();
+    for (const QString& path : watched) {
+        if (!desired.contains(path)) {
+            m_fsWatcher->removePath(path);
+        }
+    }
+
+    const QStringList current = m_fsWatcher->files() + m_fsWatcher->directories();
+    for (const QString& path : desired) {
+        if (!current.contains(path)) {
+            m_fsWatcher->addPath(path);
+        }
+    }
 }
 
 void GitPanel::refresh()
@@ -739,6 +810,7 @@ void GitPanel::updateStatus(const GitStatus& status)
     m_files = status.files;
     m_loadedDiffPath.clear();
     rebuildChangesTree();
+    watchRepositoryPaths();
 
     if (m_files.isEmpty()) {
         m_diff->setDiff(tr("Working tree clean."));

@@ -70,4 +70,6 @@ void TerminalPanel::setTerminalFontSize(int pointSize) { m_view->setTerminalFont
 
 void TerminalPanel::stopShell() { m_view->stopShell(); }
 
+bool TerminalPanel::hasRunningProcess() const { return m_view->hasRunningProcess(); }
+
 } // namespace loom

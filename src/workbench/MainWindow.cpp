@@ -109,7 +109,7 @@
 namespace {
 
 constexpr int kBottomToolWindowMinHeight = 96;
-constexpr int kRightStripeWidth = 28;
+constexpr int kRightStripeWidth = 32;
 
 int bottomToolWindowDefaultHeight(int availableHeight) { return qMax(kBottomToolWindowMinHeight, availableHeight / 5); }
 
@@ -312,6 +312,12 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     connect(m_editorArea, &EditorAreaContainer::documentOpened, m_lspManager, &LspManager::documentOpened);
     connect(m_editorArea, &EditorAreaContainer::documentChanged, m_lspManager, &LspManager::documentChanged);
     connect(m_editorArea, &EditorAreaContainer::documentSaved, m_lspManager, &LspManager::documentSaved);
+    // Keep the Git change list current after saves without a manual refresh.
+    connect(m_editorArea, &EditorAreaContainer::documentSaved, this, [this](const QString&, const QString&) {
+        if (m_gitPanel) {
+            m_gitPanel->scheduleStatusRefresh();
+        }
+    });
     connect(m_editorArea, &EditorAreaContainer::documentClosed, m_lspManager, &LspManager::documentClosed);
     connect(m_editorArea, &EditorAreaContainer::definitionRequested, this,
             [this](const QString&) { triggerNavigationChoice(); });
@@ -606,14 +612,41 @@ void MainWindow::applySavedStripeWidths()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    if (maybeSave()) {
-        if (m_sessionEnabled) {
-            saveSession();
-        }
-        event->accept();
-    } else {
+    if (!maybeSave()) {
         event->ignore();
+        return;
     }
+
+    const bool runActive = m_runPanel && m_runPanel->isRunning();
+    const bool terminalActive = m_terminal && m_terminal->hasRunningProcess();
+    if (runActive || terminalActive) {
+        QMessageBox box(this);
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(tr("Exit Loom"));
+        box.setText(tr("A program is still running."));
+        box.setInformativeText(tr("Exiting will stop it and the processes it started."));
+        QPushButton* exitButton = box.addButton(tr("Exit and Stop"), QMessageBox::AcceptRole);
+        box.addButton(QMessageBox::Cancel);
+        box.exec();
+        if (box.clickedButton() != exitButton) {
+            event->ignore();
+            return;
+        }
+    }
+
+    // Stop child processes before the application goes away so servers do not
+    // keep running and holding their ports.
+    if (m_terminal) {
+        m_terminal->stopShell();
+    }
+    if (m_runPanel) {
+        m_runPanel->stop();
+    }
+
+    if (m_sessionEnabled) {
+        saveSession();
+    }
+    event->accept();
 }
 
 void MainWindow::createActions()
@@ -3560,12 +3593,15 @@ QToolButton* MainWindow::createStripeButton(const QString& id, const QString& te
                                         ? QStringLiteral("folder")
                                         : (id == QStringLiteral("commit") ? QStringLiteral("commitToolwindow") : id));
     button->setIcon(IconRegistry::instance().icon(iconName));
-    button->setIconSize(QSize(16, 16));
+    // The AI assistant entry is the primary action of the right stripe, so it
+    // gets a slightly larger glyph and hit area than the other entries.
+    const bool isAssistant = id == QStringLiteral("assistant");
+    button->setIconSize(isAssistant ? QSize(20, 20) : QSize(16, 16));
     button->setToolTip(text);
     button->setAccessibleName(text);
     button->setCheckable(true);
     button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    button->setFixedHeight(32);
+    button->setFixedHeight(isAssistant ? 36 : 32);
     return button;
 }
 
@@ -4448,7 +4484,7 @@ void MainWindow::updateDockCollapseState()
         }
         m_rightDockSplitter->setChildrenCollapsible(true);
 
-        constexpr int kCollapsedStripeWidth = 28;
+        constexpr int kCollapsedStripeWidth = kRightStripeWidth;
         if (m_rightDock) {
             m_rightDock->setMaximumWidth(kCollapsedStripeWidth + 1);
         }

@@ -138,6 +138,8 @@ public:
         }
     }
 
+    bool hasForegroundProcess() const override { return false; }
+
     void stop() override
     {
         if (!m_running.exchange(false)) {
@@ -189,6 +191,8 @@ IPty* createPty(QObject* parent) { return new WindowsPty(parent); }
 
 #else
 
+#include <QDir>
+
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -205,6 +209,47 @@ IPty* createPty(QObject* parent) { return new WindowsPty(parent); }
 #endif
 
 namespace loom {
+
+namespace {
+
+/// Pids that belong to the terminal session led by @p sessionLeader.
+/// forkpty() makes the shell a session leader and every job it starts (npm,
+/// node, ...) inherits that session, even when job control puts it in another
+/// process group.
+QList<pid_t> sessionProcesses(pid_t sessionLeader)
+{
+    QList<pid_t> processes;
+#ifdef Q_OS_LINUX
+    const QStringList entries = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& entry : entries) {
+        bool ok = false;
+        const pid_t pid = entry.toInt(&ok);
+        if (!ok || pid == ::getpid()) {
+            continue;
+        }
+
+        QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+        if (!stat.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QByteArray contents = stat.readAll();
+        const int closing = contents.lastIndexOf(')');
+        if (closing < 0) {
+            continue;
+        }
+        // Fields after the command name: state, ppid, pgrp, session, ...
+        const QList<QByteArray> fields = contents.mid(closing + 2).split(' ');
+        if (fields.size() > 3 && fields.at(3).toInt() == sessionLeader) {
+            processes.append(pid);
+        }
+    }
+#else
+    Q_UNUSED(sessionLeader);
+#endif
+    return processes;
+}
+
+} // namespace
 
 class UnixPty : public IPty
 {
@@ -298,6 +343,15 @@ public:
         }
     }
 
+    bool hasForegroundProcess() const override
+    {
+        if (m_childPid <= 0 || m_masterFd < 0) {
+            return false;
+        }
+        const pid_t foreground = ::tcgetpgrp(m_masterFd);
+        return foreground > 0 && foreground != m_childPid;
+    }
+
     void stop() override
     {
         if (m_readNotifier) {
@@ -306,12 +360,32 @@ public:
         if (m_writeNotifier) {
             m_writeNotifier->setEnabled(false);
         }
+
+        if (m_childPid > 0) {
+            // The shell is a session leader created by forkpty(). Signal the
+            // whole session, not just the shell, so jobs it started (node,
+            // npm, ...) do not outlive Loom and keep holding their ports.
+            if (m_masterFd >= 0) {
+                const pid_t foreground = ::tcgetpgrp(m_masterFd);
+                if (foreground > 0) {
+                    ::kill(-foreground, SIGHUP);
+                    ::kill(-foreground, SIGCONT);
+                }
+            }
+            ::kill(-m_childPid, SIGHUP);
+            ::kill(-m_childPid, SIGCONT);
+            const QList<pid_t> processes = sessionProcesses(m_childPid);
+            for (pid_t pid : processes) {
+                ::kill(pid, SIGHUP);
+                ::kill(pid, SIGCONT);
+            }
+        }
+
         if (m_masterFd >= 0) {
             ::close(m_masterFd);
             m_masterFd = -1;
         }
         if (m_childPid > 0) {
-            ::kill(m_childPid, SIGHUP);
             int status = 0;
             ::waitpid(m_childPid, &status, WNOHANG);
             m_childPid = -1;

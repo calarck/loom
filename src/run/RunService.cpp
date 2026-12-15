@@ -17,6 +17,11 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#ifndef Q_OS_WIN
+#include <signal.h>
+#include <unistd.h>
+#endif
+
 namespace {
 
 QString resolveExecutable(const QString& program, const QStringList& pathEntries)
@@ -377,8 +382,14 @@ RunService::RunService(QObject* parent) : QObject(parent), m_process(new QProces
 
 RunService::~RunService()
 {
+    if (m_process->state() == QProcess::NotRunning) {
+        return;
+    }
+
+    terminateProcessTree(false);
+    m_process->waitForFinished(500);
     if (m_process->state() != QProcess::NotRunning) {
-        m_process->kill();
+        terminateProcessTree(true);
         m_process->waitForFinished(500);
     }
 }
@@ -392,6 +403,11 @@ void RunService::run(const RunConfiguration& configuration)
 
     m_running = true;
     m_process->setWorkingDirectory(configuration.workingDirectory);
+#ifndef Q_OS_WIN
+    // Run in a dedicated process group so stopping the configuration can
+    // signal every process it spawned (npm -> sh -> node, ...).
+    m_process->setChildProcessModifier([] { ::setpgid(0, 0); });
+#endif
 
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     QStringList pathEntries =
@@ -422,13 +438,42 @@ void RunService::stop()
         return;
     }
 
-    m_process->terminate();
-    QProcess* process = m_process;
-    QTimer::singleShot(500, process, [process] {
-        if (process->state() != QProcess::NotRunning) {
-            process->kill();
+    terminateProcessTree(false);
+    QTimer::singleShot(1000, this, [this] {
+        if (m_process->state() != QProcess::NotRunning) {
+            terminateProcessTree(true);
         }
     });
+}
+
+void RunService::terminateProcessTree(bool force)
+{
+    const qint64 pid = m_process->processId();
+#ifdef Q_OS_WIN
+    if (pid > 0) {
+        QStringList arguments{QStringLiteral("/T"), QStringLiteral("/PID"), QString::number(pid)};
+        if (force) {
+            arguments.prepend(QStringLiteral("/F"));
+        }
+        QProcess::startDetached(QStringLiteral("taskkill"), arguments);
+    }
+    if (force) {
+        m_process->kill();
+    } else {
+        m_process->terminate();
+    }
+#else
+    // The child may not have reached setpgid() yet; fall back to signalling
+    // just the child in that case.
+    if (pid > 0 && ::kill(static_cast<pid_t>(-pid), force ? SIGKILL : SIGTERM) == 0) {
+        return;
+    }
+    if (force) {
+        m_process->kill();
+    } else {
+        m_process->terminate();
+    }
+#endif
 }
 
 bool RunService::isRunning() const { return m_running; }

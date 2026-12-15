@@ -23,6 +23,10 @@ public:
     virtual void resize(int rows, int cols) = 0;
     virtual void stop() = 0;
 
+    /// True while a job started from the shell (not the shell itself) owns
+    /// the terminal, for example a running dev server.
+    virtual bool hasForegroundProcess() const = 0;
+
 signals:
     void dataReceived(const QByteArray& data);
     void exited(int exitCode);

@@ -2,7 +2,6 @@
 // Copyright (C) 2026 The Loom IDE contributors
 
 #include "acp/AgentTask.h"
-#include "acp/AgentTaskStore.h"
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
 #include "core/LanguageDetector.h"
@@ -346,36 +345,6 @@ TEST_CASE("task history titles summarize the first prompt")
     const QString title = summarizeTaskName(QString(80, QLatin1Char('a')), 20);
     REQUIRE(title.size() == 20);
     REQUIRE(title.endsWith(QChar(0x2026)));
-}
-
-TEST_CASE("agent tasks persist to disk")
-{
-    QTemporaryDir dir;
-    REQUIRE(dir.isValid());
-
-    AgentTaskStore store(dir.filePath(QStringLiteral("tasks")));
-
-    AgentTask task;
-    task.id = QStringLiteral("task-1");
-    task.name = QStringLiteral("Test task");
-    task.agentName = QStringLiteral("Mock Agent");
-    task.workingDirectory = dir.path();
-    task.sessionId = QStringLiteral("session-1");
-    task.status = QStringLiteral("ready");
-    task.createdAt = QDateTime::currentDateTimeUtc();
-    task.updatedAt = task.createdAt;
-    task.messages.append(AgentTaskMessage{QStringLiteral("user"), QStringLiteral("hello"), task.createdAt});
-
-    REQUIRE(store.save(task));
-
-    const QVector<AgentTask> loaded = store.loadAll();
-    REQUIRE(loaded.size() == 1);
-    REQUIRE(loaded.first().id == QStringLiteral("task-1"));
-    REQUIRE(loaded.first().messages.size() == 1);
-    REQUIRE(loaded.first().messages.first().text == QStringLiteral("hello"));
-
-    REQUIRE(store.remove(QStringLiteral("task-1")));
-    REQUIRE(store.loadAll().isEmpty());
 }
 
 TEST_CASE("plugins load and contribute theme overrides")

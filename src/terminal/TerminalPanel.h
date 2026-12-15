@@ -23,6 +23,7 @@ public:
     void setTerminalFontSize(int pointSize);
     void startShell();
     void stopShell();
+    bool hasRunningProcess() const;
 
 private:
     TerminalView* m_view = nullptr;

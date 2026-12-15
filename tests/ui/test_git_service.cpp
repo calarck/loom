@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -123,6 +124,11 @@ void TestGitService::branchesAndLog()
     connect(&service, &GitService::logReady, this, [&entries](const QVector<GitLogEntry>& value) { entries = value; });
     service.requestLog(10);
     QTRY_VERIFY_WITH_TIMEOUT(!entries.isEmpty(), 5000);
+    // The log rows show who committed and when, so the service must provide
+    // the author and a minute-precision date for every entry.
+    QCOMPARE(entries.first().author, QStringLiteral("Loom Test"));
+    const QRegularExpression minuteDate(QStringLiteral("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$"));
+    QVERIFY2(minuteDate.match(entries.first().date).hasMatch(), qPrintable(entries.first().date));
 
     QString commitDiff;
     connect(&service, &GitService::commitDiffReady, this,

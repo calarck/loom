@@ -443,6 +443,8 @@ void RunPanel::runConfiguration(const RunConfiguration& configuration)
 
 void RunPanel::stop() { m_service->stop(); }
 
+bool RunPanel::isRunning() const { return m_service->isRunning(); }
+
 QString RunPanel::currentConfigurationId() const { return m_configurations->currentData().toString(); }
 
 QString RunPanel::currentConfigurationLabel() const
