@@ -1067,6 +1067,16 @@ void MainWindow::createCentralArea()
     debugButton->setIconSize(QSize(20, 20));
     debugButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
 
+    // Only visible while a run process is active, like the Stop button in IDEA.
+    m_stopRunButton = new QToolButton(rightControls);
+    m_stopRunButton->setObjectName(QStringLiteral("mainStopButton"));
+    m_stopRunButton->setDefaultAction(m_stopAction);
+    m_stopRunButton->setAutoRaise(true);
+    m_stopRunButton->setFixedSize(28, 28);
+    m_stopRunButton->setIconSize(QSize(20, 20));
+    m_stopRunButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_stopRunButton->setVisible(false);
+
     m_runConfigButton = new QToolButton(rightControls);
     m_runConfigButton->setObjectName(QStringLiteral("runConfigurationButton"));
     m_runConfigButton->setAutoRaise(true);
@@ -1085,6 +1095,7 @@ void MainWindow::createCentralArea()
     rightControlsLayout->addWidget(runButton);
     rightControlsLayout->addSpacing(4);
     rightControlsLayout->addWidget(debugButton);
+    rightControlsLayout->addWidget(m_stopRunButton);
     rightControlsLayout->addSpacing(6);
     rightControlsLayout->addWidget(themeButton);
 #ifndef Q_OS_MACOS
@@ -1345,6 +1356,11 @@ void MainWindow::createCentralArea()
 
     m_runPanel = new RunPanel(m_bottomTabs);
     connect(m_runPanel, &RunPanel::openLocationRequested, this, &MainWindow::openLocation);
+    connect(m_runPanel, &RunPanel::runningChanged, this, [this](bool running) {
+        if (m_stopRunButton) {
+            m_stopRunButton->setVisible(running);
+        }
+    });
     connect(m_runPanel, &RunPanel::currentConfigurationChanged, this, [this](const QString& name) {
         if (m_runAction) {
             m_runAction->setToolTip(name.isEmpty() ? tr("Run") : tr("Run %1").arg(name));
@@ -2424,13 +2440,23 @@ void MainWindow::showAbout()
 
 void MainWindow::updateWindowTitle()
 {
-    if (!m_editorArea) {
-        setWindowTitle(tr("Loom"));
-        return;
+    // Keep the project name in the title so windows of different projects are
+    // distinguishable in the taskbar, even when the Welcome tab is active.
+    const QString project = QFileInfo(m_projectRoot).fileName();
+    QString tab = m_editorArea ? m_editorArea->currentTabText() : QString();
+    if (tab == tr("Welcome")) {
+        tab.clear();
     }
 
-    const QString tab = m_editorArea->currentTabText();
-    setWindowTitle(tab.isEmpty() ? tr("Loom") : QStringLiteral("%1 - Loom").arg(tab));
+    QStringList parts;
+    if (!tab.isEmpty()) {
+        parts.append(tab);
+    }
+    if (!project.isEmpty()) {
+        parts.append(project);
+    }
+    parts.append(tr("Loom"));
+    setWindowTitle(parts.join(QStringLiteral(" - ")));
 }
 
 void MainWindow::updateStatusBar()
@@ -4637,6 +4663,9 @@ void MainWindow::refreshPluginContributions()
     }
     if (m_startDebugAction) {
         applyIcon(QStringLiteral("debug"), m_startDebugAction, QStyle::SP_ComputerIcon);
+    }
+    if (m_stopAction) {
+        applyIcon(QStringLiteral("stop"), m_stopAction, QStyle::SP_MediaStop);
     }
     applyIcon(QStringLiteral("settings"), m_settingsAction, QStyle::SP_FileDialogDetailedView);
 

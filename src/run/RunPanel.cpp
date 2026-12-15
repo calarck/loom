@@ -142,10 +142,14 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), m_service(new RunService(
     });
     connect(m_configurations, &QWidget::customContextMenuRequested, this, &RunPanel::showConfigurationMenu);
     connect(m_service, &RunService::outputReady, m_output, &QPlainTextEdit::appendPlainText);
-    connect(m_service, &RunService::runStarted, this,
-            [this](const QString& name) { m_output->appendPlainText(tr("=== %1 ===").arg(name)); });
-    connect(m_service, &RunService::runFinished, this,
-            [this](int exitCode) { m_output->appendPlainText(tr("=== finished (%1) ===").arg(exitCode)); });
+    connect(m_service, &RunService::runStarted, this, [this](const QString& name) {
+        m_output->appendPlainText(tr("=== %1 ===").arg(name));
+        emit runningChanged(true);
+    });
+    connect(m_service, &RunService::runFinished, this, [this](int exitCode) {
+        m_output->appendPlainText(tr("=== finished (%1) ===").arg(exitCode));
+        emit runningChanged(false);
+    });
 }
 
 void RunPanel::openLink(const QString& target)

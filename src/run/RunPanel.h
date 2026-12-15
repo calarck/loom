@@ -38,6 +38,8 @@ public:
 
 signals:
     void currentConfigurationChanged(const QString& name);
+    /// Emitted when a run process starts or stops.
+    void runningChanged(bool running);
     /// A file location printed in the output was activated.
     void openLocationRequested(const QString& path, int line, int column);
 

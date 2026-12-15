@@ -332,6 +332,7 @@ private:
     QAction* m_runAction = nullptr;
     QAction* m_runFileAction = nullptr;
     QAction* m_stopAction = nullptr;
+    QToolButton* m_stopRunButton = nullptr;
     QToolButton* m_runConfigButton = nullptr;
     QMenu* m_runConfigMenu = nullptr;
     QAction* m_settingsAction = nullptr;

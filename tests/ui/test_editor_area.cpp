@@ -8,6 +8,7 @@
 #include "editor/EditorAreaContainer.h"
 #include "editor/EditorTabBar.h"
 #include "keymap/ActionRegistry.h"
+#include "run/RunPanel.h"
 #include "settings/Settings.h"
 #include "vcs/CommitGraphList.h"
 #include "vcs/DiffViewer.h"
@@ -1103,14 +1104,26 @@ void TestEditorArea::topToolbarLayout()
     auto* title = window.findChild<QLabel*>(QStringLiteral("projectTitle"));
     auto* runButton = window.findChild<QToolButton*>(QStringLiteral("mainRunButton"));
     auto* debugButton = window.findChild<QToolButton*>(QStringLiteral("mainDebugButton"));
+    auto* stopButton = window.findChild<QToolButton*>(QStringLiteral("mainStopButton"));
     auto* themeButton = window.findChild<QToolButton*>(QStringLiteral("mainThemeButton"));
     QVERIFY(toolbar == nullptr);
     QVERIFY(title != nullptr);
     QVERIFY(runButton != nullptr);
     QVERIFY(debugButton != nullptr);
+    QVERIFY(stopButton != nullptr);
     QVERIFY(themeButton != nullptr);
     QVERIFY(!runButton->icon().isNull());
     QVERIFY(!debugButton->icon().isNull());
+    QVERIFY(!stopButton->icon().isNull());
+
+    // The stop button only appears while a run process is active.
+    QVERIFY(!stopButton->isVisible());
+    auto* runPanel = window.findChild<RunPanel*>();
+    QVERIFY(runPanel != nullptr);
+    QVERIFY(QMetaObject::invokeMethod(runPanel, "runningChanged", Q_ARG(bool, true)));
+    QVERIFY(stopButton->isVisible());
+    QVERIFY(QMetaObject::invokeMethod(runPanel, "runningChanged", Q_ARG(bool, false)));
+    QVERIFY(!stopButton->isVisible());
 
     // Project name follows the Help menu. On macOS the menu bar lives in the
     // system menu bar instead of the title row (MainWindow uses the same
