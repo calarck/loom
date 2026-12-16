@@ -47,6 +47,7 @@ private slots:
     void sideBySideRows();
     void mergeCommitDiffs();
     void pushPreviewParsing();
+    void stashes();
 
 private:
     QTemporaryDir m_dir;
@@ -518,6 +519,48 @@ void TestGitService::pushPreviewParsing()
     QCOMPARE(preview.files.at(2).status, QStringLiteral("D"));
     QCOMPARE(preview.files.at(3).path, QStringLiteral("new name.txt"));
     QCOMPARE(preview.files.at(3).status, QStringLiteral("R100"));
+}
+
+void TestGitService::stashes()
+{
+    git(m_dir.path(), {QStringLiteral("stash"), QStringLiteral("clear")});
+
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    QVector<GitStashEntry> stashes;
+    connect(&service, &GitService::stashesReady, this,
+            [&stashes](const QVector<GitStashEntry>& value) { stashes = value; });
+
+    QFile file(m_dir.filePath(QStringLiteral("a.py")));
+    QVERIFY(file.open(QIODevice::Append));
+    file.write("print('stashed')\n");
+    file.close();
+
+    bool finished = false;
+    bool succeeded = false;
+    connect(&service, &GitService::operationFinished, this, [&](bool success, const QString&) {
+        finished = true;
+        succeeded = success;
+    });
+
+    service.stashPush(QStringLiteral("wip"));
+    QTRY_VERIFY_WITH_TIMEOUT(finished && succeeded, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(!stashes.isEmpty(), 5000);
+    QVERIFY(stashes.first().ref.startsWith(QStringLiteral("stash@{")));
+    QVERIFY(stashes.first().message.contains(QStringLiteral("wip")));
+    QCOMPARE(git(m_dir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain")}).trimmed(), QByteArray());
+
+    QString diff;
+    connect(&service, &GitService::stashDiffReady, this,
+            [&diff](const QString&, const QString& value) { diff = value; });
+    service.requestStashDiff(stashes.first().ref);
+    QTRY_VERIFY_WITH_TIMEOUT(diff.contains(QStringLiteral("print('stashed')")), 5000);
+
+    finished = false;
+    service.stashPop(stashes.first().ref);
+    QTRY_VERIFY_WITH_TIMEOUT(finished && succeeded, 5000);
+    QVERIFY(!git(m_dir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain")}).trimmed().isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TestGitService)

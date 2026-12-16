@@ -441,6 +441,77 @@ void GitService::requestBlame(const QString& path)
             });
 }
 
+void GitService::requestStashes()
+{
+    enqueue({QStringLiteral("stash"), QStringLiteral("list"), QStringLiteral("--format=%gd%x1f%H%x1f%s")},
+            [this](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error).trimmed());
+                    return;
+                }
+
+                QVector<GitStashEntry> entries;
+                const QStringList lines = QString::fromUtf8(output).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                for (const QString& line : lines) {
+                    const QStringList fields = line.split(QChar(0x1f));
+                    if (fields.size() < 3) {
+                        continue;
+                    }
+                    entries.append(GitStashEntry{fields.at(0), fields.at(1), fields.at(2)});
+                }
+                emit stashesReady(entries);
+            });
+}
+
+void GitService::requestStashDiff(const QString& ref)
+{
+    enqueue({QStringLiteral("stash"), QStringLiteral("show"), QStringLiteral("-p"), ref},
+            [this, ref](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit stashDiffReady(ref, QString::fromUtf8(error).trimmed());
+                    return;
+                }
+                emit stashDiffReady(ref, QString::fromUtf8(output));
+            });
+}
+
+void GitService::stashPush(const QString& message)
+{
+    const QString label = message.trimmed().isEmpty() ? tr("Loom stash") : message.trimmed();
+    enqueue({QStringLiteral("stash"), QStringLiteral("push"), QStringLiteral("-m"), label},
+            [this](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0,
+                                       code == 0 ? tr("Stashed changes") : QString::fromUtf8(error).trimmed());
+                if (code == 0) {
+                    refreshStatus();
+                    requestStashes();
+                }
+            });
+}
+
+void GitService::stashPop(const QString& ref)
+{
+    enqueue({QStringLiteral("stash"), QStringLiteral("pop"), ref},
+            [this](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0, code == 0 ? tr("Stash applied") : QString::fromUtf8(error).trimmed());
+                if (code == 0) {
+                    refreshStatus();
+                    requestStashes();
+                }
+            });
+}
+
+void GitService::stashDrop(const QString& ref)
+{
+    enqueue({QStringLiteral("stash"), QStringLiteral("drop"), ref},
+            [this](int code, const QByteArray&, const QByteArray& error) {
+                emit operationFinished(code == 0, code == 0 ? tr("Stash dropped") : QString::fromUtf8(error).trimmed());
+                if (code == 0) {
+                    requestStashes();
+                }
+            });
+}
+
 void GitService::checkoutBranch(const QString& branch)
 {
     enqueue({QStringLiteral("checkout"), branch}, [this, branch](int code, const QByteArray&, const QByteArray& error) {

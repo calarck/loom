@@ -108,6 +108,13 @@ private:
     void updateLogRefs();
     void updateBranchTree(const QVector<GitBranchRef>& refs);
     void updateCommitDetails(const GitCommitDetails& details);
+    void updateStashes(const QVector<GitStashEntry>& entries);
+    void showSelectedStash();
+    void stashChanges();
+    void popSelectedStash();
+    void dropSelectedStash();
+    void showMessageHistory();
+    void updateCommitLegend();
     void checkoutSelectedBranch();
     void createBranch();
 
@@ -119,7 +126,16 @@ private:
     QPointer<GitBranchWidget> m_editorBranchWidget;
     QComboBox* m_branches = nullptr;
     QTabWidget* m_historyTabs = nullptr;
+    QTabWidget* m_commitTabs = nullptr;
     QTreeWidget* m_changes = nullptr;
+    QTreeWidget* m_stashList = nullptr;
+    DiffViewer* m_stashDiff = nullptr;
+    QCheckBox* m_amendCheck = nullptr;
+    QToolButton* m_messageHistoryButton = nullptr;
+    QLabel* m_commitLegend = nullptr;
+    QToolButton* m_commitOptionsButton = nullptr;
+    QAction* m_amendAction = nullptr;
+    QAction* m_signOffAction = nullptr;
     DiffViewer* m_diff = nullptr;
     CommitGraphList* m_commitGraph = nullptr;
     QTreeWidget* m_branchTree = nullptr;
@@ -141,6 +157,7 @@ private:
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QVector<GitBranchRef> m_branchRefs;
+    QVector<GitStashEntry> m_stashes;
     QHash<QString, bool> m_included;
     QString m_commitDetailsHash;
     QString m_pendingDiffPath;
@@ -164,6 +181,7 @@ private:
     bool m_pushAfterCommit = false;
     bool m_groupByDirectory = true;
     bool m_updatingTree = false;
+    bool m_signOff = false;
     bool m_restricted = false;
 };
 

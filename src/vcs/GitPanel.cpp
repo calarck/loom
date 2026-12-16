@@ -175,9 +175,20 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     messageLayout->setContentsMargins(4, 2, 4, 4);
     messageLayout->setSpacing(4);
 
+    // Message bar, IntelliJ-style: amend and message history on the left,
+    // AI actions and the included-changes legend on the right.
     auto* messageToolbar = new QHBoxLayout;
     messageToolbar->setContentsMargins(0, 0, 0, 0);
     messageToolbar->setSpacing(2);
+
+    m_amendCheck = ui::checkBox(tr("Amend"), false, messageArea);
+    m_amendCheck->setObjectName(QStringLiteral("amendCommitCheck"));
+    messageToolbar->addWidget(m_amendCheck);
+
+    m_messageHistoryButton = iconButton(QStringLiteral("back"), tr("Commit Message History"), messageArea);
+    m_messageHistoryButton->setObjectName(QStringLiteral("commitMessageHistoryButton"));
+    messageToolbar->addWidget(m_messageHistoryButton);
+
     messageToolbar->addStretch(1);
 
     m_aiModelLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
@@ -192,11 +203,16 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     m_aiSettingsButton = iconButton(QStringLiteral("settings"), tr("Commit Message Settings"), messageArea);
     m_aiSettingsButton->setObjectName(QStringLiteral("generateCommitMessageSettingsButton"));
     messageToolbar->addWidget(m_aiSettingsButton);
+
+    m_commitLegend = ui::label({}, ui::LabelRole::Hint, messageArea);
+    m_commitLegend->setObjectName(QStringLiteral("commitLegendLabel"));
+    m_commitLegend->setTextFormat(Qt::RichText);
+    messageToolbar->addWidget(m_commitLegend);
     messageLayout->addLayout(messageToolbar);
 
     m_commitMessage = new QPlainTextEdit(messageArea);
     m_commitMessage->setObjectName(QStringLiteral("commitMessage"));
-    m_commitMessage->setPlaceholderText(tr("Commit message"));
+    m_commitMessage->setPlaceholderText(tr("Commit Message"));
     m_commitMessage->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     m_commitMessage->setMinimumHeight(40);
     messageLayout->addWidget(m_commitMessage, 1);
@@ -217,6 +233,17 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     commitRow->addWidget(commitPushButton);
 
     commitRow->addStretch(1);
+
+    m_commitOptionsButton = iconButton(QStringLiteral("more"), tr("Commit Options"), messageArea);
+    m_commitOptionsButton->setObjectName(QStringLiteral("commitOptionsButton"));
+    m_commitOptionsButton->setPopupMode(QToolButton::InstantPopup);
+    auto* commitOptionsMenu = ui::menu(messageArea);
+    m_amendAction = commitOptionsMenu->addAction(tr("Amend Commit"));
+    m_amendAction->setCheckable(true);
+    m_signOffAction = commitOptionsMenu->addAction(tr("Sign Off"));
+    m_signOffAction->setCheckable(true);
+    m_commitOptionsButton->setMenu(commitOptionsMenu);
+    commitRow->addWidget(m_commitOptionsButton);
     messageLayout->addLayout(commitRow);
 
     m_messageLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
@@ -232,7 +259,54 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     commitSplitter->setStretchFactor(1, 1);
     commitSplitter->setCollapsible(0, false);
     commitSplitter->setCollapsible(1, false);
-    commitPageLayout->addWidget(commitSplitter, 1);
+
+    // Content tabs standing in for the tool window title, like IntelliJ's
+    // Commit / Stash tabs.
+    m_commitTabs = new QTabWidget(m_commitPage);
+    m_commitTabs->setObjectName(QStringLiteral("commitTabs"));
+
+    auto* commitTab = new QWidget(m_commitTabs);
+    auto* commitTabLayout = new QVBoxLayout(commitTab);
+    commitTabLayout->setContentsMargins(0, 0, 0, 0);
+    commitTabLayout->setSpacing(0);
+    commitTabLayout->addWidget(commitSplitter, 1);
+    m_commitTabs->addTab(commitTab, tr("Commit"));
+
+    auto* stashTab = new QWidget(m_commitTabs);
+    stashTab->setObjectName(QStringLiteral("commitStashPage"));
+    auto* stashLayout = new QVBoxLayout(stashTab);
+    stashLayout->setContentsMargins(0, 0, 0, 0);
+    stashLayout->setSpacing(0);
+
+    auto* stashToolbar = new QHBoxLayout;
+    stashToolbar->setContentsMargins(4, 2, 4, 2);
+    stashToolbar->setSpacing(2);
+    auto* stashRefreshButton = iconButton(QStringLiteral("refresh"), tr("Refresh"), stashTab);
+    stashToolbar->addWidget(stashRefreshButton);
+    auto* stashPushButton = iconButton(QStringLiteral("commit"), tr("Stash Changes"), stashTab);
+    stashToolbar->addWidget(stashPushButton);
+    auto* stashPopButton = iconButton(QStringLiteral("up"), tr("Pop Stash"), stashTab);
+    stashToolbar->addWidget(stashPopButton);
+    auto* stashDropButton = iconButton(QStringLiteral("close"), tr("Drop Stash"), stashTab);
+    stashToolbar->addWidget(stashDropButton);
+    stashToolbar->addStretch(1);
+    stashLayout->addLayout(stashToolbar);
+
+    auto* stashSplitter = new QSplitter(Qt::Vertical, stashTab);
+    m_stashList = ui::tree({tr("Stashes")}, stashSplitter);
+    m_stashList->setObjectName(QStringLiteral("gitStashList"));
+    m_stashList->setHeaderHidden(true);
+    m_stashList->setUniformRowHeights(true);
+    m_stashDiff = new DiffViewer(stashSplitter);
+    m_stashDiff->setObjectName(QStringLiteral("gitStashDiff"));
+    stashSplitter->addWidget(m_stashList);
+    stashSplitter->addWidget(m_stashDiff);
+    stashSplitter->setStretchFactor(0, 1);
+    stashSplitter->setStretchFactor(1, 2);
+    stashLayout->addWidget(stashSplitter, 1);
+
+    m_commitTabs->addTab(stashTab, tr("Stash"));
+    commitPageLayout->addWidget(m_commitTabs, 1);
 
     // Git page: commit history and blame, mirroring IntelliJ's Git tool
     // window.
@@ -325,6 +399,22 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     });
     connect(commitButton, &QPushButton::clicked, this, [this] { commitSelected(false); });
     connect(commitPushButton, &QPushButton::clicked, this, [this] { commitSelected(true); });
+    connect(m_amendAction, &QAction::toggled, m_amendCheck, &QCheckBox::setChecked);
+    connect(m_amendCheck, &QCheckBox::toggled, m_amendAction, &QAction::setChecked);
+    connect(m_signOffAction, &QAction::toggled, this, [this](bool checked) { m_signOff = checked; });
+    connect(m_messageHistoryButton, &QToolButton::clicked, this, &GitPanel::showMessageHistory);
+    connect(m_commitTabs, &QTabWidget::currentChanged, this, [this](int) {
+        if (m_commitTabs->currentWidget() &&
+            m_commitTabs->currentWidget()->objectName() == QStringLiteral("commitStashPage")) {
+            m_service->requestStashes();
+        }
+    });
+    connect(stashRefreshButton, &QToolButton::clicked, m_service, &GitService::requestStashes);
+    connect(stashPushButton, &QToolButton::clicked, this, &GitPanel::stashChanges);
+    connect(stashPopButton, &QToolButton::clicked, this, &GitPanel::popSelectedStash);
+    connect(stashDropButton, &QToolButton::clicked, this, &GitPanel::dropSelectedStash);
+    connect(m_stashList, &QTreeWidget::currentItemChanged, this,
+            [this](QTreeWidgetItem*, QTreeWidgetItem*) { showSelectedStash(); });
     connect(m_aiMessageButton, &QToolButton::clicked, this, &GitPanel::generateCommitMessage);
     connect(m_aiSettingsButton, &QToolButton::clicked, this, &GitPanel::openCommitMessageSettings);
     connect(&SettingsService::instance(), &SettingsService::changed, this, &GitPanel::updateCommitMessageModelLabel);
@@ -390,6 +480,9 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
         }
     });
     connect(m_service, &GitService::commitDetailsReady, this, &GitPanel::updateCommitDetails);
+    connect(m_service, &GitService::stashesReady, this, &GitPanel::updateStashes);
+    connect(m_service, &GitService::stashDiffReady, this,
+            [this](const QString&, const QString& diff) { m_stashDiff->setDiff(diff); });
     connect(m_service, &GitService::commitFileDiffReady, this,
             [this](const QString& hash, const QString& path, const QString& diff) {
                 if (hash == m_pendingCommitDiffHash && path == m_pendingCommitDiffPath) {
@@ -543,6 +636,7 @@ void GitPanel::refresh()
     m_service->requestBranches();
     m_service->requestBranchTree();
     m_service->requestLog(200);
+    m_service->requestStashes();
 
     m_service->runCommand({QStringLiteral("config"), QStringLiteral("user.name")},
                           [this](int code, const QByteArray& output, const QByteArray&) {
@@ -940,6 +1034,7 @@ void GitPanel::rebuildChangesTree()
     m_changes->expandAll();
     m_updatingTree = false;
     updateGenerateButton();
+    updateCommitLegend();
 }
 
 void GitPanel::onChangesItemChanged(QTreeWidgetItem* item, int column)
@@ -973,6 +1068,7 @@ void GitPanel::onChangesItemChanged(QTreeWidgetItem* item, int column)
 
     m_updatingTree = false;
     updateGenerateButton();
+    updateCommitLegend();
 }
 
 QStringList GitPanel::checkedPaths() const
@@ -1022,7 +1118,8 @@ void GitPanel::commitSelected(bool push)
     m_pushAfterCommit = push;
     // The push runs after the commit through requestPush(), which confirms the
     // target branch and the outgoing files first.
-    m_service->commit(message, paths, false, false, false);
+    const bool amend = m_amendCheck && m_amendCheck->isChecked();
+    m_service->commit(message, paths, amend, m_signOff, false);
 }
 
 void GitPanel::requestPush()
@@ -1504,6 +1601,141 @@ void GitPanel::updateCommitDetails(const GitCommitDetails& details)
         }
         m_commitFiles->expandAll();
     }
+}
+
+void GitPanel::updateStashes(const QVector<GitStashEntry>& entries)
+{
+    m_stashes = entries;
+
+    const QString previous =
+        m_stashList->currentItem() ? m_stashList->currentItem()->data(0, Qt::UserRole).toString() : QString();
+    const QSignalBlocker blocker(m_stashList);
+    m_stashList->clear();
+    for (const GitStashEntry& entry : entries) {
+        auto* item = new QTreeWidgetItem(m_stashList);
+        item->setText(0, entry.message);
+        item->setToolTip(0, QStringLiteral("%1  %2").arg(entry.ref, entry.hash.left(8)));
+        item->setData(0, Qt::UserRole, entry.ref);
+    }
+
+    if (!previous.isEmpty()) {
+        for (int i = 0; i < m_stashList->topLevelItemCount(); ++i) {
+            QTreeWidgetItem* item = m_stashList->topLevelItem(i);
+            if (item->data(0, Qt::UserRole).toString() == previous) {
+                m_stashList->setCurrentItem(item);
+                break;
+            }
+        }
+    } else if (m_stashList->topLevelItemCount() > 0) {
+        m_stashList->setCurrentItem(m_stashList->topLevelItem(0));
+    }
+}
+
+void GitPanel::showSelectedStash()
+{
+    QTreeWidgetItem* item = m_stashList->currentItem();
+    if (!item) {
+        return;
+    }
+    m_service->requestStashDiff(item->data(0, Qt::UserRole).toString());
+}
+
+void GitPanel::stashChanges() { m_service->stashPush(m_commitMessage->toPlainText()); }
+
+void GitPanel::popSelectedStash()
+{
+    QTreeWidgetItem* item = m_stashList->currentItem();
+    if (!item) {
+        return;
+    }
+    m_service->stashPop(item->data(0, Qt::UserRole).toString());
+}
+
+void GitPanel::dropSelectedStash()
+{
+    QTreeWidgetItem* item = m_stashList->currentItem();
+    if (!item) {
+        return;
+    }
+    m_service->stashDrop(item->data(0, Qt::UserRole).toString());
+}
+
+void GitPanel::showMessageHistory()
+{
+    m_service->runCommand(
+        {QStringLiteral("log"), QStringLiteral("-n"), QStringLiteral("20"), QStringLiteral("--format=%B%x00")},
+        [this](int code, const QByteArray& output, const QByteArray&) {
+            if (code != 0) {
+                return;
+            }
+
+            QStringList messages;
+            const QList<QByteArray> raw = output.split('\0');
+            for (const QByteArray& entry : raw) {
+                const QString message = QString::fromUtf8(entry).trimmed();
+                if (!message.isEmpty() && !messages.contains(message)) {
+                    messages.append(message);
+                }
+            }
+            if (messages.isEmpty()) {
+                m_messageLabel->setText(tr("No commit message history"));
+                return;
+            }
+
+            QMenu menu(this);
+            for (const QString& message : messages) {
+                QAction* action = menu.addAction(message.section(QLatin1Char('\n'), 0, 0));
+                action->setData(message);
+            }
+            QAction* chosen = menu.exec(QCursor::pos());
+            if (chosen) {
+                m_commitMessage->setPlainText(chosen->data().toString());
+            }
+        });
+}
+
+void GitPanel::updateCommitLegend()
+{
+    if (!m_commitLegend) {
+        return;
+    }
+
+    int added = 0;
+    int modified = 0;
+    int deleted = 0;
+    for (const GitFileStatus& file : m_files) {
+        if (!m_included.value(file.path, true)) {
+            continue;
+        }
+        if (file.kind == QStringLiteral("Added") || file.kind == QStringLiteral("Untracked")) {
+            ++added;
+        } else if (file.kind == QStringLiteral("Deleted")) {
+            ++deleted;
+        } else {
+            ++modified;
+        }
+    }
+
+    if (added + modified + deleted == 0) {
+        m_commitLegend->clear();
+        return;
+    }
+
+    const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+    const auto span = [](const QColor& color, const QString& text) {
+        return QStringLiteral("<span style=\"color:%1\">%2</span>").arg(color.name(), text.toHtmlEscaped());
+    };
+    QStringList parts;
+    if (added) {
+        parts.append(span(tokens.vcsAdded, QStringLiteral("+%1").arg(added)));
+    }
+    if (modified) {
+        parts.append(span(tokens.vcsModified, QStringLiteral("~%1").arg(modified)));
+    }
+    if (deleted) {
+        parts.append(span(tokens.vcsDeleted, QStringLiteral("-%1").arg(deleted)));
+    }
+    m_commitLegend->setText(parts.join(QLatin1Char(' ')));
 }
 
 void GitPanel::checkoutSelectedBranch()

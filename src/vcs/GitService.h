@@ -68,6 +68,14 @@ struct GitCommitDetails
     QVector<GitChangedFile> files;
 };
 
+struct GitStashEntry
+{
+    /// Full reference such as `stash@{0}`.
+    QString ref;
+    QString hash;
+    QString message;
+};
+
 struct GitBlameLine
 {
     int line = 0;
@@ -106,6 +114,13 @@ public:
     /// Diff of one file inside a commit.
     void requestCommitFileDiff(const QString& hash, const QString& path);
     void requestBlame(const QString& path);
+    /// Stash list of the repository, newest first.
+    void requestStashes();
+    /// Diff of one stash entry against its base commit.
+    void requestStashDiff(const QString& ref);
+    void stashPush(const QString& message = {});
+    void stashPop(const QString& ref);
+    void stashDrop(const QString& ref);
     void checkoutBranch(const QString& branch);
     void createBranch(const QString& branch);
     void deleteBranch(const QString& branch);
@@ -130,6 +145,8 @@ signals:
     void commitDetailsReady(const GitCommitDetails& details);
     void commitFileDiffReady(const QString& hash, const QString& path, const QString& diff);
     void blameReady(const QString& path, const QVector<GitBlameLine>& lines);
+    void stashesReady(const QVector<GitStashEntry>& entries);
+    void stashDiffReady(const QString& ref, const QString& diff);
     void operationFinished(bool success, const QString& message);
 
 private:
