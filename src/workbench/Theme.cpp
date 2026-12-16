@@ -488,7 +488,7 @@ static void applyExtendedTokens(ThemeTokens& tokens, Theme::Variant variant)
         tokens.statusBar = QColor(QStringLiteral("#26282c"));
         tokens.statusBarText = QColor(QStringLiteral("#9fa2a8"));
         tokens.statusBarHover = QColor(QStringLiteral("#2e2f30"));
-        tokens.statusBarBorder = QColor(QStringLiteral("#26282c"));
+        tokens.statusBarBorder = QColor(QStringLiteral("#40434a"));
         tokens.statusBarWarning = QColor(QStringLiteral("#d59637"));
         tokens.statusBarError = QColor(QStringLiteral("#f57e84"));
         tokens.vcsRenamed = QColor(QStringLiteral("#d59637"));

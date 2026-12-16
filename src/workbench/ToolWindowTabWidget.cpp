@@ -10,8 +10,10 @@
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
+#include <QFrame>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QResizeEvent>
 
 namespace loom {
 
@@ -50,6 +52,15 @@ ToolWindowTabWidget::ToolWindowTabWidget(QString anchor, QWidget* parent)
     bar->setObjectName(QStringLiteral("toolTabBar"));
     setTabBar(bar);
 
+    // Boundary between the editor area and the bottom tool window. The tab bar
+    // stops before the corner widget, so draw the line as a full-width overlay.
+    if (m_anchor == QStringLiteral("bottom")) {
+        m_topSeparator = new QFrame(this);
+        m_topSeparator->setObjectName(QStringLiteral("DockSeparator"));
+        m_topSeparator->setFixedHeight(1);
+        m_topSeparator->raise();
+    }
+
     connect(bar, &ToolTabBar::tabDragStarted, this, [this](int index) {
         QWidget* page = widget(index);
         if (!page) {
@@ -75,6 +86,15 @@ ToolWindowTabWidget::ToolWindowTabWidget(QString anchor, QWidget* parent)
 }
 
 QString ToolWindowTabWidget::anchor() const { return m_anchor; }
+
+void ToolWindowTabWidget::resizeEvent(QResizeEvent* event)
+{
+    LoomTabWidget::resizeEvent(event);
+    if (m_topSeparator) {
+        m_topSeparator->setGeometry(0, 0, width(), 1);
+        m_topSeparator->raise();
+    }
+}
 
 void ToolWindowTabWidget::dropToolWindow(const QString& id, const QString& source)
 {

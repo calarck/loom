@@ -117,6 +117,7 @@ private slots:
     void rightDockCollapses();
     void leftDockCollapses();
     void bottomToolWindowCollapses();
+    void bottomToolWindowSeparatorSpansWidth();
     void toolWindowMove();
     void namedLayouts();
     void stripeWidths();
@@ -1357,6 +1358,40 @@ void TestEditorArea::bottomToolWindowCollapses()
     QTest::qWait(20);
     QVERIFY(leftArea->currentWidget() != nullptr);
     QCOMPARE(leftArea->currentWidget()->objectName(), QStringLiteral("commitPanel"));
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::bottomToolWindowSeparatorSpansWidth()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.resize(1200, 800);
+    window.show();
+    QTest::qWait(100);
+
+    auto* bottomTabs = window.findChild<ToolWindowTabWidget*>(QStringLiteral("bottomTabs"));
+    auto* toggle = window.findChild<QToolButton*>(QStringLiteral("bottomToolWindowToggle"));
+    QVERIFY(bottomTabs != nullptr);
+    QVERIFY(toggle != nullptr);
+
+    toggle->click();
+    QTest::qWait(100);
+    QVERIFY(!bottomTabs->isHidden());
+
+    // The separator must span the whole bottom bar, including the corner
+    // widget area where the tab bar itself does not reach.
+    auto* separator = bottomTabs->findChild<QFrame*>(QStringLiteral("DockSeparator"));
+    QVERIFY(separator != nullptr);
+    QCOMPARE(separator->height(), 1);
+    QCOMPARE(separator->y(), 0);
+    QCOMPARE(separator->width(), bottomTabs->width());
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

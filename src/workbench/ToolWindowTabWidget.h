@@ -11,7 +11,9 @@
 class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
+class QFrame;
 class QMouseEvent;
+class QResizeEvent;
 
 namespace loom {
 
@@ -54,9 +56,11 @@ protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     QString m_anchor;
+    QFrame* m_topSeparator = nullptr;
 };
 
 } // namespace loom
