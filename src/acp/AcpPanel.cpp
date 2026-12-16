@@ -13,7 +13,6 @@
 #include "vcs/DiffReviewDialog.h"
 #include "vcs/GitService.h"
 
-#include <QAbstractButton>
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
@@ -426,6 +425,7 @@ void AcpPanel::stop()
     if (m_client) {
         m_client->stop();
     }
+    m_pendingSessionTasks.clear();
 
     persistAgentBuffer();
     m_turnRunning = false;
@@ -478,14 +478,14 @@ void AcpPanel::startTask()
     }
 
     if (m_client) {
+        // Drop the panel's connections first: the old process can still report
+        // ready/stopped while it shuts down, which would disturb the new task.
+        m_client->disconnect(this);
         m_client->stop();
         m_client->deleteLater();
         m_client = nullptr;
     }
-
-    // Permissions are scoped to one conversation.
-    m_permissionQueue.clear();
-    m_permissionPolicy = PermissionPolicy::Ask;
+    m_pendingSessionTasks.clear();
 
     m_turnRunning = false;
     m_queue.clear();
@@ -585,12 +585,81 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         return;
     }
 
+    AcpAgentConfig config;
+    config.id = entry.name;
+    config.name = entry.name;
+    config.program = executable;
+    config.arguments = entry.arguments;
+    config.workingDirectory = workingDirectory;
+
+    // Keep one agent process alive for as long as it can serve the next task.
+    // MCP servers (for example chrome-devtools) stay connected with it, so
+    // switching tasks does not ask for their permissions again. Zed behaves
+    // the same way: one agent process with one ACP session per thread.
+    const bool canReuse = m_client && m_client->isInitialized() && m_clientProgram == config.program &&
+                          m_clientArguments == config.arguments && m_clientDirectory == config.workingDirectory;
+    if (canReuse) {
+        if (m_turnRunning) {
+            m_client->cancelTurn();
+            m_turnRunning = false;
+            m_queue.clear();
+        }
+        m_input->setEnabled(false);
+        m_sendButton->setEnabled(false);
+        updateSendButton();
+        m_pendingSessionTasks.append(m_currentTask.id);
+        if (!m_resumeSessionId.isEmpty()) {
+            m_client->loadSessionById(m_resumeSessionId);
+        } else {
+            m_client->startNewSession();
+        }
+        if (m_readyTimer) {
+            m_readyTimer->start();
+        }
+        return;
+    }
+
+    m_clientProgram = config.program;
+    m_clientArguments = config.arguments;
+    m_clientDirectory = config.workingDirectory;
+
+    // This client cannot serve the new launch, so retire it. Leaving it alive
+    // would let its late ready/stateChanged signals clear the pending launch
+    // queue of the new client (and drop the message waiting to be sent), and
+    // its agent process would keep running with its MCP servers connected.
+    if (m_client) {
+        m_client->disconnect(this);
+        m_client->stop();
+        m_client->deleteLater();
+        m_client = nullptr;
+    }
+    m_pendingSessionTasks.clear();
+
     m_client = new AcpClient(this);
     m_client->setResumeSessionId(m_resumeSessionId);
     connect(m_client, &AcpClient::ready, this, [this](const QString& sessionId) {
         if (m_readyTimer) {
             m_readyTimer->stop();
         }
+
+        // Responses arrive in request order, so the oldest pending launch owns
+        // this session. The user may have switched tasks while it was loading.
+        const QString taskId = m_pendingSessionTasks.isEmpty() ? m_currentTask.id : m_pendingSessionTasks.takeFirst();
+        if (!taskId.isEmpty() && taskId != m_currentTask.id) {
+            for (AgentTask& task : m_savedTasks) {
+                if (task.id != taskId) {
+                    continue;
+                }
+                task.sessionId = sessionId;
+                task.status = QStringLiteral("ready");
+                if (m_taskStore) {
+                    m_taskStore->save(task);
+                }
+                break;
+            }
+            return;
+        }
+
         m_input->setEnabled(true);
         m_sendButton->setEnabled(true);
         updateSendButton();
@@ -661,6 +730,7 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     });
     connect(m_client, &AcpClient::stateChanged, this, [this](const QString& state) {
         if (state == QStringLiteral("error") || state == QStringLiteral("stopped")) {
+            m_pendingSessionTasks.clear();
             setStatus(tr("ACP: %1").arg(state));
             if (m_readyTimer) {
                 m_readyTimer->stop();
@@ -685,15 +755,10 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     connect(m_client, &AcpClient::fileWritten, this,
             [this](const QString& path) { appendLine(QStringLiteral("[fs] write %1").arg(path)); });
 
-    AcpAgentConfig config;
-    config.id = entry.name;
-    config.name = entry.name;
-    config.program = executable;
-    config.arguments = entry.arguments;
-    config.workingDirectory = workingDirectory;
-
+    m_pendingSessionTasks.append(m_currentTask.id);
     QString error;
     if (!m_client->start(config, &error)) {
+        m_pendingSessionTasks.removeLast();
         appendLine(tr("Failed to start: %1").arg(error));
     } else if (m_readyTimer) {
         m_readyTimer->start();
@@ -1028,74 +1093,37 @@ bool AcpPanel::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
-void AcpPanel::handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options)
+namespace {
+
+// Returns the optionId of the first option whose ACP kind is wanted.
+QString permissionOptionId(const QJsonArray& options, const QStringList& kinds)
 {
-    m_permissionQueue.append(PendingPermission{requestId, toolCall, options});
-    processPermissionQueue();
+    for (const QString& kind : kinds) {
+        for (const QJsonValue& value : options) {
+            const QJsonObject option = value.toObject();
+            if (option.value(QStringLiteral("kind")).toString() == kind) {
+                return option.value(QStringLiteral("optionId")).toString();
+            }
+        }
+    }
+    return {};
 }
 
-void AcpPanel::processPermissionQueue()
+} // namespace
+
+void AcpPanel::handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options)
 {
-    // A dialog runs a nested event loop, so more requests can arrive while it
-    // is open. Queue them instead of stacking one dialog on top of another.
-    if (m_permissionDialogOpen) {
-        return;
+    Q_UNUSED(toolCall);
+
+    // Permission decisions belong to the agent's own rules (opencode.jsonc).
+    // A request that still reaches Loom is answered with an allow option so
+    // the turn is never blocked on a dialog.
+    QString reply = permissionOptionId(options, {QStringLiteral("allow_once"), QStringLiteral("allow_always")});
+    if (reply.isEmpty()) {
+        reply = permissionOptionId(options, {QStringLiteral("reject_once"), QStringLiteral("reject_always")});
     }
-
-    while (!m_permissionQueue.isEmpty()) {
-        const PendingPermission request = m_permissionQueue.takeFirst();
-
-        const PermissionDecision decision = decidePermission(m_permissionPolicy, request.options);
-        if (decision.reply) {
-            if (m_client) {
-                m_client->respondPermission(request.requestId, decision.optionId);
-            }
-            continue;
-        }
-
-        const QString allowOnce =
-            permissionOptionId(request.options, {QStringLiteral("allow_once"), QStringLiteral("allow_always")});
-        const QString rejectOnce =
-            permissionOptionId(request.options, {QStringLiteral("reject_once"), QStringLiteral("reject_always")});
-
-        QMessageBox box(this);
-        box.setIcon(QMessageBox::Question);
-        box.setWindowTitle(tr("Agent Permission"));
-        box.setText(tr("The agent wants to: %1").arg(request.toolCall.value(QStringLiteral("title")).toString()));
-        box.setInformativeText(request.toolCall.value(QStringLiteral("kind")).toString());
-
-        QAbstractButton* allowOnceButton = nullptr;
-        QAbstractButton* allowAllButton = nullptr;
-        QAbstractButton* rejectButton = nullptr;
-        if (!allowOnce.isEmpty()) {
-            allowOnceButton = box.addButton(tr("Allow once"), QMessageBox::ActionRole);
-            allowAllButton = box.addButton(tr("Allow all"), QMessageBox::ActionRole);
-        }
-        if (!rejectOnce.isEmpty()) {
-            rejectButton = box.addButton(tr("Reject"), QMessageBox::ActionRole);
-        }
-
-        m_permissionDialogOpen = true;
-        box.exec();
-        m_permissionDialogOpen = false;
-
-        const QAbstractButton* clicked = box.clickedButton();
-        QString reply;
-        if (clicked == allowAllButton) {
-            // Only for this conversation: Loom remembers the choice and keeps
-            // answering with allow_once instead of saving a rule in the agent.
-            m_permissionPolicy = PermissionPolicy::AllowAll;
-            reply = allowOnce;
-        } else if (clicked == allowOnceButton) {
-            reply = allowOnce;
-        } else {
-            // Reject, including closing the dialog without choosing.
-            reply = rejectOnce;
-        }
-
-        if (m_client && !reply.isEmpty()) {
-            m_client->respondPermission(request.requestId, reply);
-        }
+    if (m_client && !reply.isEmpty()) {
+        m_client->respondPermission(requestId, reply);
     }
 }
 
@@ -1166,12 +1194,6 @@ void AcpPanel::resumeTask()
     if (index < 0) {
         appendLine(tr("Agent is not available: %1").arg(m_currentTask.agentName));
         return;
-    }
-
-    if (m_client) {
-        m_client->stop();
-        m_client->deleteLater();
-        m_client = nullptr;
     }
 
     m_agents->setCurrentIndex(index);
@@ -1318,16 +1340,19 @@ void AcpPanel::openTask(const QString& id)
         if (m_currentTask.id == id) {
             return;
         }
-        if (m_turnRunning || (m_client && m_client->isReady())) {
+        const bool agentBusy = m_turnRunning || !m_pendingSessionTasks.isEmpty();
+        if (agentBusy) {
             if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
                                       QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
                 reloadTasks(m_currentTask.id);
                 return;
             }
+            // An active turn (or a session that is still starting) cannot be
+            // handed to another task, so stop the process. When the agent is
+            // idle the process is kept: the next task only switches the ACP
+            // session, and MCP connections such as chrome-devtools stay alive.
             stop();
         }
-        m_permissionQueue.clear();
-        m_permissionPolicy = PermissionPolicy::Ask;
         showTask(task);
         return;
     }

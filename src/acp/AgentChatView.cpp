@@ -20,6 +20,11 @@ namespace loom {
 
 namespace {
 
+// Streaming agents emit many small chunks. Laying out the whole message for
+// every chunk is quadratic in the response length, so text updates are
+// coalesced to this interval.
+constexpr int kStreamFlushIntervalMs = 50;
+
 QString escapedWithLineBreaks(const QString& text)
 {
     const QString escaped = text.toHtmlEscaped();
@@ -201,6 +206,11 @@ AgentChatView::AgentChatView(QWidget* parent) : QScrollArea(parent)
 
     setWidget(m_content);
 
+    m_flushTimer = new QTimer(this);
+    m_flushTimer->setSingleShot(true);
+    m_flushTimer->setInterval(kStreamFlushIntervalMs);
+    connect(m_flushTimer, &QTimer::timeout, this, &AgentChatView::flushStreamingText);
+
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this,
             [this](int value) { m_followOutput = value >= verticalScrollBar()->maximum() - 48; });
     connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this](int, int maximum) {
@@ -212,12 +222,17 @@ AgentChatView::AgentChatView(QWidget* parent) : QScrollArea(parent)
 
 void AgentChatView::clear()
 {
+    if (m_flushTimer) {
+        m_flushTimer->stop();
+    }
     m_agentRow = nullptr;
     m_agentText = nullptr;
     m_agentBuffer.clear();
+    m_agentPending = false;
     m_thoughtRow = nullptr;
     m_thoughtText = nullptr;
     m_thoughtBuffer.clear();
+    m_thoughtPending = false;
     m_toolCalls.clear();
 
     while (QLayoutItem* item = m_layout->takeAt(0)) {
@@ -369,12 +384,18 @@ void AgentChatView::appendAgentChunk(const QString& text)
     }
     m_agentBuffer += text;
     if (m_agentText) {
-        m_agentText->setText(m_agentBuffer);
+        m_agentPending = true;
+        if (!m_flushTimer->isActive()) {
+            m_flushTimer->start();
+        }
     }
-    scrollToBottomIfFollowing();
 }
 
-void AgentChatView::finishAgentMessage() { pruneEmptyStreamingRows(); }
+void AgentChatView::finishAgentMessage()
+{
+    flushStreamingText();
+    pruneEmptyStreamingRows();
+}
 
 void AgentChatView::appendThoughtChunk(const QString& text)
 {
@@ -392,12 +413,36 @@ void AgentChatView::appendThoughtChunk(const QString& text)
 
     m_thoughtBuffer += text;
     if (m_thoughtText) {
-        m_thoughtText->setText(m_thoughtBuffer);
+        m_thoughtPending = true;
+        if (!m_flushTimer->isActive()) {
+            m_flushTimer->start();
+        }
     }
-    scrollToBottomIfFollowing();
 }
 
-void AgentChatView::finishThought() { pruneEmptyStreamingRows(); }
+void AgentChatView::finishThought()
+{
+    flushStreamingText();
+    pruneEmptyStreamingRows();
+}
+
+void AgentChatView::flushStreamingText()
+{
+    bool flushed = false;
+    if (m_agentPending && m_agentText) {
+        m_agentText->setText(m_agentBuffer);
+        m_agentPending = false;
+        flushed = true;
+    }
+    if (m_thoughtPending && m_thoughtText) {
+        m_thoughtText->setText(m_thoughtBuffer);
+        m_thoughtPending = false;
+        flushed = true;
+    }
+    if (flushed) {
+        scrollToBottomIfFollowing();
+    }
+}
 
 void AgentChatView::addToolCall(const QString& id, const QString& title, const QString& detail)
 {
@@ -477,6 +522,7 @@ void AgentChatView::pruneEmptyStreamingRows()
     m_agentRow = nullptr;
     m_agentText = nullptr;
     m_agentBuffer.clear();
+    m_agentPending = false;
 
     if (m_thoughtRow) {
         if (m_thoughtBuffer.trimmed().isEmpty()) {
@@ -486,6 +532,11 @@ void AgentChatView::pruneEmptyStreamingRows()
     m_thoughtRow = nullptr;
     m_thoughtText = nullptr;
     m_thoughtBuffer.clear();
+    m_thoughtPending = false;
+
+    if (m_flushTimer) {
+        m_flushTimer->stop();
+    }
 }
 
 void AgentChatView::scrollToBottom()

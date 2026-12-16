@@ -119,6 +119,7 @@ AcpClient::AcpClient(QObject* parent) : QObject(parent), m_transport(new JsonRpc
     });
     connect(m_transport, &JsonRpcTransport::finished, this, [this] {
         m_ready = false;
+        m_initialized = false;
         emit stateChanged(QStringLiteral("stopped"));
     });
 }
@@ -162,9 +163,21 @@ void AcpClient::stop()
     }
     m_transport->stop();
     m_ready = false;
+    m_initialized = false;
 }
 
 bool AcpClient::isReady() const { return m_ready; }
+
+bool AcpClient::isInitialized() const { return m_initialized; }
+
+void AcpClient::startNewSession()
+{
+    if (!m_initialized) {
+        return;
+    }
+    m_resumeSessionId.clear();
+    createSession();
+}
 
 QString AcpClient::sessionId() const { return m_sessionId; }
 

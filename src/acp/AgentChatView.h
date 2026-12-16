@@ -8,6 +8,7 @@
 #include <QString>
 
 class QLabel;
+class QTimer;
 class QVBoxLayout;
 class QWidget;
 
@@ -54,6 +55,7 @@ private:
     void createEmptyState();
     void hideEmptyState();
     void removeRow(QWidget* row);
+    void flushStreamingText();
     void scrollToBottom();
     void scrollToBottomIfFollowing();
     void pruneEmptyStreamingRows();
@@ -66,10 +68,14 @@ private:
     QWidget* m_agentRow = nullptr;
     QLabel* m_agentText = nullptr;
     QString m_agentBuffer;
+    bool m_agentPending = false;
 
     QWidget* m_thoughtRow = nullptr;
     QLabel* m_thoughtText = nullptr;
     QString m_thoughtBuffer;
+    bool m_thoughtPending = false;
+
+    QTimer* m_flushTimer = nullptr;
 
     struct ToolCallRow
     {

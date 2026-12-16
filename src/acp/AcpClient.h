@@ -46,9 +46,13 @@ public:
     void stop();
 
     bool isReady() const;
+    bool isInitialized() const;
     QString sessionId() const;
     bool canLoadSession() const;
     bool canListSessions() const;
+    /// Starts a fresh session on the already initialized agent process, so the
+    /// process (and its MCP connections) stays alive.
+    void startNewSession();
     void setResumeSessionId(const QString& sessionId);
     QJsonArray availableModels() const;
     QJsonArray availableModes() const;

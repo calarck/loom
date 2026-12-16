@@ -4,7 +4,6 @@
 #pragma once
 
 #include "acp/AgentTask.h"
-#include "acp/PermissionPolicy.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -92,7 +91,6 @@ private:
     void setStatus(const QString& text);
     void updateSendButton();
     void handlePermission(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
-    void processPermissionQueue();
     void reloadTasks(const QString& selectId = {});
     void showTask(const AgentTask& task);
     void saveTask();
@@ -113,6 +111,13 @@ private:
     void rebuildOverflowMenu();
 
     AcpClient* m_client = nullptr;
+    // What the current client process was started with. A client is reused
+    // only when these match, so one agent process (and its MCP connections)
+    // can serve many tasks.
+    QString m_clientProgram;
+    QStringList m_clientArguments;
+    QString m_clientDirectory;
+    QVector<QString> m_pendingSessionTasks;
     GitService* m_git = nullptr;
     std::unique_ptr<AgentTaskStore> m_taskStore;
     AgentTask m_currentTask;
@@ -156,16 +161,6 @@ private:
     QString m_resumeSessionId;
     QString m_pendingAfterResume;
     QStringList m_queue;
-
-    struct PendingPermission
-    {
-        QJsonValue requestId;
-        QJsonObject toolCall;
-        QJsonArray options;
-    };
-    QVector<PendingPermission> m_permissionQueue;
-    PermissionPolicy m_permissionPolicy = PermissionPolicy::Ask;
-    bool m_permissionDialogOpen = false;
 
     AcpClient* m_importClient = nullptr;
     QString m_importAgentName;

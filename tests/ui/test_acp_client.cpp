@@ -23,6 +23,7 @@ class TestAcpClient : public QObject
 private slots:
     void promptPermissionAndFileRead();
     void resumeSession();
+    void newSessionReusesAgentProcess();
     void listSessions();
     void agentTaskStore();
     void agentTaskStoreMigratesLegacyJson();
@@ -163,6 +164,37 @@ void TestAcpClient::resumeSession()
     QVERIFY(client.canLoadSession());
 
     client.stop();
+}
+
+void TestAcpClient::newSessionReusesAgentProcess()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+    QVERIFY(client.isInitialized());
+    QCOMPARE(client.sessionId(), QStringLiteral("mock-session-1"));
+
+    // Starting another session on the same process keeps the agent (and its
+    // MCP connections) alive instead of launching a second process.
+    client.startNewSession();
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 2, 10000);
+    QVERIFY(client.isReady());
+    QCOMPARE(client.sessionId(), QStringLiteral("mock-session-2"));
+
+    client.stop();
+    QVERIFY(!client.isInitialized());
 }
 
 void TestAcpClient::listSessions()

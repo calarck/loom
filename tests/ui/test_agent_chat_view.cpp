@@ -16,6 +16,8 @@ class TestAgentChatView : public QObject
 private slots:
     void toolCallUpdatesInPlace();
     void userMessageStaysCompact();
+    void streamedChunksAreCoalesced();
+    void finishThoughtFlushesPendingChunks();
 };
 
 void TestAgentChatView::toolCallUpdatesInPlace()
@@ -56,6 +58,36 @@ void TestAgentChatView::userMessageStaysCompact()
     auto* bubble = view.findChild<QFrame*>(QStringLiteral("ChatUserBubble"));
     QVERIFY(bubble != nullptr);
     QVERIFY2(bubble->height() < 120, qPrintable(QString::number(bubble->height())));
+}
+
+void TestAgentChatView::streamedChunksAreCoalesced()
+{
+    AgentChatView view;
+    view.resize(480, 720);
+    view.show();
+
+    view.appendAgentChunk(QStringLiteral("hello "));
+    view.appendAgentChunk(QStringLiteral("world"));
+
+    auto* label = view.findChild<QLabel*>(QStringLiteral("ChatAgentText"));
+    QVERIFY(label != nullptr);
+    // Chunks are batched; the label must not be laid out once per chunk.
+    QCOMPARE(label->text(), QString());
+
+    QTest::qWait(150);
+    QCOMPARE(label->text(), QStringLiteral("hello world"));
+}
+
+void TestAgentChatView::finishThoughtFlushesPendingChunks()
+{
+    AgentChatView view;
+    view.appendThoughtChunk(QStringLiteral("step 1"));
+    view.finishThought();
+
+    auto* label = view.findChild<QLabel*>(QStringLiteral("ChatThought"));
+    QVERIFY(label != nullptr);
+    // The row survives the prune, so the pending text must have been flushed.
+    QCOMPARE(label->text(), QStringLiteral("step 1"));
 }
 
 QTEST_MAIN(TestAgentChatView)

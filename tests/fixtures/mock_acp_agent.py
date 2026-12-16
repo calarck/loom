@@ -23,6 +23,7 @@ def update(session_update, **fields):
 def main():
     read_path = sys.argv[1] if len(sys.argv) > 1 else None
     pending_prompt = None
+    session_counter = 0
 
     config_options = [
         {
@@ -97,12 +98,13 @@ def main():
                 }
             )
         elif method == "session/new":
+            session_counter += 1
             send(
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
                     "result": {
-                        "sessionId": "mock-session",
+                        "sessionId": f"mock-session-{session_counter}",
                         "configOptions": config_options,
                     },
                 }

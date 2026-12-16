@@ -490,12 +490,6 @@ target_link_libraries(loom_acp_chat_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_acp_chat_tests COMMAND loom_acp_chat_tests)
 set_tests_properties(loom_acp_chat_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
-add_executable(loom_acp_policy_tests
-    tests/ui/test_permission_policy.cpp
-)
-target_link_libraries(loom_acp_policy_tests PRIVATE loom_lib Qt6::Test)
-add_test(NAME loom_acp_policy_tests COMMAND loom_acp_policy_tests)
-
 add_executable(loom_dap_tests
     tests/ui/test_dap_client.cpp
 )
