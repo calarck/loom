@@ -116,7 +116,6 @@ private:
     // can serve many tasks.
     QString m_clientProgram;
     QStringList m_clientArguments;
-    QString m_clientDirectory;
     QVector<QString> m_pendingSessionTasks;
     GitService* m_git = nullptr;
     std::unique_ptr<AgentTaskStore> m_taskStore;
@@ -158,6 +157,8 @@ private:
     QString m_worktreePath;
     QString m_activeTaskDirectory;
     QString m_agentTextBuffer;
+    // Task that owns the prompt currently running on the agent.
+    QString m_turnTaskId;
     QString m_resumeSessionId;
     QString m_pendingAfterResume;
     QStringList m_queue;

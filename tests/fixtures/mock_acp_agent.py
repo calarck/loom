@@ -2,6 +2,7 @@
 """Minimal ACP agent used by Loom's integration tests."""
 
 import json
+import os
 import sys
 
 
@@ -10,20 +11,25 @@ def send(message):
     sys.stdout.flush()
 
 
+ACTIVE_SESSION = "mock-session"
+
+
 def update(session_update, **fields):
     send(
         {
             "jsonrpc": "2.0",
             "method": "session/update",
-            "params": {"sessionId": "mock-session", "update": {"sessionUpdate": session_update, **fields}},
+            "params": {"sessionId": ACTIVE_SESSION, "update": {"sessionUpdate": session_update, **fields}},
         }
     )
 
 
 def main():
+    global ACTIVE_SESSION
     read_path = sys.argv[1] if len(sys.argv) > 1 else None
     pending_prompt = None
     session_counter = 0
+    session_cwds = {}
 
     config_options = [
         {
@@ -99,12 +105,15 @@ def main():
             )
         elif method == "session/new":
             session_counter += 1
+            session_id = f"mock-session-{session_counter}"
+            ACTIVE_SESSION = session_id
+            session_cwds[session_id] = message["params"].get("cwd", "")
             send(
                 {
                     "jsonrpc": "2.0",
                     "id": request_id,
                     "result": {
-                        "sessionId": f"mock-session-{session_counter}",
+                        "sessionId": session_id,
                         "configOptions": config_options,
                     },
                 }
@@ -119,6 +128,8 @@ def main():
             send({"jsonrpc": "2.0", "id": request_id, "result": {}})
         elif method == "session/load":
             session_id = message["params"]["sessionId"]
+            ACTIVE_SESSION = session_id
+            session_cwds[session_id] = message["params"].get("cwd", "")
             send(
                 {
                     "jsonrpc": "2.0",
@@ -137,8 +148,38 @@ def main():
                 }
             )
         elif method == "session/prompt":
-            pending_prompt = request_id
             prompt_blocks = message["params"].get("prompt", [])
+            ACTIVE_SESSION = message["params"].get("sessionId", "mock-session")
+            prompt_text = "".join(block.get("text", "") for block in prompt_blocks)
+            if prompt_text == "where":
+                update(
+                    "agent_message_chunk",
+                    content={"type": "text", "text": "cwd:" + session_cwds.get(ACTIVE_SESSION, "")},
+                )
+                send({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+                continue
+            if prompt_text == "path":
+                update("agent_message_chunk", content={"type": "text", "text": os.environ.get("PATH", "")})
+                send({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+                continue
+            if prompt_text == "stale":
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": "stale-session",
+                            "update": {
+                                "sessionUpdate": "agent_message_chunk",
+                                "content": {"type": "text", "text": "from old session"},
+                            },
+                        },
+                    }
+                )
+                update("agent_message_chunk", content={"type": "text", "text": "fresh"})
+                send({"jsonrpc": "2.0", "id": request_id, "result": {"stopReason": "end_turn"}})
+                continue
+            pending_prompt = request_id
             image_count = sum(1 for block in prompt_blocks if block.get("type") == "image")
             if image_count:
                 update("agent_message_chunk", content={"type": "text", "text": f"images:{image_count}"})
@@ -157,7 +198,7 @@ def main():
                     "id": 100,
                     "method": "session/request_permission",
                     "params": {
-                        "sessionId": "mock-session",
+                        "sessionId": ACTIVE_SESSION,
                         "toolCall": {"toolCallId": "call-1", "title": "Edit sample", "kind": "edit"},
                         "options": [
                             {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
@@ -169,6 +210,9 @@ def main():
         elif method == "exit":
             break
         elif method == "session/cancel":
+            if pending_prompt is not None:
+                send({"jsonrpc": "2.0", "id": pending_prompt, "result": {"stopReason": "cancelled"}})
+                pending_prompt = None
             continue
         elif request_id == 100:
             if read_path:
@@ -177,7 +221,7 @@ def main():
                         "jsonrpc": "2.0",
                         "id": 101,
                         "method": "fs/read_text_file",
-                        "params": {"sessionId": "mock-session", "path": read_path},
+                        "params": {"sessionId": ACTIVE_SESSION, "path": read_path},
                     }
                 )
             else:

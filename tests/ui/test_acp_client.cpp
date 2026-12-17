@@ -6,6 +6,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonValue>
@@ -24,6 +25,10 @@ private slots:
     void promptPermissionAndFileRead();
     void resumeSession();
     void newSessionReusesAgentProcess();
+    void newSessionUsesRequestedWorkingDirectory();
+    void agentPathIncludesExecutableDirectory();
+    void ignoresUpdatesFromOtherSessions();
+    void clearedSessionDropsLatePromptResult();
     void listSessions();
     void agentTaskStore();
     void agentTaskStoreMigratesLegacyJson();
@@ -195,6 +200,151 @@ void TestAcpClient::newSessionReusesAgentProcess()
 
     client.stop();
     QVERIFY(!client.isInitialized());
+}
+
+void TestAcpClient::newSessionUsesRequestedWorkingDirectory()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString first = dir.filePath(QStringLiteral("first"));
+    const QString second = dir.filePath(QStringLiteral("second"));
+    QVERIFY(QDir().mkpath(first));
+    QVERIFY(QDir().mkpath(second));
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = first;
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QSignalSpy chunks(&client, &AcpClient::messageChunk);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+    QCOMPARE(client.sessionId(), QStringLiteral("mock-session-1"));
+
+    // A second task with its own worktree directory reuses the same agent
+    // process and passes the directory with session/new.
+    client.startNewSession(second);
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 2, 10000);
+    QCOMPARE(client.sessionId(), QStringLiteral("mock-session-2"));
+
+    client.sendPrompt(QStringLiteral("where"));
+    QTRY_VERIFY_WITH_TIMEOUT(chunks.count() > 0, 10000);
+    QCOMPARE(chunks.first().at(0).toString(), QStringLiteral("cwd:") + second);
+    client.stop();
+}
+
+void TestAcpClient::agentPathIncludesExecutableDirectory()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    // A GUI-launched Loom can have a PATH without the directory that holds
+    // the agent's runtime (for example nvm's node/npx). The agent and the MCP
+    // servers it spawns must still find it.
+    struct PathGuard
+    {
+        QByteArray value;
+        ~PathGuard() { qputenv("PATH", value); }
+    } guard{qgetenv("PATH")};
+    qputenv("PATH", "/bin");
+    const QString executable = resolveAcpExecutable(QStringLiteral(TEST_PYTHON_EXECUTABLE));
+    QVERIFY(!executable.isEmpty());
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QSignalSpy chunks(&client, &AcpClient::messageChunk);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+
+    client.sendPrompt(QStringLiteral("path"));
+    QTRY_VERIFY_WITH_TIMEOUT(chunks.count() > 0, 10000);
+    const QString executableDirectory = QFileInfo(executable).absolutePath();
+    const QStringList entries = chunks.first().at(0).toString().split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    QCOMPARE(entries.first(), executableDirectory);
+    client.stop();
+}
+
+void TestAcpClient::ignoresUpdatesFromOtherSessions()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QSignalSpy chunks(&client, &AcpClient::messageChunk);
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+
+    client.sendPrompt(QStringLiteral("stale"));
+    QTRY_VERIFY_WITH_TIMEOUT(!chunks.isEmpty(), 10000);
+    QCOMPARE(chunks.at(0).at(0).toString(), QStringLiteral("fresh"));
+    QStringList texts;
+    for (const QList<QVariant>& arguments : chunks) {
+        texts.append(arguments.at(0).toString());
+    }
+    QVERIFY(!texts.contains(QStringLiteral("from old session")));
+    client.stop();
+}
+
+void TestAcpClient::clearedSessionDropsLatePromptResult()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    AcpAgentConfig config;
+    config.id = QStringLiteral("mock");
+    config.name = QStringLiteral("Mock Agent");
+    config.program = QStringLiteral(TEST_PYTHON_EXECUTABLE);
+    config.arguments = {QStringLiteral(TEST_FIXTURE_DIR "/mock_acp_agent.py")};
+    config.workingDirectory = dir.path();
+
+    AcpClient client;
+    QSignalSpy ready(&client, &AcpClient::ready);
+    QSignalSpy finished(&client, &AcpClient::promptFinished);
+    QJsonValue permissionId;
+    QString optionId;
+    connect(&client, &AcpClient::permissionRequested, this,
+            [&](const QJsonValue& requestId, const QJsonObject&, const QJsonArray& options) {
+                permissionId = requestId;
+                if (!options.isEmpty()) {
+                    optionId = options.first().toObject().value(QStringLiteral("optionId")).toString();
+                }
+            });
+    QString error;
+    QVERIFY2(client.start(config, &error), qPrintable(error));
+    QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+
+    client.sendPrompt(QStringLiteral("hello"));
+    QTRY_VERIFY_WITH_TIMEOUT(!permissionId.isUndefined(), 10000);
+    // Switching tasks detaches the old session; its completion must not be
+    // delivered as the result of the task now shown.
+    client.clearSession();
+    QVERIFY(!client.isReady());
+    client.respondPermission(permissionId, optionId);
+    QTest::qWait(200);
+    QCOMPARE(finished.count(), 0);
+    client.stop();
 }
 
 void TestAcpClient::listSessions()

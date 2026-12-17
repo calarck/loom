@@ -429,6 +429,7 @@ void AcpPanel::stop()
 
     persistAgentBuffer();
     m_turnRunning = false;
+    m_turnTaskId.clear();
     m_queue.clear();
     m_pendingAfterResume.clear();
     m_input->setEnabled(false);
@@ -477,17 +478,14 @@ void AcpPanel::startTask()
         m_composer->show();
     }
 
-    if (m_client) {
-        // Drop the panel's connections first: the old process can still report
-        // ready/stopped while it shuts down, which would disturb the new task.
-        m_client->disconnect(this);
-        m_client->stop();
-        m_client->deleteLater();
-        m_client = nullptr;
+    // Keep the agent process alive: launchAgent reuses it and only starts a
+    // new session, so connected MCP servers (for example chrome-devtools) do
+    // not prompt for permission again on every task.
+    if (m_client && m_turnRunning) {
+        m_client->cancelTurn();
     }
-    m_pendingSessionTasks.clear();
-
     m_turnRunning = false;
+    m_turnTaskId.clear();
     m_queue.clear();
     m_defaultContextEnabled = true;
     m_addedContextFiles.clear();
@@ -595,13 +593,16 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     // Keep one agent process alive for as long as it can serve the next task.
     // MCP servers (for example chrome-devtools) stay connected with it, so
     // switching tasks does not ask for their permissions again. Zed behaves
-    // the same way: one agent process with one ACP session per thread.
+    // the same way: one agent process with one ACP session per thread. The
+    // task's working directory is passed with each session, so worktree tasks
+    // reuse the process too.
     const bool canReuse = m_client && m_client->isInitialized() && m_clientProgram == config.program &&
-                          m_clientArguments == config.arguments && m_clientDirectory == config.workingDirectory;
+                          m_clientArguments == config.arguments;
     if (canReuse) {
         if (m_turnRunning) {
             m_client->cancelTurn();
             m_turnRunning = false;
+            m_turnTaskId.clear();
             m_queue.clear();
         }
         m_input->setEnabled(false);
@@ -609,9 +610,9 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         updateSendButton();
         m_pendingSessionTasks.append(m_currentTask.id);
         if (!m_resumeSessionId.isEmpty()) {
-            m_client->loadSessionById(m_resumeSessionId);
+            m_client->loadSessionById(m_resumeSessionId, workingDirectory);
         } else {
-            m_client->startNewSession();
+            m_client->startNewSession(workingDirectory);
         }
         if (m_readyTimer) {
             m_readyTimer->start();
@@ -621,7 +622,6 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
 
     m_clientProgram = config.program;
     m_clientArguments = config.arguments;
-    m_clientDirectory = config.workingDirectory;
 
     // This client cannot serve the new launch, so retire it. Leaving it alive
     // would let its late ready/stateChanged signals clear the pending launch
@@ -636,7 +636,7 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     m_pendingSessionTasks.clear();
 
     m_client = new AcpClient(this);
-    m_client->setResumeSessionId(m_resumeSessionId);
+    m_client->setResumeSessionId(m_resumeSessionId, workingDirectory);
     connect(m_client, &AcpClient::ready, this, [this](const QString& sessionId) {
         if (m_readyTimer) {
             m_readyTimer->stop();
@@ -673,6 +673,7 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
             const QString next = m_pendingAfterResume;
             m_pendingAfterResume.clear();
             m_turnRunning = true;
+            m_turnTaskId = m_currentTask.id;
             updateSendButton();
             m_chat->addUserMessage(next);
             recordMessage(QStringLiteral("user"), next);
@@ -709,6 +710,13 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     });
     connect(m_client, &AcpClient::permissionRequested, this, &AcpPanel::handlePermission);
     connect(m_client, &AcpClient::promptFinished, this, [this](const QString& reason) {
+        if (!m_turnTaskId.isEmpty() && m_turnTaskId != m_currentTask.id) {
+            // The task was switched while this turn was running. Its result
+            // must not touch the task now shown in the panel.
+            m_turnTaskId.clear();
+            return;
+        }
+        m_turnTaskId.clear();
         persistAgentBuffer();
         appendLine(tr("[turn finished: %1]").arg(reason));
 
@@ -722,6 +730,7 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
             m_chat->addUserMessage(next);
             recordMessage(QStringLiteral("user"), next);
             m_turnRunning = true;
+            m_turnTaskId = m_currentTask.id;
             m_client->sendPrompt(promptWithContext(next), imageContextFiles());
         } else {
             reloadTasks(m_currentTask.id);
@@ -805,6 +814,7 @@ void AcpPanel::sendMessage()
     }
 
     m_turnRunning = true;
+    m_turnTaskId = m_currentTask.id;
     updateSendButton();
     m_chat->addUserMessage(text);
 
@@ -1200,6 +1210,7 @@ void AcpPanel::resumeTask()
     m_resumeSessionId = m_currentTask.sessionId;
     m_showingHistory = false;
     m_turnRunning = false;
+    m_turnTaskId.clear();
     m_queue.clear();
     m_input->setEnabled(false);
     m_sendButton->setEnabled(false);
@@ -1340,18 +1351,27 @@ void AcpPanel::openTask(const QString& id)
         if (m_currentTask.id == id) {
             return;
         }
-        const bool agentBusy = m_turnRunning || !m_pendingSessionTasks.isEmpty();
-        if (agentBusy) {
+        if (m_turnRunning) {
             if (QMessageBox::question(this, tr("Switch Task"), tr("Stop the running agent and open this task?"),
                                       QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
                 reloadTasks(m_currentTask.id);
                 return;
             }
-            // An active turn (or a session that is still starting) cannot be
-            // handed to another task, so stop the process. When the agent is
-            // idle the process is kept: the next task only switches the ACP
-            // session, and MCP connections such as chrome-devtools stay alive.
-            stop();
+            // Cancel the running turn but keep the process alive: the next
+            // task switches the ACP session, and MCP connections such as
+            // chrome-devtools stay connected. A session that is still
+            // starting finishes in the background and is saved by task id.
+            if (m_client) {
+                m_client->cancelTurn();
+                m_client->clearSession();
+            }
+            persistAgentBuffer();
+            m_turnRunning = false;
+            m_turnTaskId.clear();
+            m_queue.clear();
+            m_currentTask.status = QStringLiteral("stopped");
+            saveTask();
+            updateSendButton();
         }
         showTask(task);
         return;

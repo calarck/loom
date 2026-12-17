@@ -140,6 +140,7 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
 
     m_config = config;
     m_sessionId.clear();
+    m_loadingSessionId.clear();
     m_availableModels = {};
     m_availableModes = {};
     m_availableThoughtLevels = {};
@@ -153,6 +154,10 @@ bool AcpClient::start(const AcpAgentConfig& config, QString* errorMessage)
     m_pendingSessionListCwd.clear();
     m_ready = false;
     emit stateChanged(QStringLiteral("starting"));
+    // A GUI-launched IDE may not inherit the interactive shell's PATH. Add
+    // the directory of the resolved agent executable (for example nvm's
+    // node/npx directory for opencode) so MCP servers it spawns can run.
+    m_transport->setExtraSearchPaths({QFileInfo(program).absolutePath()});
     return m_transport->start(program, config.arguments, config.workingDirectory, errorMessage);
 }
 
@@ -170,13 +175,23 @@ bool AcpClient::isReady() const { return m_ready; }
 
 bool AcpClient::isInitialized() const { return m_initialized; }
 
-void AcpClient::startNewSession()
+void AcpClient::startNewSession(const QString& workingDirectory)
 {
     if (!m_initialized) {
         return;
     }
     m_resumeSessionId.clear();
-    createSession();
+    m_resumeWorkingDirectory.clear();
+    createSession(workingDirectory.isEmpty() ? m_config.workingDirectory : workingDirectory);
+}
+
+void AcpClient::clearSession()
+{
+    m_sessionId.clear();
+    m_loadingSessionId.clear();
+    m_resumeSessionId.clear();
+    m_resumeWorkingDirectory.clear();
+    m_ready = false;
 }
 
 QString AcpClient::sessionId() const { return m_sessionId; }
@@ -197,7 +212,11 @@ bool AcpClient::canLoadSession() const { return m_canLoadSession; }
 
 bool AcpClient::canListSessions() const { return m_canListSessions; }
 
-void AcpClient::setResumeSessionId(const QString& sessionId) { m_resumeSessionId = sessionId; }
+void AcpClient::setResumeSessionId(const QString& sessionId, const QString& workingDirectory)
+{
+    m_resumeSessionId = sessionId;
+    m_resumeWorkingDirectory = workingDirectory;
+}
 
 void AcpClient::setModel(const QString& modelId)
 {
@@ -292,6 +311,7 @@ void AcpClient::sendPrompt(const QString& text, const QStringList& imagePaths)
         return;
     }
 
+    const QString promptSessionId = m_sessionId;
     QJsonArray prompt{QJsonObject{{QStringLiteral("type"), QStringLiteral("text")}, {QStringLiteral("text"), text}}};
 
     QMimeDatabase mimeDatabase;
@@ -309,18 +329,22 @@ void AcpClient::sendPrompt(const QString& text, const QStringList& imagePaths)
     }
 
     const QJsonObject params{
-        {QStringLiteral("sessionId"), m_sessionId},
+        {QStringLiteral("sessionId"), promptSessionId},
         {QStringLiteral("prompt"), prompt},
     };
 
-    sendRequest(QStringLiteral("session/prompt"), params, [this](const QJsonValue& result, const QJsonObject& error) {
-        if (!error.isEmpty()) {
-            emit logMessage(error.value(QStringLiteral("message")).toString());
-            emit promptFinished(QStringLiteral("error"));
-            return;
-        }
-        emit promptFinished(result.toObject().value(QStringLiteral("stopReason")).toString());
-    });
+    sendRequest(QStringLiteral("session/prompt"), params,
+                [this, promptSessionId](const QJsonValue& result, const QJsonObject& error) {
+                    if (m_sessionId != promptSessionId) {
+                        return;
+                    }
+                    if (!error.isEmpty()) {
+                        emit logMessage(error.value(QStringLiteral("message")).toString());
+                        emit promptFinished(QStringLiteral("error"));
+                        return;
+                    }
+                    emit promptFinished(result.toObject().value(QStringLiteral("stopReason")).toString());
+                });
 }
 
 void AcpClient::cancelTurn()
@@ -381,20 +405,25 @@ void AcpClient::onStarted()
                 emit stateChanged(QStringLiteral("error"));
                 return;
             }
-            loadSessionInternal(m_resumeSessionId);
+            const QString cwd =
+                m_resumeWorkingDirectory.isEmpty() ? m_config.workingDirectory : m_resumeWorkingDirectory;
+            loadSessionInternal(m_resumeSessionId, cwd);
             return;
         }
 
-        createSession();
+        createSession(m_config.workingDirectory);
     });
 }
 
-void AcpClient::createSession()
+void AcpClient::createSession(const QString& workingDirectory)
 {
     emit stateChanged(QStringLiteral("creating-session"));
 
+    m_sessionId.clear();
+    m_loadingSessionId.clear();
+    m_ready = false;
     const QJsonObject sessionParams{
-        {QStringLiteral("cwd"), m_config.workingDirectory},
+        {QStringLiteral("cwd"), workingDirectory.isEmpty() ? m_config.workingDirectory : workingDirectory},
         {QStringLiteral("mcpServers"), QJsonArray{}},
     };
 
@@ -409,18 +438,22 @@ void AcpClient::createSession()
                 });
 }
 
-void AcpClient::loadSessionInternal(const QString& sessionId)
+void AcpClient::loadSessionInternal(const QString& sessionId, const QString& workingDirectory)
 {
     emit stateChanged(QStringLiteral("loading-session"));
 
+    m_sessionId.clear();
+    m_loadingSessionId = sessionId;
+    m_ready = false;
     const QJsonObject params{
         {QStringLiteral("sessionId"), sessionId},
-        {QStringLiteral("cwd"), m_config.workingDirectory},
+        {QStringLiteral("cwd"), workingDirectory.isEmpty() ? m_config.workingDirectory : workingDirectory},
         {QStringLiteral("mcpServers"), QJsonArray{}},
     };
 
     sendRequest(QStringLiteral("session/load"), params, [this](const QJsonValue& result, const QJsonObject& error) {
         if (!error.isEmpty()) {
+            m_loadingSessionId.clear();
             emit logMessage(error.value(QStringLiteral("message")).toString());
             emit stateChanged(QStringLiteral("error"));
             return;
@@ -454,7 +487,7 @@ void AcpClient::listSessionsInternal(const QString& cwd)
                 });
 }
 
-void AcpClient::loadSessionById(const QString& sessionId)
+void AcpClient::loadSessionById(const QString& sessionId, const QString& workingDirectory)
 {
     if (!m_initialized || sessionId.isEmpty()) {
         return;
@@ -465,12 +498,15 @@ void AcpClient::loadSessionById(const QString& sessionId)
         return;
     }
     m_resumeSessionId = sessionId;
-    loadSessionInternal(sessionId);
+    m_resumeWorkingDirectory = workingDirectory;
+    loadSessionInternal(sessionId, workingDirectory);
 }
 
 void AcpClient::applySessionResult(const QJsonObject& sessionObject)
 {
     m_sessionId = sessionObject.value(QStringLiteral("sessionId")).toString();
+    m_loadingSessionId.clear();
+    m_resumeWorkingDirectory.clear();
 
     const QJsonArray configOptions = sessionObject.value(QStringLiteral("configOptions")).toArray();
     if (!configOptions.isEmpty()) {
@@ -645,6 +681,13 @@ void AcpClient::handleServerRequest(const QJsonObject& message)
 void AcpClient::handleNotification(const QString& method, const QJsonObject& params)
 {
     if (method != QStringLiteral("session/update")) {
+        return;
+    }
+
+    // One agent process can host several sessions across tasks. Updates from
+    // an older or cancelled session must not leak into the current chat.
+    const QString sessionId = params.value(QStringLiteral("sessionId")).toString();
+    if (!sessionId.isEmpty() && sessionId != m_sessionId && sessionId != m_loadingSessionId) {
         return;
     }
 

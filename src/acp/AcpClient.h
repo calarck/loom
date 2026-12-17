@@ -51,9 +51,13 @@ public:
     bool canLoadSession() const;
     bool canListSessions() const;
     /// Starts a fresh session on the already initialized agent process, so the
-    /// process (and its MCP connections) stays alive.
-    void startNewSession();
-    void setResumeSessionId(const QString& sessionId);
+    /// process (and its MCP connections) stays alive. The session working
+    /// directory may differ from the directory the process was started in.
+    void startNewSession(const QString& workingDirectory = {});
+    void setResumeSessionId(const QString& sessionId, const QString& workingDirectory = {});
+    /// Drops the active session locally so late updates and the prompt result
+    /// from it no longer reach the UI. The agent process stays alive.
+    void clearSession();
     QJsonArray availableModels() const;
     QJsonArray availableModes() const;
     QJsonArray availableThoughtLevels() const;
@@ -78,7 +82,7 @@ public:
     void requestSessionList(const QString& cwd);
     /// Loads an existing agent session. History is replayed as session/update
     /// notifications, so the usual chunk and tool-call signals fire.
-    void loadSessionById(const QString& sessionId);
+    void loadSessionById(const QString& sessionId, const QString& workingDirectory = {});
 
 signals:
     void ready(const QString& sessionId);
@@ -112,8 +116,8 @@ private:
     void replyToServer(const QJsonValue& id, const QJsonValue& result);
     void replyError(const QJsonValue& id, int code, const QString& message);
     bool pathAllowed(const QString& path) const;
-    void createSession();
-    void loadSessionInternal(const QString& sessionId);
+    void createSession(const QString& workingDirectory);
+    void loadSessionInternal(const QString& sessionId, const QString& workingDirectory);
     void listSessionsInternal(const QString& cwd);
     void applySessionResult(const QJsonObject& sessionObject);
     void applyConfigOptions(const QJsonArray& options);
@@ -124,6 +128,8 @@ private:
     QHash<int, ResponseHandler> m_pending;
     int m_nextId = 1;
     QString m_sessionId;
+    // Session being loaded; its replayed updates arrive before session/load's response.
+    QString m_loadingSessionId;
     QJsonArray m_availableModels;
     QJsonArray m_availableModes;
     QJsonArray m_availableThoughtLevels;
@@ -132,6 +138,7 @@ private:
     QString m_currentModeId;
     QString m_currentThoughtLevelId;
     QString m_resumeSessionId;
+    QString m_resumeWorkingDirectory;
     QString m_pendingSessionListCwd;
     bool m_canLoadSession = false;
     bool m_canListSessions = false;
