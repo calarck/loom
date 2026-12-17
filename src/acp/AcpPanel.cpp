@@ -688,14 +688,8 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
     });
     connect(m_client, &AcpClient::thoughtChunk, this,
             [this](const QString& text) { m_chat->appendThoughtChunk(text); });
-    connect(m_client, &AcpClient::toolCallStarted, this,
-            [this](const QString& id, const QString& title, const QString& kind, const QString& status) {
-                m_chat->addToolCall(id, title, QStringLiteral("%1 · %2").arg(kind, status));
-            });
-    connect(m_client, &AcpClient::toolCallUpdated, this,
-            [this](const QString& id, const QString& title, const QString& status) {
-                m_chat->addToolCall(id, title, status);
-            });
+    connect(m_client, &AcpClient::toolCallChanged, this,
+            [this](const QJsonObject& update) { m_chat->applyToolCallUpdate(update); });
     connect(m_client, &AcpClient::subagentUpdate, this, [this](const QJsonObject& update) {
         const QString kind = update.value(QStringLiteral("sessionUpdate")).toString();
         const QString id =
@@ -1185,8 +1179,7 @@ void AcpPanel::showTask(const AgentTask& task)
     m_modelButton->setEnabled(false);
     m_thoughtLevels->setEnabled(false);
     m_modes->setEnabled(false);
-    setStatus(canResume ? tr("ACP: history (%1) - type to continue").arg(task.status)
-                        : tr("ACP: history (%1)").arg(task.status));
+    setStatus({});
 }
 
 void AcpPanel::resumeTask()

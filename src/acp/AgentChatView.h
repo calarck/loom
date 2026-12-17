@@ -4,11 +4,15 @@
 #pragma once
 
 #include <QHash>
+#include <QJsonObject>
 #include <QScrollArea>
 #include <QString>
+#include <QStringList>
 
+class QFrame;
 class QLabel;
 class QTimer;
+class QToolButton;
 class QVBoxLayout;
 class QWidget;
 
@@ -41,6 +45,7 @@ public:
     void finishThought();
 
     void addToolCall(const QString& id, const QString& title, const QString& detail = {});
+    void applyToolCallUpdate(const QJsonObject& update);
     void addNotice(const QString& text);
 
 signals:
@@ -49,6 +54,29 @@ signals:
     void fileLinkActivated(const QString& path, int line, int column);
 
 private:
+    struct ToolCallRow
+    {
+        QWidget* card = nullptr;
+        QLabel* label = nullptr;
+        QLabel* content = nullptr;
+        QToolButton* toggle = nullptr;
+        QToolButton* copy = nullptr;
+        QString id;
+        QString name;
+        QString title;
+        QString kind;
+        QString status;
+        QString legacyDetail;
+        QString bodyText;
+        QString copyText;
+        QString outputText;
+        QStringList locations;
+        QJsonObject rawInput;
+        bool structured = false;
+        bool expanded = false;
+        bool userToggled = false;
+    };
+
     QLabel* createTextLabel(const QString& text, const QString& objectName, QWidget* parent);
     void openFileLink(const QString& href);
     QWidget* createAgentRow(QLabel** textLabel);
@@ -59,6 +87,13 @@ private:
     void scrollToBottom();
     void scrollToBottomIfFollowing();
     void pruneEmptyStreamingRows();
+    void closeActiveStreams();
+    void createThoughtRow();
+    ToolCallRow& createToolCallRow(const QString& key);
+    QString inferredToolKind(const ToolCallRow& row) const;
+    QString toolCallHeader(const ToolCallRow& row) const;
+    QString toolCallBody(const ToolCallRow& row) const;
+    void refreshToolCallRow(ToolCallRow& row);
 
     QWidget* m_content = nullptr;
     QVBoxLayout* m_layout = nullptr;
@@ -77,14 +112,11 @@ private:
 
     QTimer* m_flushTimer = nullptr;
 
-    struct ToolCallRow
-    {
-        QLabel* label = nullptr;
-        QString title;
-    };
     QHash<QString, ToolCallRow> m_toolCalls;
+    int m_anonymousCallSeq = 0;
 
     QString m_projectRoot;
+    QString m_emptyText;
     bool m_followOutput = true;
 };
 

@@ -719,6 +719,7 @@ void AcpClient::handleNotification(const QString& method, const QJsonObject& par
         emit toolCallStarted(
             update.value(QStringLiteral("toolCallId")).toString(), update.value(QStringLiteral("title")).toString(),
             update.value(QStringLiteral("kind")).toString(), update.value(QStringLiteral("status")).toString());
+        emit toolCallChanged(update);
         return;
     }
 
@@ -726,6 +727,7 @@ void AcpClient::handleNotification(const QString& method, const QJsonObject& par
         emit toolCallUpdated(update.value(QStringLiteral("toolCallId")).toString(),
                              update.value(QStringLiteral("title")).toString(),
                              update.value(QStringLiteral("status")).toString());
+        emit toolCallChanged(update);
         return;
     }
 

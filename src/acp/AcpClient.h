@@ -90,6 +90,7 @@ signals:
     void thoughtChunk(const QString& text);
     void toolCallStarted(const QString& id, const QString& title, const QString& kind, const QString& status);
     void toolCallUpdated(const QString& id, const QString& title, const QString& status);
+    void toolCallChanged(const QJsonObject& update);
     void permissionRequested(const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options);
     void promptFinished(const QString& stopReason);
     void modelsChanged();

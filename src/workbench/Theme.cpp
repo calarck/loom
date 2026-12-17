@@ -1480,10 +1480,55 @@ QLabel#ChatAgentText {
 QLabel#ChatThought {
     color: {textMuted};
     font-style: italic;
+    padding-left: 18px;
+}
+QToolButton#ChatThoughtHeader {
+    color: {textMuted};
+    border: none;
+    background: transparent;
+    padding: 1px 2px;
+    font-size: {fontSizeLabel}px;
+}
+QToolButton#ChatThoughtHeader:hover {
+    color: {text};
+    background: {hover};
+    border-radius: 4px;
+}
+QFrame#ChatToolCard {
+    background: {elevated};
+    border: 1px solid {border};
+    border-radius: 6px;
 }
 QLabel#ChatTool {
     color: {textMuted};
     font-size: {fontSizeLabel}px;
+}
+QToolButton#ChatToolToggle {
+    color: {textMuted};
+    border: none;
+    background: transparent;
+    padding: 0;
+}
+QToolButton#ChatToolToggle:hover {
+    color: {text};
+}
+QToolButton#ChatToolCopy {
+    color: {textMuted};
+    border: none;
+    background: transparent;
+    padding: 0 4px;
+    font-size: {fontSizeTiny}px;
+}
+QToolButton#ChatToolCopy:hover {
+    color: {text};
+    background: {hover};
+    border-radius: 4px;
+}
+QLabel#ChatToolContent {
+    color: {text};
+    font-family: monospace;
+    font-size: {fontSizeLabel}px;
+    padding: 2px 0 0 0;
 }
 QLabel#ChatNotice {
     color: {textFaint};
