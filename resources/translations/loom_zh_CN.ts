@@ -2011,6 +2011,18 @@ It can run code with these capabilities:
         <translation>清除</translation>
     </message>
     <message>
+        <source>New Terminal</source>
+        <translation>新建终端</translation>
+    </message>
+    <message>
+        <source>Open a new terminal in the project folder</source>
+        <translation>在项目目录中打开新终端</translation>
+    </message>
+    <message>
+        <source>Terminal %1</source>
+        <translation>终端 %1</translation>
+    </message>
+    <message>
         <location filename="../../src/terminal/TerminalPanel.cpp" line="50" />
         <source>Terminal (exited %1)</source>
         <translation>终端（已退出 %1）</translation>

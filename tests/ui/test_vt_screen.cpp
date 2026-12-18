@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The Loom IDE contributors
 
+#include "run/RunService.h"
+#include "settings/Settings.h"
+#include "terminal/TerminalPanel.h"
 #include "terminal/TerminalView.h"
 #include "terminal/VtScreen.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolButton>
 #include <QtTest/QtTest>
 
 #ifndef Q_OS_WIN
@@ -33,6 +41,10 @@ private slots:
     void controlKeysReachTerminal();
     void shellEcho();
     void stoppingShellTerminatesJobs();
+    void pythonEnvironmentDetection();
+    void newConsoleCreatesTab();
+    void newConsoleActivatesSelectedPythonEnvironment();
+    void newConsoleKeepsSelectedCondaEnvironment();
 };
 
 void TestVtScreen::plainText()
@@ -253,6 +265,272 @@ void TestVtScreen::stoppingShellTerminatesJobs()
     QTRY_VERIFY_WITH_TIMEOUT(::kill(foregroundPid, 0) != 0, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(::kill(backgroundPid, 0) != 0, 10000);
     QVERIFY(!view.hasRunningProcess());
+}
+
+namespace {
+
+bool createFakeExecutable(const QString& path, const QByteArray& contents)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    file.write(contents);
+    file.close();
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+}
+
+void writeFile(const QString& path, const QByteArray& contents)
+{
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(contents);
+    file.close();
+}
+
+bool viewContains(const TerminalView* view, const QString& needle)
+{
+    for (int row = 0; row < 40; ++row) {
+        if (view->screenLine(row).contains(needle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool viewHasAnyOutput(const TerminalView* view)
+{
+    for (int row = 0; row < 40; ++row) {
+        if (!view->screenLine(row).trimmed().isEmpty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+void TestVtScreen::pythonEnvironmentDetection()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Test uses Unix venv layout");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString venv = dir.filePath(QStringLiteral(".venv"));
+    const QString python = venv + QStringLiteral("/bin/python");
+    const QString basePython = dir.filePath(QStringLiteral("base-python"));
+    QVERIFY(createFakeExecutable(basePython, QByteArrayLiteral("#!/bin/sh\n")));
+    QVERIFY(QDir().mkpath(venv + QStringLiteral("/bin")));
+    QVERIFY(QFile::link(basePython, python));
+    writeFile(venv + QStringLiteral("/pyvenv.cfg"), QByteArrayLiteral("home = /usr/bin\n"));
+
+    const PythonEnvironmentInfo environment = pythonEnvironmentForInterpreter(python);
+    QCOMPARE(environment.kind, QStringLiteral("venv"));
+    QCOMPARE(environment.root, QDir::cleanPath(venv));
+    QCOMPARE(environment.binDirectory, QDir::cleanPath(venv + QStringLiteral("/bin")));
+
+    const QString conda = dir.filePath(QStringLiteral("conda-env"));
+    QVERIFY(QDir().mkpath(conda + QStringLiteral("/bin")));
+    QVERIFY(createFakeExecutable(conda + QStringLiteral("/bin/python"), QByteArrayLiteral("#!/bin/sh\n")));
+    QVERIFY(QDir().mkpath(conda + QStringLiteral("/conda-meta")));
+    const PythonEnvironmentInfo condaEnvironment =
+        pythonEnvironmentForInterpreter(conda + QStringLiteral("/bin/python"));
+    QCOMPARE(condaEnvironment.kind, QStringLiteral("conda"));
+    QCOMPARE(condaEnvironment.root, QDir::cleanPath(conda));
+
+    QVERIFY(pythonEnvironmentForInterpreter(QStringLiteral("/usr/bin/python3")).root.isEmpty());
+}
+
+void TestVtScreen::newConsoleCreatesTab()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    TerminalPanel panel;
+    panel.resize(900, 500);
+    panel.show();
+    QTest::qWait(50);
+    QCOMPARE(panel.consoleCount(), 1);
+
+    auto* newButton = panel.findChild<QToolButton*>(QStringLiteral("newTerminalButton"));
+    QVERIFY(newButton != nullptr);
+    QVERIFY(newButton->isEnabled());
+
+    // The first console is not started by the panel alone; start it now.
+    panel.startShell();
+    auto* tabs = panel.findChild<QTabWidget*>(QStringLiteral("terminalTabs"));
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 1);
+
+    newButton->click();
+    QTest::qWait(50);
+    QCOMPARE(panel.consoleCount(), 2);
+    QCOMPARE(tabs->count(), 2);
+    QVERIFY(panel.currentConsole() != nullptr);
+    QCOMPARE(tabs->currentWidget(), panel.currentConsole());
+
+    panel.stopShell();
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestVtScreen::newConsoleActivatesSelectedPythonEnvironment()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Requires Unix shell semantics for this test");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    const QString venv = dir.filePath(QStringLiteral(".venv"));
+    const QString python = venv + QStringLiteral("/bin/python");
+    const QString basePython = dir.filePath(QStringLiteral("base-python"));
+    QVERIFY(createFakeExecutable(basePython, QByteArrayLiteral("#!/bin/sh\necho FAKE_VENV_PYTHON\n")));
+    QVERIFY(QDir().mkpath(venv + QStringLiteral("/bin")));
+    QVERIFY(QFile::link(basePython, python));
+    writeFile(venv + QStringLiteral("/pyvenv.cfg"), QByteArrayLiteral("home = /usr/bin\n"));
+
+    Settings settings = service.settings();
+    const QString project = QFileInfo(dir.path()).canonicalFilePath();
+    settings.projectInterpreters.insert(project, python);
+    service.setSettings(settings);
+
+    TerminalPanel panel;
+    panel.setWorkingDirectory(dir.path());
+    panel.resize(900, 500);
+    panel.show();
+    panel.startShell();
+    auto* tabs = panel.findChild<QTabWidget*>(QStringLiteral("terminalTabs"));
+    auto* newButton = panel.findChild<QToolButton*>(QStringLiteral("newTerminalButton"));
+    QVERIFY(tabs != nullptr);
+    QVERIFY(newButton != nullptr);
+
+    newButton->click();
+    TerminalView* console = panel.currentConsole();
+    QVERIFY(console != nullptr);
+    QVERIFY(console != qobject_cast<TerminalView*>(tabs->widget(0)));
+
+    QTRY_VERIFY_WITH_TIMEOUT(viewHasAnyOutput(console), 10000);
+    QTest::qWait(200);
+    QTest::keyClicks(console, QStringLiteral("echo VENV=$VIRTUAL_ENV"));
+    QTest::keyClick(console, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("VENV=") + QDir::cleanPath(venv)), 10000);
+
+    QTest::keyClicks(console, QStringLiteral("python --version"));
+    QTest::keyClick(console, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("FAKE_VENV_PYTHON")), 10000);
+
+    panel.stopShell();
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestVtScreen::newConsoleKeepsSelectedCondaEnvironment()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Requires Unix shell semantics for this test");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QTemporaryDir homeDir;
+    QVERIFY(homeDir.isValid());
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+
+    const QString fakeBase = dir.filePath(QStringLiteral("base-conda"));
+    QVERIFY(QDir().mkpath(fakeBase + QStringLiteral("/bin")));
+    QVERIFY(QDir().mkpath(fakeBase + QStringLiteral("/conda-meta")));
+    QVERIFY(createFakeExecutable(fakeBase + QStringLiteral("/bin/python"),
+                                 QByteArrayLiteral("#!/bin/sh\necho FAKE_BASE_PYTHON\n")));
+
+    const QString selectedEnv = dir.filePath(QStringLiteral("project-conda"));
+    QVERIFY(QDir().mkpath(selectedEnv + QStringLiteral("/bin")));
+    QVERIFY(QDir().mkpath(selectedEnv + QStringLiteral("/conda-meta")));
+    const QString selectedPython = selectedEnv + QStringLiteral("/bin/python");
+    QVERIFY(createFakeExecutable(selectedPython, QByteArrayLiteral("#!/bin/sh\necho FAKE_SELECTED_PYTHON\n")));
+
+    const QString project = dir.filePath(QStringLiteral("project"));
+    QVERIFY(QDir().mkpath(project));
+
+    // Simulate conda init with auto_activate_base enabled in the user's shell
+    // startup files: it reactivates base unless told otherwise.
+    const QByteArray startup = "if [ \"${CONDA_AUTO_ACTIVATE_BASE:-true}\" != \"false\" ]; then\n"
+                               "    export CONDA_PREFIX=\"" +
+                               fakeBase.toUtf8() +
+                               "\"\n"
+                               "    export CONDA_DEFAULT_ENV=\"base\"\n"
+                               "    export PATH=\"" +
+                               fakeBase.toUtf8() +
+                               "/bin:$PATH\"\n"
+                               "fi\n";
+    writeFile(homeDir.filePath(QStringLiteral(".bashrc")), startup);
+    writeFile(homeDir.filePath(QStringLiteral(".profile")),
+              QByteArrayLiteral("if [ -f \"$HOME/.bashrc\" ]; then . \"$HOME/.bashrc\"; fi\n"));
+
+    const QByteArray oldHome = qgetenv("HOME");
+    const QByteArray oldShell = qgetenv("SHELL");
+    const bool hadHome = qEnvironmentVariableIsSet("HOME");
+    const bool hadShell = qEnvironmentVariableIsSet("SHELL");
+    qputenv("HOME", homeDir.path().toLocal8Bit());
+    qputenv("SHELL", QByteArrayLiteral("/bin/bash"));
+    const auto restoreEnvironment = qScopeGuard([&] {
+        if (hadHome) {
+            qputenv("HOME", oldHome);
+        } else {
+            qunsetenv("HOME");
+        }
+        if (hadShell) {
+            qputenv("SHELL", oldShell);
+        } else {
+            qunsetenv("SHELL");
+        }
+    });
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    const auto restoreSettings = qScopeGuard([&service] {
+        service.setSettings(Settings{});
+        service.setConfigPathForTests({});
+    });
+    Settings settings = service.settings();
+    settings.projectInterpreters.insert(QFileInfo(project).canonicalFilePath(), selectedPython);
+    service.setSettings(settings);
+
+    TerminalPanel panel;
+    panel.setWorkingDirectory(project);
+    panel.resize(900, 500);
+    panel.show();
+    panel.startShell();
+    auto* tabs = panel.findChild<QTabWidget*>(QStringLiteral("terminalTabs"));
+    auto* newButton = panel.findChild<QToolButton*>(QStringLiteral("newTerminalButton"));
+    QVERIFY(tabs != nullptr);
+    QVERIFY(newButton != nullptr);
+    newButton->click();
+
+    TerminalView* console = panel.currentConsole();
+    QVERIFY(console != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(viewHasAnyOutput(console), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("(project-conda)")), 10000);
+    QTest::qWait(200);
+    QTest::keyClicks(console, QStringLiteral("echo CONDA=$CONDA_PREFIX"));
+    QTest::keyClick(console, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("CONDA=") + QDir::cleanPath(selectedEnv)), 10000);
+
+    QTest::keyClicks(console, QStringLiteral("python --version"));
+    QTest::keyClick(console, Qt::Key_Return);
+    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("FAKE_SELECTED_PYTHON")), 10000);
+
+    panel.stopShell();
 }
 
 QTEST_MAIN(TestVtScreen)

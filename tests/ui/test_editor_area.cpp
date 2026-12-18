@@ -557,7 +557,7 @@ void TestEditorArea::pythonEnvironmentDetection()
     QVERIFY(file.setPermissions(file.permissions() | QFileDevice::ExeOwner));
 
     const QVector<PythonEnvironment> environments = PythonInterpreterDialog::detectEnvironments(project.path());
-    const QString expected = QFileInfo(venvPython).canonicalFilePath();
+    const QString expected = QDir::cleanPath(QFileInfo(venvPython).absoluteFilePath());
     bool found = false;
     for (const PythonEnvironment& environment : environments) {
         if (environment.path == expected) {

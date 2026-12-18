@@ -5,7 +5,11 @@
 
 #include <QFile>
 #include <QSocketNotifier>
+#include <QStringList>
 #include <QVector>
+
+#include <algorithm>
+#include <vector>
 
 #ifdef Q_OS_WIN
 
@@ -24,6 +28,29 @@ QString windowsError(const char* operation)
     return QStringLiteral("%1 failed (error %2)").arg(QString::fromLatin1(operation)).arg(GetLastError());
 }
 
+std::vector<wchar_t> windowsEnvironmentBlock(const QProcessEnvironment& environment)
+{
+    if (environment.isEmpty()) {
+        return {};
+    }
+
+    QStringList entries;
+    for (const QString& key : environment.keys()) {
+        entries.append(key + QLatin1Char('=') + environment.value(key));
+    }
+    std::sort(entries.begin(), entries.end(),
+              [](const QString& left, const QString& right) { return left.compare(right, Qt::CaseInsensitive) < 0; });
+
+    std::vector<wchar_t> block;
+    for (const QString& entry : entries) {
+        const std::wstring wide = entry.toStdWString();
+        block.insert(block.end(), wide.begin(), wide.end());
+        block.push_back(L'\0');
+    }
+    block.push_back(L'\0');
+    return block;
+}
+
 } // namespace
 
 class WindowsPty : public IPty
@@ -36,8 +63,6 @@ public:
     bool start(const QString& program, const QStringList& arguments, const QString& workingDirectory,
                const QProcessEnvironment& environment, int rows, int cols, QString* errorMessage) override
     {
-        Q_UNUSED(environment);
-
         HANDLE inputRead = nullptr;
         HANDLE outputWrite = nullptr;
         if (!CreatePipe(&inputRead, &m_inputWrite, nullptr, 0) ||
@@ -91,8 +116,14 @@ public:
 
         std::wstring command = commandLine.toStdWString();
         std::wstring directory = workingDirectory.toStdWString();
+        std::vector<wchar_t> environmentBlock = windowsEnvironmentBlock(environment);
+        DWORD creationFlags = EXTENDED_STARTUPINFO_PRESENT;
+        if (!environmentBlock.empty()) {
+            creationFlags |= CREATE_UNICODE_ENVIRONMENT;
+        }
 
-        if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, EXTENDED_STARTUPINFO_PRESENT, nullptr,
+        if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, creationFlags,
+                            environmentBlock.empty() ? nullptr : environmentBlock.data(),
                             directory.empty() ? nullptr : directory.data(), &startup.StartupInfo, &m_processInfo)) {
             if (errorMessage) {
                 *errorMessage = windowsError("CreateProcessW");

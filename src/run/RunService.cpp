@@ -132,6 +132,92 @@ QString pythonInterpreterForProject(const QString& projectRoot)
     return QStandardPaths::findExecutable(QStringLiteral("python3"));
 }
 
+PythonEnvironmentInfo pythonEnvironmentForInterpreter(const QString& interpreter)
+{
+    PythonEnvironmentInfo result;
+    if (interpreter.isEmpty()) {
+        return result;
+    }
+
+    const QFileInfo info(interpreter);
+    if (!info.exists() || !info.isFile()) {
+        return result;
+    }
+
+    // Keep the lexical path: a virtual environment's bin/python is usually a
+    // symlink to the base interpreter, and resolving it would lose the
+    // environment root (pyvenv.cfg, conda-meta, ...).
+    const QString absolute = QDir::cleanPath(info.absoluteFilePath());
+    result.interpreter = absolute;
+    const QFileInfo resolved(absolute);
+    const QString executableDirectory = resolved.absolutePath();
+    const QString executableDirectoryName = QFileInfo(executableDirectory).fileName();
+    const bool inBinDirectory = executableDirectoryName.compare(QStringLiteral("bin"), Qt::CaseInsensitive) == 0 ||
+                                executableDirectoryName.compare(QStringLiteral("Scripts"), Qt::CaseInsensitive) == 0;
+    // Unix environments keep the interpreter in <env>/bin. Windows venvs use
+    // <env>/Scripts, while conda installs python.exe directly in <env>.
+    const QString root = inBinDirectory ? QFileInfo(executableDirectory).absolutePath() : executableDirectory;
+    const QDir environmentDirectory(root);
+
+    QString kind;
+    if (QFileInfo(environmentDirectory.filePath(QStringLiteral("conda-meta"))).isDir()) {
+        kind = QStringLiteral("conda");
+    } else if (QFileInfo::exists(environmentDirectory.filePath(QStringLiteral("pyvenv.cfg")))) {
+        kind = QStringLiteral("venv");
+        QFile config(environmentDirectory.filePath(QStringLiteral("pyvenv.cfg")));
+        if (config.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString text = QString::fromUtf8(config.readAll());
+            static const QRegularExpression uvMarker(QStringLiteral(R"(^\s*uv\s*=)"),
+                                                     QRegularExpression::MultilineOption);
+            if (uvMarker.match(text).hasMatch()) {
+                kind = QStringLiteral("uv");
+            }
+        }
+    } else if (root.contains(QStringLiteral("/.pyenv/versions/"))) {
+        kind = QStringLiteral("pyenv");
+    } else if (root.contains(QStringLiteral("/.virtualenvs/"))) {
+        kind = QStringLiteral("virtualenv");
+    } else {
+        const QString uvData = QDir::cleanPath(
+            QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath(QStringLiteral("uv")));
+        if (root.startsWith(uvData + QLatin1Char('/'))) {
+            kind = QStringLiteral("uv");
+        }
+    }
+
+    if (kind.isEmpty()) {
+        return result;
+    }
+
+    result.root = QDir::cleanPath(root);
+    result.binDirectory = QDir::cleanPath(executableDirectory);
+    result.kind = kind;
+    result.name = QFileInfo(result.root).fileName();
+    if (result.name.isEmpty()) {
+        result.name = result.root;
+    }
+    if (kind == QStringLiteral("conda")) {
+        for (const QString& distribution : {QStringLiteral("anaconda3"), QStringLiteral("miniconda3"),
+                                            QStringLiteral("miniforge3"), QStringLiteral("mambaforge")}) {
+            if (result.root == QDir::cleanPath(QDir::home().filePath(distribution))) {
+                result.name = QStringLiteral("base");
+                break;
+            }
+        }
+    } else if (kind == QStringLiteral("pyenv") && result.root.contains(QStringLiteral("/.pyenv/versions/"))) {
+        result.name = result.root.section(QStringLiteral("/.pyenv/versions/"), 1).section(QLatin1Char('/'), 0, 0);
+    }
+    return result;
+}
+
+PythonEnvironmentInfo pythonEnvironmentForProject(const QString& projectRoot)
+{
+    if (projectRoot.isEmpty()) {
+        return {};
+    }
+    return pythonEnvironmentForInterpreter(pythonInterpreterForProject(projectRoot));
+}
+
 QString nodeExecutableForProject(const QString& projectRoot)
 {
     const QString configured = projectNodeExecutable(SettingsService::instance().settings(), projectRoot);

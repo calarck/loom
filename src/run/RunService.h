@@ -21,8 +21,22 @@ struct RunConfiguration
     QString workingDirectory;
 };
 
+/// Python interpreter and the environment it belongs to. \c root and \c kind
+/// are empty for a standalone/system interpreter that needs no activation.
+struct PythonEnvironmentInfo
+{
+    QString interpreter;
+    QString root;
+    QString binDirectory;
+    /// "venv", "uv", "virtualenv", "conda" or "pyenv"; empty when not an environment.
+    QString kind;
+    QString name;
+};
+
 QVector<RunConfiguration> detectRunConfigurations(const QString& projectRoot);
 QString pythonInterpreterForProject(const QString& projectRoot);
+PythonEnvironmentInfo pythonEnvironmentForInterpreter(const QString& interpreter);
+PythonEnvironmentInfo pythonEnvironmentForProject(const QString& projectRoot);
 QString nodeExecutableForProject(const QString& projectRoot);
 QString javaExecutableForProject(const QString& projectRoot);
 QString javaHomeForProject(const QString& projectRoot);

@@ -11,6 +11,7 @@
 #include <QWidget>
 
 class QTimer;
+class QTemporaryFile;
 
 namespace loom {
 
@@ -25,6 +26,10 @@ public:
     ~TerminalView() override;
 
     void startShell(const QString& workingDirectory);
+    /// Prepend a Python (or similar) environment to PATH and export its
+    /// activation variables for subsequently started shells.
+    void setActiveEnvironment(const QString& root, const QString& binDirectory, const QString& kind,
+                              const QString& name = {});
     void setWorkingDirectory(const QString& workingDirectory);
     void stopShell();
     bool hasRunningProcess() const;
@@ -74,8 +79,13 @@ private:
     VtScreen* m_screen = nullptr;
     IPty* m_pty = nullptr;
     QTimer* m_cursorTimer = nullptr;
+    QTemporaryFile* m_startupScript = nullptr;
     QFont m_baseFont;
     QString m_workingDirectory;
+    QString m_environmentRoot;
+    QString m_environmentBinDirectory;
+    QString m_environmentKind;
+    QString m_environmentName;
     QString m_selectedText;
     QPoint m_selectionStart{-1, -1};
     QPoint m_selectionEnd{-1, -1};

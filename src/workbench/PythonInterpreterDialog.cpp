@@ -95,14 +95,15 @@ void addEnvironment(QVector<PythonEnvironment>& environments, QSet<QString>& see
         return;
     }
 
-    const QString canonical = info.canonicalFilePath();
-    if (canonical.isEmpty() || seen.contains(canonical)) {
+    // Keep symlinked interpreters (venv/bin/python) at their lexical path so
+    // the environment root can still be identified from pyvenv.cfg/conda-meta.
+    const QString absolute = QDir::cleanPath(info.absoluteFilePath());
+    if (absolute.isEmpty() || seen.contains(absolute)) {
         return;
     }
 
-    seen.insert(canonical);
-    environments.append(
-        {name.isEmpty() ? environmentNameFor(canonical) : name, canonical, environmentKindFor(canonical)});
+    seen.insert(absolute);
+    environments.append({name.isEmpty() ? environmentNameFor(absolute) : name, absolute, environmentKindFor(absolute)});
 }
 
 void addEnvironmentsInDirectory(QVector<PythonEnvironment>& environments, QSet<QString>& seen, const QString& directory)

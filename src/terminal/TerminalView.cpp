@@ -23,6 +23,7 @@
 #include <QPainter>
 #include <QProcessEnvironment>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <QWheelEvent>
 
@@ -136,12 +137,114 @@ void TerminalView::startShell(const QString& workingDirectory)
 #endif
 
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    QStringList pathEntries =
+        environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    if (!m_environmentRoot.isEmpty()) {
+        QStringList environmentPathEntries;
+        if (!m_environmentBinDirectory.isEmpty()) {
+            environmentPathEntries.append(m_environmentBinDirectory);
+        }
+#ifdef Q_OS_WIN
+        if (m_environmentKind == QStringLiteral("conda")) {
+            environmentPathEntries.append(QDir(m_environmentRoot).filePath(QStringLiteral("Scripts")));
+            environmentPathEntries.append(QDir(m_environmentRoot).filePath(QStringLiteral("Library/bin")));
+        }
+#endif
+        for (auto it = environmentPathEntries.crbegin(); it != environmentPathEntries.crend(); ++it) {
+            pathEntries.prepend(*it);
+        }
+
+        // The shell startup files may run `conda init`, which reactivates the
+        // base environment by default and replaces the environment Loom
+        // selected. Disable that so the injected project environment wins.
+        environment.insert(QStringLiteral("CONDA_AUTO_ACTIVATE_BASE"), QStringLiteral("false"));
+        for (const QString& key : environment.keys()) {
+            if (key.startsWith(QStringLiteral("CONDA_PREFIX_"))) {
+                environment.remove(key);
+            }
+        }
+        environment.remove(QStringLiteral("CONDA_PREFIX"));
+        environment.remove(QStringLiteral("CONDA_DEFAULT_ENV"));
+        environment.remove(QStringLiteral("CONDA_SHLVL"));
+        environment.remove(QStringLiteral("CONDA_PROMPT_MODIFIER"));
+        environment.remove(QStringLiteral("VIRTUAL_ENV"));
+        environment.remove(QStringLiteral("VIRTUAL_ENV_PROMPT"));
+
+        const QString kind = m_environmentKind.toLower();
+        if (kind == QStringLiteral("conda")) {
+            const QString name =
+                m_environmentName.isEmpty() ? QFileInfo(m_environmentRoot).fileName() : m_environmentName;
+            environment.insert(QStringLiteral("CONDA_PREFIX"), m_environmentRoot);
+            environment.insert(QStringLiteral("CONDA_DEFAULT_ENV"), name);
+            environment.insert(QStringLiteral("CONDA_SHLVL"), QStringLiteral("1"));
+            environment.insert(QStringLiteral("CONDA_PROMPT_MODIFIER"), QStringLiteral("(%1) ").arg(name));
+            environment.remove(QStringLiteral("PYTHONHOME"));
+        } else if (kind == QStringLiteral("pyenv")) {
+            if (!m_environmentName.isEmpty()) {
+                environment.insert(QStringLiteral("PYENV_VERSION"), m_environmentName);
+            }
+            environment.remove(QStringLiteral("PYTHONHOME"));
+        } else {
+            environment.insert(QStringLiteral("VIRTUAL_ENV"), m_environmentRoot);
+            environment.remove(QStringLiteral("PYTHONHOME"));
+        }
+
+        const QString environmentLabel =
+            m_environmentName.isEmpty() ? QFileInfo(m_environmentRoot).fileName() : m_environmentName;
+        if (!environmentLabel.isEmpty()) {
+            environment.insert(QStringLiteral("LOOM_PROMPT_PREFIX"), QStringLiteral("(%1) ").arg(environmentLabel));
+            if (QFileInfo(program).fileName().compare(QStringLiteral("bash"), Qt::CaseInsensitive) == 0) {
+                if (m_startupScript) {
+                    delete m_startupScript;
+                    m_startupScript = nullptr;
+                }
+                m_startupScript = new QTemporaryFile(QDir::tempPath() + QStringLiteral("/loom-bash-XXXXXX"), this);
+                if (m_startupScript->open()) {
+                    // Replace the login startup files with an equivalent
+                    // wrapper that keeps the project environment marker in the
+                    // prompt after the user's own startup scripts have run.
+                    static const QByteArray script =
+                        QByteArrayLiteral("__loom_saved_ps1=\"${PS1-}\"\n"
+                                          "PS1=\n"
+                                          "if [ -r /etc/profile ]; then . /etc/profile; fi\n"
+                                          "if [ -r \"$HOME/.bash_profile\" ]; then . \"$HOME/.bash_profile\"\n"
+                                          "elif [ -r \"$HOME/.bash_login\" ]; then . \"$HOME/.bash_login\"\n"
+                                          "elif [ -r \"$HOME/.profile\" ]; then . \"$HOME/.profile\"\n"
+                                          "fi\n"
+                                          "if [ -z \"${PS1-}\" ]; then PS1=\"${__loom_saved_ps1}\"; fi\n"
+                                          "unset __loom_saved_ps1\n"
+                                          "__loom_prompt() {\n"
+                                          "  case \"$PS1\" in\n"
+                                          "    \"${LOOM_PROMPT_PREFIX:-}\"*) ;;\n"
+                                          "    *) PS1=\"${LOOM_PROMPT_PREFIX:-}${PS1}\" ;;\n"
+                                          "  esac\n"
+                                          "}\n"
+                                          "if [ -n \"${LOOM_PROMPT_PREFIX:-}\" ]; then\n"
+                                          "  if [[ \"$(declare -p PROMPT_COMMAND 2>&1)\" =~ \"declare -a\" ]]; then\n"
+                                          "    PROMPT_COMMAND+=(__loom_prompt)\n"
+                                          "  else\n"
+                                          "    PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND; }__loom_prompt\"\n"
+                                          "  fi\n"
+                                          "fi\n");
+                    m_startupScript->write(script);
+                    m_startupScript->flush();
+                    m_startupScript->close();
+                    arguments.clear();
+                    arguments << QStringLiteral("--rcfile") << m_startupScript->fileName() << QStringLiteral("-i");
+                } else {
+                    delete m_startupScript;
+                    m_startupScript = nullptr;
+                }
+            }
+        }
+    }
+
     const QString node =
         projectNodeExecutable(SettingsService::instance().settings(), QFileInfo(workingDirectory).canonicalFilePath());
     if (!node.isEmpty()) {
-        QStringList pathEntries =
-            environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
         pathEntries.prepend(nodeBinDirectory(node));
+    }
+    if (!pathEntries.isEmpty()) {
         environment.insert(QStringLiteral("PATH"), pathEntries.join(QDir::listSeparator()));
     }
 
@@ -153,6 +256,15 @@ void TerminalView::startShell(const QString& workingDirectory)
 
     m_shellRunning = true;
     setFocus();
+}
+
+void TerminalView::setActiveEnvironment(const QString& root, const QString& binDirectory, const QString& kind,
+                                        const QString& name)
+{
+    m_environmentRoot = root;
+    m_environmentBinDirectory = binDirectory;
+    m_environmentKind = kind;
+    m_environmentName = name;
 }
 
 void TerminalView::setWorkingDirectory(const QString& workingDirectory)
