@@ -105,6 +105,9 @@ void SettingsService::load()
         if (auto value = table["workspace"]["last_file"].value<std::string>()) {
             m_settings.lastFile = QString::fromStdString(*value);
         }
+        if (auto value = table["workspace"]["show_hidden_files"].value<bool>()) {
+            m_settings.showHiddenFiles = *value;
+        }
         if (auto value = table["agents"]["custom_command"].value<std::string>()) {
             m_settings.customAgentCommand = QString::fromStdString(*value);
         }
@@ -448,6 +451,7 @@ void SettingsService::save()
          toml::table{
              {QStringLiteral("last_project").toStdString(), m_settings.lastProject.toStdString()},
              {QStringLiteral("last_file").toStdString(), m_settings.lastFile.toStdString()},
+             {QStringLiteral("show_hidden_files").toStdString(), m_settings.showHiddenFiles},
          }},
         {QStringLiteral("keymap").toStdString(),
          toml::table{

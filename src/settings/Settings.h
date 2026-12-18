@@ -49,6 +49,7 @@ struct Settings
     QString updateUrl;
     QString lastProject;
     QString lastFile;
+    bool showHiddenFiles = false;
     QString customAgentCommand;
     QString commitMessageAgent;
     QString commitMessageModel;

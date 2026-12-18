@@ -56,6 +56,7 @@ TEST_CASE("settings survive a TOML round trip")
     settings.updateUrl = QStringLiteral("https://example.com/latest.json");
     settings.lastProject = QStringLiteral("/tmp/project");
     settings.lastFile = QStringLiteral("/tmp/project/a.py");
+    settings.showHiddenFiles = true;
     settings.customAgentCommand = QStringLiteral("opencode acp");
     settings.commitMessageAgent = QStringLiteral("opencode");
     settings.commitMessageModel = QStringLiteral("anthropic/claude-sonnet");
@@ -108,6 +109,7 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.updateUrl == QStringLiteral("https://example.com/latest.json"));
     REQUIRE(loaded.lastProject == QStringLiteral("/tmp/project"));
     REQUIRE(loaded.lastFile == QStringLiteral("/tmp/project/a.py"));
+    REQUIRE(loaded.showHiddenFiles);
     REQUIRE(loaded.customAgentCommand == QStringLiteral("opencode acp"));
     REQUIRE(loaded.commitMessageAgent == QStringLiteral("opencode"));
     REQUIRE(loaded.commitMessageModel == QStringLiteral("anthropic/claude-sonnet"));

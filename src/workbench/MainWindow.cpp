@@ -1233,6 +1233,13 @@ void MainWindow::createCentralArea()
     projectHeader->setMaximizeVisible(false);
     projectHeader->setHideVisible(false);
     projectLayout->addWidget(projectHeader);
+    m_projectHiddenCheck =
+        ui::checkBox(tr("Show hidden"), SettingsService::instance().settings().showHiddenFiles, projectHeader);
+    m_projectHiddenCheck->setObjectName(QStringLiteral("projectHiddenFilesCheck"));
+    m_projectHiddenCheck->setToolTip(tr("Show hidden files and folders in the project tree"));
+    projectHeader->addTrailingWidget(m_projectHiddenCheck);
+    connect(m_projectHiddenCheck, &QCheckBox::toggled, this,
+            [this](bool enabled) { setProjectTreeShowHiddenFiles(enabled); });
     connect(projectHeader, &ToolWindowHeader::hideRequested, this, [this] {
         if (m_leftTopArea) {
             m_leftTopArea->hide();
@@ -1244,7 +1251,11 @@ void MainWindow::createCentralArea()
 
     m_projectModel = new ProjectFileSystemModel(this);
     m_projectModel->setRootPath(m_projectRoot);
-    m_projectModel->setFilter(QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot);
+    QDir::Filters projectFilters = QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot;
+    if (SettingsService::instance().settings().showHiddenFiles) {
+        projectFilters |= QDir::Hidden;
+    }
+    m_projectModel->setFilter(projectFilters);
 
     m_projectTree = new QTreeView(projectIsland);
     m_projectTree->setObjectName(QStringLiteral("projectTree"));
@@ -1854,9 +1865,19 @@ void MainWindow::showProjectTreeContextMenu(const QPoint& position)
     QAction* copyAbsoluteAction = menu.addAction(tr("Copy Absolute Path"));
     copyRelativeAction->setEnabled(hasSelection);
     copyAbsoluteAction->setEnabled(hasSelection);
+    menu.addSeparator();
+
+    QAction* hiddenAction = menu.addAction(tr("Show Hidden Files"));
+    hiddenAction->setCheckable(true);
+    hiddenAction->setChecked(SettingsService::instance().settings().showHiddenFiles);
 
     QAction* chosen = menu.exec(m_projectTree->viewport()->mapToGlobal(position));
     if (!chosen) {
+        return;
+    }
+
+    if (chosen == hiddenAction) {
+        setProjectTreeShowHiddenFiles(hiddenAction->isChecked());
         return;
     }
 
@@ -2257,6 +2278,29 @@ void MainWindow::checkForUpdates()
     m_updateChecker->check(QUrl(url));
 }
 
+void MainWindow::setProjectTreeShowHiddenFiles(bool show)
+{
+    if (m_projectModel) {
+        QDir::Filters filters = QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot;
+        if (show) {
+            filters |= QDir::Hidden;
+        }
+        m_projectModel->setFilter(filters);
+    }
+    if (m_projectHiddenCheck) {
+        const QSignalBlocker blocker(m_projectHiddenCheck);
+        m_projectHiddenCheck->setChecked(show);
+    }
+
+    SettingsService& service = SettingsService::instance();
+    if (service.settings().showHiddenFiles != show) {
+        Settings settings = service.settings();
+        settings.showHiddenFiles = show;
+        service.setSettings(settings);
+        service.save();
+    }
+}
+
 void MainWindow::applyEditorSettings()
 {
     const Settings& settings = SettingsService::instance().settings();
@@ -2265,6 +2309,9 @@ void MainWindow::applyEditorSettings()
     }
     if (m_terminal) {
         m_terminal->setTerminalFontSize(settings.terminalFontSize);
+    }
+    if (m_projectHiddenCheck && m_projectHiddenCheck->isChecked() != settings.showHiddenFiles) {
+        setProjectTreeShowHiddenFiles(settings.showHiddenFiles);
     }
     if (m_acpPanel) {
         if (m_useWorktreeCheck) {

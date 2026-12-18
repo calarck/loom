@@ -80,6 +80,7 @@ public:
     void deleteToolWindowLayout(const QString& name);
     void openProjectIndex(const QModelIndex& index);
     void showProjectTreeContextMenu(const QPoint& position);
+    void setProjectTreeShowHiddenFiles(bool show);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -297,6 +298,7 @@ private:
     QHash<QString, QVector<Diagnostic>> m_diagnostics;
 
     QCheckBox* m_useWorktreeCheck = nullptr;
+    QCheckBox* m_projectHiddenCheck = nullptr;
 
     QLabel* m_positionLabel = nullptr;
     QLabel* m_encodingLabel = nullptr;

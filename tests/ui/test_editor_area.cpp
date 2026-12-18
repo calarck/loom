@@ -102,6 +102,7 @@ private slots:
     void virtualLargeFilePaging();
     void toolWindowStripes();
     void lastProjectRestored();
+    void projectTreeHiddenFilesToggle();
     void acpRestrictedState();
     void acpContextChips();
     void acpComposerResizable();
@@ -833,6 +834,64 @@ void TestEditorArea::lastProjectRestored()
     QVERIFY(model != nullptr);
     QCOMPARE(QFileInfo(model->filePath(tree->rootIndex())).canonicalFilePath(),
              QFileInfo(dir.path()).canonicalFilePath());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::projectTreeHiddenFilesToggle()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(QDir(dir.path()).mkpath(QStringLiteral(".idea")));
+    for (const auto& [name, contents] : QList<QPair<QString, QByteArray>>{{QStringLiteral(".env"), "A=1\n"},
+                                                                          {QStringLiteral("main.py"), "print(1)\n"}}) {
+        QFile file(dir.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(contents);
+    }
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = dir.path();
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("projectTree"));
+    QVERIFY(tree != nullptr);
+    auto* model = qobject_cast<QFileSystemModel*>(tree->model());
+    QVERIFY(model != nullptr);
+    auto* hiddenCheck = window.findChild<QCheckBox*>(QStringLiteral("projectHiddenFilesCheck"));
+    QVERIFY(hiddenCheck != nullptr);
+    QVERIFY(!hiddenCheck->isChecked());
+    QVERIFY(!model->filter().testFlag(QDir::Hidden));
+
+    const auto namesUnderRoot = [&] {
+        QStringList names;
+        const QModelIndex root = tree->rootIndex();
+        for (int row = 0; row < model->rowCount(root); ++row) {
+            names.append(model->fileName(model->index(row, 0, root)));
+        }
+        return names;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(namesUnderRoot().contains(QStringLiteral("main.py")), 5000);
+    QVERIFY(!namesUnderRoot().contains(QStringLiteral(".env")));
+
+    hiddenCheck->click();
+    QVERIFY(hiddenCheck->isChecked());
+    QVERIFY(model->filter().testFlag(QDir::Hidden));
+    QTRY_VERIFY_WITH_TIMEOUT(namesUnderRoot().contains(QStringLiteral(".env")), 5000);
+    QVERIFY(namesUnderRoot().contains(QStringLiteral(".idea")));
+    QVERIFY(service.settings().showHiddenFiles);
+
+    hiddenCheck->click();
+    QVERIFY(!hiddenCheck->isChecked());
+    QVERIFY(!model->filter().testFlag(QDir::Hidden));
+    QTRY_VERIFY_WITH_TIMEOUT(!namesUnderRoot().contains(QStringLiteral(".env")), 5000);
+    QVERIFY(!service.settings().showHiddenFiles);
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
