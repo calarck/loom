@@ -22,6 +22,7 @@ QVector<AcpAgentConfig> builtinAcpAgents()
          QStringLiteral("opencode"),
          {QStringLiteral("acp")},
          {}},
+        {QStringLiteral("claude"), QStringLiteral("Claude Code"), QStringLiteral("claude-code-acp"), {}, {}},
         {QStringLiteral("gemini"),
          QStringLiteral("Gemini CLI"),
          QStringLiteral("gemini"),

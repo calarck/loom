@@ -47,6 +47,17 @@ void TestAcpClient::builtinAgents()
     }
     QCOMPARE(names.size(), agents.size());
 
+    bool hasClaude = false;
+    for (const AcpAgentConfig& agent : agents) {
+        if (agent.id == QStringLiteral("claude")) {
+            hasClaude = true;
+            QCOMPARE(agent.name, QStringLiteral("Claude Code"));
+            QCOMPARE(agent.program, QStringLiteral("claude-code-acp"));
+            QVERIFY(agent.arguments.isEmpty());
+        }
+    }
+    QVERIFY(hasClaude);
+
     // A known executable resolves, and an unknown name does not.
     QVERIFY(!resolveAcpExecutable(QStringLiteral(TEST_PYTHON_EXECUTABLE)).isEmpty());
     QVERIFY(resolveAcpExecutable(QStringLiteral("loom-missing-agent-for-test")).isEmpty());
