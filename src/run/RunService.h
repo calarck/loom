@@ -72,8 +72,17 @@ private:
     /// started in its own process group on Unix, so a tool such as npm cannot
     /// leave its node server behind.
     void terminateProcessTree(bool force);
+#ifndef Q_OS_WIN
+    /// Whether any process in the tracked run process group is still alive,
+    /// even after the group leader (npm, sh, ...) has exited.
+    bool hasLiveProcessGroup() const;
+#endif
 
     QProcess* m_process = nullptr;
+#ifndef Q_OS_WIN
+    qint64 m_processGroupId = 0;
+#endif
+    int m_runGeneration = 0;
     bool m_running = false;
 };
 

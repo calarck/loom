@@ -20,6 +20,7 @@ class TestRunService : public QObject
 
 private slots:
     void stopTerminatesSpawnedProcesses();
+    void stopKillsChildrenThatSurviveTheLeader();
     void destructionTerminatesSpawnedProcesses();
 };
 
@@ -59,6 +60,39 @@ void TestRunService::stopTerminatesSpawnedProcesses()
 
     RunService service;
     service.run(spawningConfiguration(dir.path(), pidFile));
+    QVERIFY(service.isRunning());
+
+    const pid_t childPid = waitForChildPid(pidFile);
+    QVERIFY(childPid > 0);
+    QCOMPARE(::kill(childPid, 0), 0);
+
+    service.stop();
+
+    QTRY_VERIFY_WITH_TIMEOUT(!service.isRunning(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(::kill(childPid, 0) != 0, 10000);
+}
+
+void TestRunService::stopKillsChildrenThatSurviveTheLeader()
+{
+#ifdef Q_OS_WIN
+    QSKIP("Requires Unix process groups");
+#endif
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString pidFile = dir.filePath(QStringLiteral("child.pid"));
+
+    // The leader exits on SIGTERM (like npm), while the server it spawned
+    // ignores SIGTERM. Stopping must still kill the surviving server.
+    RunConfiguration configuration;
+    configuration.program = QStringLiteral("/bin/sh");
+    configuration.arguments = {QStringLiteral("-c"), QStringLiteral("trap 'exit 0' TERM; "
+                                                                    "(trap '' TERM; exec sleep 300) & "
+                                                                    "echo $! > %1; wait")
+                                                         .arg(pidFile)};
+    configuration.workingDirectory = dir.path();
+
+    RunService service;
+    service.run(configuration);
     QVERIFY(service.isRunning());
 
     const pid_t childPid = waitForChildPid(pidFile);

@@ -96,6 +96,10 @@ QString packageManager(const QString& projectRoot)
     return QStringLiteral("npm");
 }
 
+#ifndef Q_OS_WIN
+bool processGroupExists(qint64 groupId) { return groupId > 0 && ::kill(static_cast<pid_t>(-groupId), 0) == 0; }
+#endif
+
 } // namespace
 
 namespace loom {
@@ -452,8 +456,20 @@ RunService::RunService(QObject* parent) : QObject(parent), m_process(new QProces
             emit outputReady(text);
         }
     });
+    connect(m_process, &QProcess::started, this, [this] {
+#ifndef Q_OS_WIN
+        m_processGroupId = m_process->processId();
+#endif
+    });
     connect(m_process, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
         m_running = false;
+#ifndef Q_OS_WIN
+        // Keep tracking the group if children outlived the leader; stopping
+        // still has to reach them. Clear it once the whole group is gone.
+        if (!hasLiveProcessGroup()) {
+            m_processGroupId = 0;
+        }
+#endif
         emit outputReady(QStringLiteral("\n[exit %1]\n").arg(exitCode));
         emit runFinished(exitCode);
     });
@@ -468,13 +484,23 @@ RunService::RunService(QObject* parent) : QObject(parent), m_process(new QProces
 
 RunService::~RunService()
 {
+#ifdef Q_OS_WIN
     if (m_process->state() == QProcess::NotRunning) {
         return;
     }
+#else
+    if (m_process->state() == QProcess::NotRunning && !hasLiveProcessGroup()) {
+        return;
+    }
+#endif
 
     terminateProcessTree(false);
     m_process->waitForFinished(500);
+#ifdef Q_OS_WIN
     if (m_process->state() != QProcess::NotRunning) {
+#else
+    if (m_process->state() != QProcess::NotRunning || hasLiveProcessGroup()) {
+#endif
         terminateProcessTree(true);
         m_process->waitForFinished(500);
     }
@@ -487,6 +513,10 @@ void RunService::run(const RunConfiguration& configuration)
         return;
     }
 
+    ++m_runGeneration;
+#ifndef Q_OS_WIN
+    m_processGroupId = 0;
+#endif
     m_running = true;
     m_process->setWorkingDirectory(configuration.workingDirectory);
 #ifndef Q_OS_WIN
@@ -520,16 +550,54 @@ void RunService::run(const RunConfiguration& configuration)
 
 void RunService::stop()
 {
+#ifdef Q_OS_WIN
     if (m_process->state() == QProcess::NotRunning) {
         return;
     }
+#else
+    if (m_process->state() == QProcess::NotRunning && !hasLiveProcessGroup()) {
+        return;
+    }
+#endif
 
+#ifndef Q_OS_WIN
+    qint64 groupId = m_processGroupId;
+    const qint64 pid = m_process->processId();
+    if (pid > 0) {
+        groupId = pid;
+    }
+#endif
+    const int generation = m_runGeneration;
     terminateProcessTree(false);
-    QTimer::singleShot(1000, this, [this] {
-        if (m_process->state() != QProcess::NotRunning) {
-            terminateProcessTree(true);
-        }
-    });
+    QTimer::singleShot(1000, this,
+                       [this, generation
+#ifndef Q_OS_WIN
+                        ,
+                        groupId
+#endif
+    ] {
+#ifndef Q_OS_WIN
+                           if (generation != m_runGeneration) {
+                               // A new run started while this stop was waiting to escalate;
+                               // only force-kill the group captured for the old run.
+                               if (processGroupExists(groupId)) {
+                                   ::kill(static_cast<pid_t>(-groupId), SIGKILL);
+                               }
+                               return;
+                           }
+                           if (m_process->state() == QProcess::NotRunning && !processGroupExists(groupId)) {
+                               m_processGroupId = 0;
+                               return;
+                           }
+#endif
+                           if (m_process->state() != QProcess::NotRunning
+#ifndef Q_OS_WIN
+                               || processGroupExists(groupId)
+#endif
+                           ) {
+                               terminateProcessTree(true);
+                           }
+                       });
 }
 
 void RunService::terminateProcessTree(bool force)
@@ -549,9 +617,18 @@ void RunService::terminateProcessTree(bool force)
         m_process->terminate();
     }
 #else
+    // Signal the stored process group even after its leader has exited, so
+    // servers spawned by npm/sh that ignore SIGTERM still get stopped.
+    qint64 groupId = m_processGroupId;
+    if (pid > 0) {
+        groupId = pid;
+    }
+    if (groupId > 0 && ::kill(static_cast<pid_t>(-groupId), force ? SIGKILL : SIGTERM) == 0) {
+        return;
+    }
     // The child may not have reached setpgid() yet; fall back to signalling
     // just the child in that case.
-    if (pid > 0 && ::kill(static_cast<pid_t>(-pid), force ? SIGKILL : SIGTERM) == 0) {
+    if (m_process->state() == QProcess::NotRunning) {
         return;
     }
     if (force) {
@@ -561,6 +638,10 @@ void RunService::terminateProcessTree(bool force)
     }
 #endif
 }
+
+#ifndef Q_OS_WIN
+bool RunService::hasLiveProcessGroup() const { return processGroupExists(m_processGroupId); }
+#endif
 
 bool RunService::isRunning() const { return m_running; }
 
