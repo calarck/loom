@@ -2319,25 +2319,28 @@ void TestEditorArea::doubleClickChangeOpensDiff()
         }
         return nullptr;
     };
-    const auto itemFor = [&](const QString& name) {
+    const auto itemFor = [&](const QString& name) -> QTreeWidgetItem* {
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
             if (QTreeWidgetItem* found = find(tree->topLevelItem(i), name)) {
                 return found;
             }
         }
-        return static_cast<QTreeWidgetItem*>(nullptr);
+        return nullptr;
     };
 
-    QTreeWidgetItem* itemA = itemFor(QStringLiteral("a.txt"));
-    QTreeWidgetItem* itemB = itemFor(QStringLiteral("b.txt"));
-    QTreeWidgetItem* itemC = itemFor(QStringLiteral("c.txt"));
-    QVERIFY(itemA != nullptr);
-    QVERIFY(itemB != nullptr);
-    QVERIFY(itemC != nullptr);
+    QVERIFY(itemFor(QStringLiteral("a.txt")) != nullptr);
+    QVERIFY(itemFor(QStringLiteral("b.txt")) != nullptr);
+    QVERIFY(itemFor(QStringLiteral("c.txt")) != nullptr);
 
     QSignalSpy spy(&panel, &GitPanel::openDiffRequested);
-    const auto openDiff = [&](QTreeWidgetItem* item) {
+    const auto openDiff = [&](const QString& name) {
         spy.clear();
+        // Async status refreshes rebuild the tree and invalidate item pointers,
+        // so look the item up each time instead of keeping it across waits.
+        QTreeWidgetItem* item = itemFor(name);
+        if (!item) {
+            return QList<QVariant>{};
+        }
         tree->setCurrentItem(item);
         QMetaObject::invokeMethod(tree, "itemDoubleClicked", Qt::DirectConnection, Q_ARG(QTreeWidgetItem*, item),
                                   Q_ARG(int, 0));
@@ -2347,22 +2350,24 @@ void TestEditorArea::doubleClickChangeOpensDiff()
         return spy.isEmpty() ? QList<QVariant>{} : spy.takeFirst();
     };
 
-    const QList<QVariant> firstDiff = openDiff(itemA);
+    const QList<QVariant> firstDiff = openDiff(QStringLiteral("a.txt"));
     QCOMPARE(firstDiff.value(0).toString(), QStringLiteral("a.txt"));
     QVERIFY(firstDiff.value(1).toString().contains(QStringLiteral("+b")));
 
     // The second file must show its own diff, not the previously loaded one.
-    const QList<QVariant> secondDiff = openDiff(itemB);
+    const QList<QVariant> secondDiff = openDiff(QStringLiteral("b.txt"));
     QCOMPARE(secondDiff.value(0).toString(), QStringLiteral("b.txt"));
     QVERIFY(secondDiff.value(1).toString().contains(QStringLiteral("+changed")));
 
     // Untracked files are shown as a whole added file.
-    const QList<QVariant> untrackedDiff = openDiff(itemC);
+    const QList<QVariant> untrackedDiff = openDiff(QStringLiteral("c.txt"));
     QCOMPARE(untrackedDiff.value(0).toString(), QStringLiteral("c.txt"));
     QVERIFY(untrackedDiff.value(1).toString().contains(QStringLiteral("+untracked")));
 
     // A single click opens the diff as well, reusing the same editor tab.
     spy.clear();
+    QTreeWidgetItem* itemA = itemFor(QStringLiteral("a.txt"));
+    QVERIFY(itemA != nullptr);
     tree->setCurrentItem(itemA);
     for (int i = 0; i < 50 && spy.isEmpty(); ++i) {
         QTest::qWait(100);

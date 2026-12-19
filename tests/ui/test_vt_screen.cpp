@@ -312,20 +312,35 @@ bool viewHasAnyOutput(const TerminalView* view)
 
 // Types a command into the console and reads its output from a file instead of
 // the screen. Retries while the shell is still starting up, and avoids relying
-// on terminal line wrapping or scrollback when matching the result.
+// on terminal line wrapping or scrollback when matching the result. Waits for a
+// completion marker because the shell creates the redirect target before the
+// command finishes writing its output.
 QString runInConsole(TerminalView* console, const QString& outputFile, const QString& command)
 {
+    const QString marker = QStringLiteral("__LOOM_CONSOLE_DONE__");
     QFile::remove(outputFile);
-    for (int attempt = 0; attempt < 3 && !QFile::exists(outputFile); ++attempt) {
-        QTest::keyClicks(console, command + QStringLiteral(" > %1 2>&1").arg(outputFile));
+    const auto outputComplete = [&outputFile, &marker] {
+        QFile file(outputFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        return file.readAll().contains(marker.toUtf8());
+    };
+    for (int attempt = 0; attempt < 3 && !outputComplete(); ++attempt) {
+        QTest::keyClicks(console, QStringLiteral("{ %1; echo %2; } > %3 2>&1").arg(command, marker, outputFile));
         QTest::keyClick(console, Qt::Key_Return);
-        (void)QTest::qWaitFor([&outputFile] { return QFile::exists(outputFile); }, 5000);
+        (void)QTest::qWaitFor(outputComplete, 5000);
     }
     QFile file(outputFile);
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
     }
-    return QString::fromUtf8(file.readAll()).trimmed();
+    QString output = QString::fromUtf8(file.readAll());
+    const qsizetype markerIndex = output.indexOf(marker);
+    if (markerIndex >= 0) {
+        output.truncate(markerIndex);
+    }
+    return output.trimmed();
 }
 
 } // namespace
