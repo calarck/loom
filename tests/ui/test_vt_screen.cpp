@@ -212,7 +212,7 @@ void TestVtScreen::stoppingShellTerminatesJobs()
 {
 #ifdef Q_OS_WIN
     QSKIP("Requires Unix process groups");
-#endif
+#else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
@@ -265,6 +265,7 @@ void TestVtScreen::stoppingShellTerminatesJobs()
     QTRY_VERIFY_WITH_TIMEOUT(::kill(foregroundPid, 0) != 0, 10000);
     QTRY_VERIFY_WITH_TIMEOUT(::kill(backgroundPid, 0) != 0, 10000);
     QVERIFY(!view.hasRunningProcess());
+#endif
 }
 
 namespace {
@@ -307,6 +308,24 @@ bool viewHasAnyOutput(const TerminalView* view)
         }
     }
     return false;
+}
+
+// Types a command into the console and reads its output from a file instead of
+// the screen. Retries while the shell is still starting up, and avoids relying
+// on terminal line wrapping or scrollback when matching the result.
+QString runInConsole(TerminalView* console, const QString& outputFile, const QString& command)
+{
+    QFile::remove(outputFile);
+    for (int attempt = 0; attempt < 3 && !QFile::exists(outputFile); ++attempt) {
+        QTest::keyClicks(console, command + QStringLiteral(" > %1 2>&1").arg(outputFile));
+        QTest::keyClick(console, Qt::Key_Return);
+        (void)QTest::qWaitFor([&outputFile] { return QFile::exists(outputFile); }, 5000);
+    }
+    QFile file(outputFile);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll()).trimmed();
 }
 
 } // namespace
@@ -421,14 +440,10 @@ void TestVtScreen::newConsoleActivatesSelectedPythonEnvironment()
     QVERIFY(console != qobject_cast<TerminalView*>(tabs->widget(0)));
 
     QTRY_VERIFY_WITH_TIMEOUT(viewHasAnyOutput(console), 10000);
-    QTest::qWait(200);
-    QTest::keyClicks(console, QStringLiteral("echo VENV=$VIRTUAL_ENV"));
-    QTest::keyClick(console, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("VENV=") + QDir::cleanPath(venv)), 10000);
-
-    QTest::keyClicks(console, QStringLiteral("python --version"));
-    QTest::keyClick(console, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("FAKE_VENV_PYTHON")), 10000);
+    const QString outputFile = dir.filePath(QStringLiteral("console-output.txt"));
+    QCOMPARE(runInConsole(console, outputFile, QStringLiteral("echo $VIRTUAL_ENV")), QDir::cleanPath(venv));
+    QVERIFY(runInConsole(console, outputFile, QStringLiteral("python --version"))
+                .contains(QStringLiteral("FAKE_VENV_PYTHON")));
 
     panel.stopShell();
     service.setSettings(Settings{});
@@ -521,14 +536,10 @@ void TestVtScreen::newConsoleKeepsSelectedCondaEnvironment()
     QVERIFY(console != nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(viewHasAnyOutput(console), 10000);
     QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("(project-conda)")), 10000);
-    QTest::qWait(200);
-    QTest::keyClicks(console, QStringLiteral("echo CONDA=$CONDA_PREFIX"));
-    QTest::keyClick(console, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("CONDA=") + QDir::cleanPath(selectedEnv)), 10000);
-
-    QTest::keyClicks(console, QStringLiteral("python --version"));
-    QTest::keyClick(console, Qt::Key_Return);
-    QTRY_VERIFY_WITH_TIMEOUT(viewContains(console, QStringLiteral("FAKE_SELECTED_PYTHON")), 10000);
+    const QString outputFile = dir.filePath(QStringLiteral("console-output.txt"));
+    QCOMPARE(runInConsole(console, outputFile, QStringLiteral("echo $CONDA_PREFIX")), QDir::cleanPath(selectedEnv));
+    QVERIFY(runInConsole(console, outputFile, QStringLiteral("python --version"))
+                .contains(QStringLiteral("FAKE_SELECTED_PYTHON")));
 
     panel.stopShell();
 }

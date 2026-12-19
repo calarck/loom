@@ -251,6 +251,9 @@ void TestAcpClient::newSessionUsesRequestedWorkingDirectory()
 
 void TestAcpClient::agentPathIncludesExecutableDirectory()
 {
+#ifdef Q_OS_WIN
+    QSKIP("Requires a Unix-like Python runtime layout");
+#else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
@@ -286,6 +289,7 @@ void TestAcpClient::agentPathIncludesExecutableDirectory()
     const QStringList entries = chunks.first().at(0).toString().split(QDir::listSeparator(), Qt::SkipEmptyParts);
     QCOMPARE(entries.first(), executableDirectory);
     client.stop();
+#endif
 }
 
 void TestAcpClient::ignoresUpdatesFromOtherSessions()

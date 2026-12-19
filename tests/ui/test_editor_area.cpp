@@ -71,6 +71,12 @@
 #include <QWheelEvent>
 #include <QtTest/QtTest>
 
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 using namespace loom;
 
 class TestEditorArea : public QObject
@@ -850,6 +856,16 @@ void TestEditorArea::projectTreeHiddenFilesToggle()
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(contents);
     }
+
+#ifdef Q_OS_WIN
+    // A leading dot is not a hidden attribute on Windows, and QDir::Hidden
+    // follows the attribute there. Mark the dot entries so the toggle test
+    // exercises the same behavior on every platform.
+    for (const QString& name : {QStringLiteral(".env"), QStringLiteral(".idea")}) {
+        const QString path = dir.filePath(name);
+        QVERIFY(SetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()), FILE_ATTRIBUTE_HIDDEN));
+    }
+#endif
 
     QTemporaryDir configDir;
     QVERIFY(configDir.isValid());

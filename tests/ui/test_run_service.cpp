@@ -35,6 +35,7 @@ RunConfiguration spawningConfiguration(const QString& workingDirectory, const QS
     return configuration;
 }
 
+#ifndef Q_OS_WIN
 pid_t waitForChildPid(const QString& pidFile)
 {
     if (!QTest::qWaitFor([&pidFile] { return QFile::exists(pidFile); }, 10000)) {
@@ -46,6 +47,7 @@ pid_t waitForChildPid(const QString& pidFile)
     }
     return pid_t(file.readAll().trimmed().toLongLong());
 }
+#endif
 
 } // namespace
 
@@ -53,7 +55,7 @@ void TestRunService::stopTerminatesSpawnedProcesses()
 {
 #ifdef Q_OS_WIN
     QSKIP("Requires Unix process groups");
-#endif
+#else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString pidFile = dir.filePath(QStringLiteral("child.pid"));
@@ -70,13 +72,14 @@ void TestRunService::stopTerminatesSpawnedProcesses()
 
     QTRY_VERIFY_WITH_TIMEOUT(!service.isRunning(), 10000);
     QTRY_VERIFY_WITH_TIMEOUT(::kill(childPid, 0) != 0, 10000);
+#endif
 }
 
 void TestRunService::stopKillsChildrenThatSurviveTheLeader()
 {
 #ifdef Q_OS_WIN
     QSKIP("Requires Unix process groups");
-#endif
+#else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString pidFile = dir.filePath(QStringLiteral("child.pid"));
@@ -103,13 +106,14 @@ void TestRunService::stopKillsChildrenThatSurviveTheLeader()
 
     QTRY_VERIFY_WITH_TIMEOUT(!service.isRunning(), 10000);
     QTRY_VERIFY_WITH_TIMEOUT(::kill(childPid, 0) != 0, 10000);
+#endif
 }
 
 void TestRunService::destructionTerminatesSpawnedProcesses()
 {
 #ifdef Q_OS_WIN
     QSKIP("Requires Unix process groups");
-#endif
+#else
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString pidFile = dir.filePath(QStringLiteral("child.pid"));
@@ -124,6 +128,7 @@ void TestRunService::destructionTerminatesSpawnedProcesses()
     }
 
     QTRY_VERIFY_WITH_TIMEOUT(::kill(childPid, 0) != 0, 10000);
+#endif
 }
 
 QTEST_MAIN(TestRunService)
