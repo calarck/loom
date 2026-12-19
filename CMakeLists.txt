@@ -375,6 +375,31 @@ if(LOOM_DEPLOY_QT)
                 COMMAND "${WINDEPLOYQT_EXECUTABLE}" --no-translations "$<TARGET_FILE:loom>"
             )
         endif()
+
+        # The installer and the portable ZIP are built from the install tree,
+        # so the runtime DLLs the executable links against (vterm, zlib, ...)
+        # have to be installed there as well. windeployqt only fills the build
+        # directory and only handles Qt itself.
+        install(CODE "
+            if(POLICY CMP0207)
+                cmake_policy(SET CMP0207 NEW)
+            endif()
+            file(GET_RUNTIME_DEPENDENCIES
+                EXECUTABLES \"\$<TARGET_FILE:loom>\"
+                RESOLVED_DEPENDENCIES_VAR loom_runtime_deps
+                UNRESOLVED_DEPENDENCIES_VAR loom_unresolved_deps
+                DIRECTORIES \"${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}\"
+                PRE_EXCLUDE_REGEXES \"api-ms-.*\" \"ext-ms-.*\" \"HvsiFileTrust.dll\"
+                POST_EXCLUDE_REGEXES \".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/[Ss][Yy][Ss][Tt][Ee][Mm]32/.*\"
+            )
+            foreach(dep \${loom_runtime_deps})
+                file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\"
+                     TYPE SHARED_LIBRARY FILES \"\${dep}\")
+            endforeach()
+            foreach(dep \${loom_unresolved_deps})
+                message(WARNING \"Unresolved runtime dependency: \${dep}\")
+            endforeach()
+        ")
     elseif(APPLE)
         find_program(MACDEPLOYQT_EXECUTABLE macdeployqt)
         if(MACDEPLOYQT_EXECUTABLE)
@@ -383,6 +408,15 @@ if(LOOM_DEPLOY_QT)
             )
         endif()
     endif()
+
+    # Deploy Qt into the install tree too: CPack packages the install tree,
+    # while the post-build steps above only populate the build directory.
+    qt_generate_deploy_app_script(
+        TARGET loom
+        OUTPUT_SCRIPT LOOM_DEPLOY_SCRIPT
+        NO_UNSUPPORTED_PLATFORM_ERROR
+    )
+    install(SCRIPT ${LOOM_DEPLOY_SCRIPT})
 endif()
 
 # ---------------------------------------------------------------------------
@@ -410,6 +444,13 @@ if(LOOM_NATIVE_PACKAGING)
     endif()
 else()
     set(CPACK_GENERATOR "TGZ")
+endif()
+
+# Ship the MSVC runtime with Windows packages so users do not have to install
+# the Visual C++ redistributable.
+if(WIN32)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    include(InstallRequiredSystemLibraries)
 endif()
 
 include(CPack)
