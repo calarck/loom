@@ -379,19 +379,28 @@ if(LOOM_DEPLOY_QT)
         # The installer and the portable ZIP are built from the install tree,
         # so the runtime DLLs the executable links against (vterm, zlib, ...)
         # have to be installed there as well. windeployqt only fills the build
-        # directory and only handles Qt itself.
+        # directory and only handles Qt itself. Resolve dependencies from an
+        # isolated copy of the executable, because windeployqt already placed
+        # Qt DLLs next to the build-tree binary, and conda's Qt runtime DLLs
+        # (including vterm/zlib/ICU) live in ${QT6_INSTALL_PREFIX}/bin rather
+        # than in QT6_INSTALL_BINS (lib/qt6/bin).
+        set(loom_runtime_probe_dir "${CMAKE_BINARY_DIR}/loom-runtime-probe")
         install(CODE "
             if(POLICY CMP0207)
                 cmake_policy(SET CMP0207 NEW)
             endif()
+            file(REMOVE_RECURSE \"${loom_runtime_probe_dir}\")
+            file(MAKE_DIRECTORY \"${loom_runtime_probe_dir}\")
+            file(COPY \"\$<TARGET_FILE:loom>\" DESTINATION \"${loom_runtime_probe_dir}\")
             file(GET_RUNTIME_DEPENDENCIES
-                EXECUTABLES \"\$<TARGET_FILE:loom>\"
+                EXECUTABLES \"${loom_runtime_probe_dir}/\$<TARGET_FILE_NAME:loom>\"
                 RESOLVED_DEPENDENCIES_VAR loom_runtime_deps
                 UNRESOLVED_DEPENDENCIES_VAR loom_unresolved_deps
-                DIRECTORIES \"${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}\"
+                DIRECTORIES \"${QT6_INSTALL_PREFIX}/bin\"
                 PRE_EXCLUDE_REGEXES \"api-ms-.*\" \"ext-ms-.*\" \"HvsiFileTrust.dll\"
                 POST_EXCLUDE_REGEXES \".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/[Ss][Yy][Ss][Tt][Ee][Mm]32/.*\"
             )
+            file(REMOVE_RECURSE \"${loom_runtime_probe_dir}\")
             foreach(dep \${loom_runtime_deps})
                 file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\"
                      TYPE SHARED_LIBRARY FILES \"\${dep}\")
