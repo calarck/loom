@@ -149,6 +149,7 @@ private slots:
     void diffOpensInEditorTab();
     void doubleClickChangeOpensDiff();
     void commitChangeOpensDiffInEditor();
+    void newUntrackedFileShowsDiff();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -1422,10 +1423,17 @@ void TestEditorArea::collapsedProjectPanelResizableByDrag()
     QVERIFY(projectPanel->isVisible());
     QVERIFY(expanded.at(1) < collapsed.at(1));
 
+    // The expanded dock must also be shrinkable to the left, past the old
+    // 323 px minimum forced by the hidden Commit page.
+    dragHandle(-60);
+    const QList<int> narrowed = mainSplitter->sizes();
+    QVERIFY2(narrowed.at(0) < expanded.at(0),
+             qPrintable(QStringLiteral("narrowed left=%1 expanded=%2").arg(narrowed.at(0)).arg(expanded.at(0))));
+
     dragHandle(60);
     const QList<int> resized = mainSplitter->sizes();
-    QVERIFY2(resized.at(0) > expanded.at(0) + 20,
-             qPrintable(QStringLiteral("resized left=%1 expanded=%2").arg(resized.at(0)).arg(expanded.at(0))));
+    QVERIFY2(resized.at(0) > narrowed.at(0) + 20,
+             qPrintable(QStringLiteral("resized left=%1 narrowed=%2").arg(resized.at(0)).arg(narrowed.at(0))));
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
@@ -2508,6 +2516,87 @@ void TestEditorArea::commitChangeOpensDiffInEditor()
     }
     QVERIFY(viewer != nullptr);
     QVERIFY2(viewer->diff().contains(QStringLiteral("+changed")), qPrintable(viewer->diff()));
+
+    QTest::qWait(50);
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::newUntrackedFileShowsDiff()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile file(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("a\n");
+    file.close();
+    runGit({QStringLiteral("add"), QStringLiteral("a.txt")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+
+    QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("newdir")));
+    QFile untracked(dir.filePath(QStringLiteral("newdir/new.txt")));
+    QVERIFY(untracked.open(QIODevice::WriteOnly));
+    untracked.write("untracked content\n");
+    untracked.close();
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = dir.path();
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* tree = window.findChild<QTreeWidget*>(QStringLiteral("gitChangesTree"));
+    QVERIFY(tree != nullptr);
+
+    QTreeWidgetItem* item = nullptr;
+    const std::function<void(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* node) {
+        if (!item && node->data(0, Qt::UserRole).toString() == QStringLiteral("newdir/new.txt")) {
+            item = node;
+            return;
+        }
+        for (int i = 0; i < node->childCount(); ++i) {
+            visit(node->child(i));
+        }
+    };
+    for (int attempt = 0; attempt < 50 && !item; ++attempt) {
+        QTest::qWait(100);
+        for (int i = 0; i < tree->topLevelItemCount() && !item; ++i) {
+            visit(tree->topLevelItem(i));
+        }
+    }
+    QVERIFY(item != nullptr);
+    QVERIFY(item->text(0).contains(QStringLiteral("new.txt")));
+
+    tree->setCurrentItem(item);
+    DiffViewer* viewer = nullptr;
+    for (int i = 0; i < 50 && !viewer; ++i) {
+        QTest::qWait(100);
+        viewer = window.findChild<DiffViewer*>(QStringLiteral("editorDiffTab"));
+    }
+    QVERIFY(viewer != nullptr);
+    QVERIFY2(viewer->diff().contains(QStringLiteral("+untracked content")), qPrintable(viewer->diff()));
+    QVERIFY(viewer->isSideBySide());
+    auto* left = viewer->findChild<QPlainTextEdit*>(QStringLiteral("diffLeftPane"));
+    auto* right = viewer->findChild<QPlainTextEdit*>(QStringLiteral("diffRightPane"));
+    QVERIFY(left != nullptr);
+    QVERIFY(right != nullptr);
+    QVERIFY2(right->toPlainText().contains(QStringLiteral("untracked content")), qPrintable(right->toPlainText()));
+    QVERIFY(!left->toPlainText().contains(QStringLiteral("untracked content")));
 
     QTest::qWait(50);
     service.setSettings(Settings{});

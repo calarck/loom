@@ -1228,6 +1228,9 @@ void MainWindow::createCentralArea()
 
     m_leftTopArea = new QStackedWidget(leftSplitter);
     m_leftTopArea->setObjectName(QStringLiteral("leftToolArea"));
+    // Ignore hidden pages (Commit, etc.) that ask for a wide minimum; the
+    // project tree must remain resizable down to a narrow dock.
+    m_leftTopArea->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
     auto* projectIsland = makeIsland();
     auto* projectLayout = new QVBoxLayout(projectIsland);
@@ -1286,6 +1289,7 @@ void MainWindow::createCentralArea()
 
     m_leftBottomArea = new QStackedWidget(leftSplitter);
     m_leftBottomArea->setObjectName(QStringLiteral("leftSplitToolArea"));
+    m_leftBottomArea->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
     auto* structureIsland = makeIsland();
     auto* structureLayout = new QVBoxLayout(structureIsland);

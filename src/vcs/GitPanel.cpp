@@ -740,7 +740,12 @@ void GitPanel::showUntrackedDiff(const QString& path)
         lines.removeLast();
     }
 
-    QString diff = QStringLiteral("--- /dev/null\n+++ b/%1\n@@ -0,0 +1,%2 @@\n").arg(path).arg(lines.size());
+    // Keep the git header: the side-by-side parser only starts a file on
+    // "diff --git" and would otherwise render an empty comparison.
+    QString diff = QStringLiteral("diff --git a/%1 b/%1\nnew file mode 100644\n--- /dev/null\n+++ b/%1\n"
+                                  "@@ -0,0 +1,%2 @@\n")
+                       .arg(path)
+                       .arg(lines.size());
     for (const QString& line : lines) {
         diff += QLatin1Char('+') + line + QLatin1Char('\n');
     }

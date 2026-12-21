@@ -154,15 +154,15 @@ QString GitService::repositoryRoot() const { return m_root; }
 
 void GitService::refreshStatus()
 {
-    enqueue(
-        {QStringLiteral("status"), QStringLiteral("--porcelain=v2"), QStringLiteral("--branch"), QStringLiteral("-z")},
-        [this](int code, const QByteArray& output, const QByteArray& error) {
-            if (code != 0) {
-                emit operationFinished(false, QString::fromUtf8(error));
-                return;
-            }
-            emit statusReady(parseStatus(output));
-        });
+    enqueue({QStringLiteral("status"), QStringLiteral("--porcelain=v2"), QStringLiteral("--branch"),
+             QStringLiteral("--untracked-files=all"), QStringLiteral("-z")},
+            [this](int code, const QByteArray& output, const QByteArray& error) {
+                if (code != 0) {
+                    emit operationFinished(false, QString::fromUtf8(error));
+                    return;
+                }
+                emit statusReady(parseStatus(output));
+            });
 }
 
 void GitService::requestDiff(const QString& path, bool staged, bool againstHead)
