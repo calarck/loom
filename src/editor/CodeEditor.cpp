@@ -7,6 +7,7 @@
 #include "editor/FindReplaceBar.h"
 #include "editor/SyntaxLanguage.h"
 #include "editor/TreeSitterHighlighter.h"
+#include "workbench/Theme.h"
 
 #include <QContextMenuEvent>
 #include <QDragEnterEvent>
@@ -21,6 +22,7 @@
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
+#include <QPolygonF>
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -258,6 +260,9 @@ void CodeEditor::refreshSyntaxTheme()
     if (m_highlighter) {
         m_highlighter->refreshTheme();
     }
+    if (m_lineNumberArea) {
+        m_lineNumberArea->update();
+    }
 }
 
 void CodeEditor::setEditorFont(const QString& family, int pointSize)
@@ -323,13 +328,39 @@ int CodeEditor::lineNumberAreaWidth() const
         ++digits;
     }
 
-    return 12 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+    return 21 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
 }
 
 void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
 {
     QPainter painter(m_lineNumberArea);
     painter.fillRect(event->rect(), palette().color(QPalette::Mid));
+
+    constexpr int kVcsStripLeft = 1;
+    constexpr int kVcsStripWidth = 3;
+    constexpr int kIconLeft = 7;
+    constexpr int kIconWidth = 9;
+    constexpr int kNumberLeft = 17;
+    constexpr int kRightMargin = 4;
+    const bool showGitMarkers = !m_virtualBuffer && !m_gitLineKinds.isEmpty();
+    QColor addedColor;
+    QColor modifiedColor;
+    QColor deletedColor;
+    if (showGitMarkers) {
+        const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+        addedColor = tokens.diffGutterAdded;
+        modifiedColor = tokens.diffGutterModified;
+        deletedColor = tokens.diffGutterDeleted;
+    }
+    const auto paintDeletedMarker = [&painter, &deletedColor](qreal middle) {
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(deletedColor);
+        const QPolygonF triangle{QPointF(1.0, middle - 4.0), QPointF(6.0, middle), QPointF(1.0, middle + 4.0)};
+        painter.drawPolygon(triangle);
+        painter.restore();
+    };
 
     QTextBlock block = firstVisibleBlock();
     int blockNumber = block.blockNumber();
@@ -338,15 +369,31 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
 
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
+            const int blockHeight = qMax(1, bottom - top);
+            if (showGitMarkers) {
+                const auto marker = m_gitLineKinds.constFind(blockNumber);
+                if (marker != m_gitLineKinds.cend()) {
+                    if (*marker == LineChangeKind::Added) {
+                        painter.fillRect(QRect(kVcsStripLeft, top, kVcsStripWidth, blockHeight), addedColor);
+                    } else if (*marker == LineChangeKind::Modified) {
+                        painter.fillRect(QRect(kVcsStripLeft, top, kVcsStripWidth, blockHeight), modifiedColor);
+                    } else if (*marker == LineChangeKind::Deleted) {
+                        paintDeletedMarker(top + blockHeight / 2.0);
+                    }
+                }
+            }
+
             const int lineOffset = m_virtualBuffer ? m_virtualFirstPage * m_virtualPageLineCount : 0;
             const QString number = QString::number(blockNumber + lineOffset + 1);
             painter.setPen(palette().color(QPalette::PlaceholderText));
-            painter.drawText(0, top, m_lineNumberArea->width() - 6, fontMetrics().height(), Qt::AlignRight, number);
+            painter.drawText(kNumberLeft, top, m_lineNumberArea->width() - kNumberLeft - kRightMargin,
+                             fontMetrics().height(), Qt::AlignRight, number);
 
             if (m_breakpoints.contains(blockNumber + 1)) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor(QStringLiteral("#e51400")));
-                painter.drawEllipse(QPointF(10, top + fontMetrics().height() / 2.0), 4, 4);
+                painter.drawEllipse(QPointF(kIconLeft + kIconWidth / 2.0, top + fontMetrics().height() / 2.0), 3.5,
+                                    3.5);
             }
 
             bool foldable = false;
@@ -359,7 +406,7 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
             if (foldable) {
                 painter.setPen(palette().color(QPalette::Text));
                 painter.setBrush(Qt::NoBrush);
-                painter.drawText(1, top, 8, fontMetrics().height(), Qt::AlignLeft,
+                painter.drawText(kIconLeft, top, kIconWidth, fontMetrics().height(), Qt::AlignLeft,
                                  m_collapsedFolds.contains(blockNumber) ? QStringLiteral("+") : QStringLiteral("-"));
             }
         }
@@ -368,6 +415,13 @@ void CodeEditor::lineNumberAreaPaintEvent(QPaintEvent* event)
         top = bottom;
         bottom = top + qRound(blockBoundingRect(block).height());
         ++blockNumber;
+    }
+
+    if (showGitMarkers && !block.isValid() && top <= event->rect().bottom()) {
+        const auto marker = m_gitLineKinds.constFind(blockCount());
+        if (marker != m_gitLineKinds.cend() && *marker == LineChangeKind::Deleted) {
+            paintDeletedMarker(top + fontMetrics().height() / 2.0);
+        }
     }
 }
 
@@ -407,6 +461,24 @@ void CodeEditor::setDiagnostics(const QVector<Diagnostic>& diagnostics)
     m_diagnostics = diagnostics;
     updateExtraSelections();
 }
+
+void CodeEditor::setGitLineChanges(const QVector<LineChange>& changes)
+{
+    if (m_gitLineChanges == changes) {
+        return;
+    }
+
+    m_gitLineChanges = changes;
+    m_gitLineKinds.clear();
+    for (const LineChange& change : changes) {
+        m_gitLineKinds.insert(change.line, change.kind);
+    }
+    if (m_lineNumberArea) {
+        m_lineNumberArea->update();
+    }
+}
+
+QVector<LineChange> CodeEditor::gitLineChanges() const { return m_gitLineChanges; }
 
 void CodeEditor::setLargeFileMode(bool enabled)
 {

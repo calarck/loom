@@ -469,6 +469,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     connect(markResolvedButton, &QToolButton::clicked, this, &GitPanel::markResolved);
 
     connect(m_service, &GitService::statusReady, this, &GitPanel::updateStatus);
+    connect(m_service, &GitService::fileAtHeadReady, this, &GitPanel::gutterBaseReady);
     connect(m_service, &GitService::branchesReady, this, &GitPanel::updateBranches);
     connect(m_service, &GitService::branchTreeReady, this, &GitPanel::updateBranchTree);
     connect(m_service, &GitService::logReady, this, &GitPanel::updateLog);
@@ -575,6 +576,7 @@ void GitPanel::setRepositoryRoot(const QString& root)
     m_service->setRepositoryRoot(root);
     refresh();
     watchRepositoryPaths();
+    emit statusUpdated();
 }
 
 void GitPanel::scheduleStatusRefresh()
@@ -583,6 +585,8 @@ void GitPanel::scheduleStatusRefresh()
         m_statusRefreshTimer->start();
     }
 }
+
+void GitPanel::requestGutterBase(const QString& path) { m_service->requestFileAtHead(path); }
 
 void GitPanel::watchRepositoryPaths()
 {
@@ -922,6 +926,7 @@ void GitPanel::updateStatus(const GitStatus& status)
     if (m_files.isEmpty()) {
         m_diff->setDiff(tr("Working tree clean."));
     }
+    emit statusUpdated();
 }
 
 QColor GitPanel::colorForKind(const QString& kind) const

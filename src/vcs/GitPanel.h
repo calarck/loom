@@ -5,6 +5,7 @@
 
 #include "vcs/GitService.h"
 
+#include <QByteArray>
 #include <QColor>
 #include <QHash>
 #include <QPointer>
@@ -50,6 +51,8 @@ public:
     /// Re-read the working tree status after edits. Debounced so a burst of
     /// saves or file system events results in a single `git status`.
     void scheduleStatusRefresh();
+    /// Read the HEAD copy of a file for editor line-change gutter markers.
+    void requestGutterBase(const QString& path);
 
     /// Branch selector shown in the tool window header, IntelliJ-style.
     QWidget* branchWidget() const;
@@ -66,6 +69,8 @@ signals:
     /// Show a full diff in the editor area.
     void openDiffRequested(const QString& title, const QString& diff);
     void branchChanged(const QString& branch);
+    void gutterBaseReady(const QString& path, bool inRepository, bool existsInHead, const QByteArray& data);
+    void statusUpdated();
 
 protected:
     void changeEvent(QEvent* event) override;

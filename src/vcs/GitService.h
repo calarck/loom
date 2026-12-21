@@ -102,6 +102,10 @@ public:
     /// `againstHead` (ignored when staged) compares the working tree against
     /// HEAD, so staged and unstaged edits are both visible.
     void requestDiff(const QString& path, bool staged = false, bool againstHead = false);
+    /// Load the blob for `path` at HEAD for editor gutter diffing. Emits
+    /// `fileAtHeadReady` with `inRepository` false when the path is outside
+    /// the repository; `existsInHead` is false for new/untracked files.
+    void requestFileAtHead(const QString& path);
     /// Load the commit list. An empty revision loads every ref ("--all"),
     /// otherwise only the given branch, remote branch or tag.
     void requestLog(int maxEntries = 100, const QString& revision = {});
@@ -138,6 +142,7 @@ public:
 signals:
     void statusReady(const GitStatus& status);
     void diffReady(const QString& path, const QString& diff);
+    void fileAtHeadReady(const QString& path, bool inRepository, bool existsInHead, const QByteArray& data);
     void logReady(const QVector<GitLogEntry>& entries);
     void branchesReady(const QStringList& branches, const QString& current);
     void branchTreeReady(const QVector<GitBranchRef>& refs);

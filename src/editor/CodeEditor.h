@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/EditorTypes.h"
+#include "core/LineChanges.h"
 
 #include <QHash>
 #include <QPair>
@@ -43,6 +44,8 @@ public:
     void showFindBar();
     void showReplaceBar();
     void setDiagnostics(const QVector<Diagnostic>& diagnostics);
+    void setGitLineChanges(const QVector<LineChange>& changes);
+    QVector<LineChange> gitLineChanges() const;
     void setLargeFileMode(bool enabled);
     bool isLargeFileMode() const;
     bool loadVirtualFile(const QString& path, QString* errorMessage = nullptr);
@@ -109,6 +112,8 @@ private:
     QTextBrowser* m_hoverText = nullptr;
     QVector<CompletionItem> m_completionItems;
     QVector<Diagnostic> m_diagnostics;
+    QVector<LineChange> m_gitLineChanges;
+    QHash<int, LineChangeKind> m_gitLineKinds;
     QSet<int> m_breakpoints;
     QVector<QPair<int, int>> m_foldRanges;
     QSet<int> m_collapsedFolds;

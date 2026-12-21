@@ -3,6 +3,7 @@
 
 #include "editor/EditorArea.h"
 
+#include "core/LineChanges.h"
 #include "editor/CodeEditor.h"
 #include "editor/EditorTabBar.h"
 #include "workbench/WelcomeWidget.h"
@@ -607,6 +608,14 @@ bool EditorArea::saveDocumentTo(CodeEditor* editor, const QString& path)
     } else {
         emit documentSaved(doc->path, editor->toPlainText());
     }
+    if (previousPath != doc->path) {
+        doc->gitBaseKnown = false;
+        doc->gitBaseText.clear();
+        updateGitGutter(*doc);
+        emit gitGutterRequested(doc->path);
+    } else {
+        updateGitGutter(*doc);
+    }
 
     emit statusMessage(tr("Saved %1").arg(doc->title));
     return true;
@@ -667,6 +676,44 @@ void EditorArea::refreshLanguageModes()
     for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
         it->editor->setLanguageForPath(it->path);
     }
+}
+
+void EditorArea::applyGitGutterBase(const QString& path, bool inRepository, bool existsInHead, const QByteArray& data)
+{
+    for (auto it = m_documents.begin(); it != m_documents.end(); ++it) {
+        if (it->path != path) {
+            continue;
+        }
+        OpenDocument& doc = it.value();
+        if (doc.largeFile || !doc.editor) {
+            return;
+        }
+        doc.gitBaseKnown = inRepository;
+        doc.gitBaseText = inRepository && existsInHead ? decodeFile(data).text : QString();
+        updateGitGutter(doc);
+        return;
+    }
+}
+
+void EditorArea::refreshGitGutters()
+{
+    for (auto it = m_documents.cbegin(); it != m_documents.cend(); ++it) {
+        if (!it->path.isEmpty() && !it->largeFile) {
+            emit gitGutterRequested(it->path);
+        }
+    }
+}
+
+void EditorArea::updateGitGutter(OpenDocument& document)
+{
+    if (!document.editor) {
+        return;
+    }
+    if (!document.gitBaseKnown || document.largeFile || document.path.isEmpty()) {
+        document.editor->setGitLineChanges({});
+        return;
+    }
+    document.editor->setGitLineChanges(computeLineChanges(document.gitBaseText, document.editor->toPlainText()));
 }
 
 void EditorArea::showWelcome(const QStringList& recentProjects)
@@ -783,9 +830,12 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
     doc.changeTimer->setSingleShot(true);
     doc.changeTimer->setInterval(150);
     connect(doc.changeTimer, &QTimer::timeout, this, [this, editor] {
-        const OpenDocument* current = documentFor(editor);
+        OpenDocument* current = documentFor(editor);
         if (current && !current->path.isEmpty() && !current->largeFile) {
             emit documentChanged(current->path, editor->toPlainText());
+        }
+        if (current && !current->largeFile) {
+            updateGitGutter(*current);
         }
     });
     m_documents.insert(editor, doc);
@@ -807,6 +857,7 @@ CodeEditor* EditorArea::createEditor(const QString& text, const QString& path, c
 
     if (!path.isEmpty() && !largeFile) {
         emit documentOpened(path, text);
+        emit gitGutterRequested(path);
     }
 
     return editor;
@@ -1078,6 +1129,7 @@ void EditorArea::reloadDocument(OpenDocument& doc, const QByteArray& data)
         editor->setLanguageForPath(doc.path);
     }
     updateTabTitle(editor);
+    updateGitGutter(doc);
 
     if (!doc.path.isEmpty() && !m_watcher->files().contains(doc.path)) {
         m_watcher->addPath(doc.path);

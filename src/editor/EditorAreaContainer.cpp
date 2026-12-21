@@ -202,6 +202,21 @@ void EditorAreaContainer::showWelcome(const QStringList& recentProjects)
     }
 }
 
+void EditorAreaContainer::applyGitGutterBase(const QString& path, bool inRepository, bool existsInHead,
+                                             const QByteArray& data)
+{
+    for (EditorArea* area : m_areas) {
+        area->applyGitGutterBase(path, inRepository, existsInHead, data);
+    }
+}
+
+void EditorAreaContainer::refreshGitGutters()
+{
+    for (EditorArea* area : m_areas) {
+        area->refreshGitGutters();
+    }
+}
+
 QStringList EditorAreaContainer::openPaths() const
 {
     QSet<QString> paths;
@@ -257,6 +272,7 @@ void EditorAreaContainer::connectArea(EditorArea* area)
     connect(area, &EditorArea::documentChanged, this, &EditorAreaContainer::documentChanged);
     connect(area, &EditorArea::documentSaved, this, &EditorAreaContainer::documentSaved);
     connect(area, &EditorArea::documentClosed, this, &EditorAreaContainer::documentClosed);
+    connect(area, &EditorArea::gitGutterRequested, this, &EditorAreaContainer::gitGutterRequested);
     connect(area, &EditorArea::breakpointToggled, this, &EditorAreaContainer::breakpointToggled);
     connect(area, &EditorArea::runFileRequested, this, &EditorAreaContainer::runFileRequested);
     connect(area, &EditorArea::debugFileRequested, this, &EditorAreaContainer::debugFileRequested);

@@ -45,6 +45,8 @@ public:
     void applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize);
     void refreshLanguageModes();
     void showWelcome(const QStringList& recentProjects);
+    void applyGitGutterBase(const QString& path, bool inRepository, bool existsInHead, const QByteArray& data);
+    void refreshGitGutters();
     QStringList openPaths() const;
     bool activatePath(const QString& path);
 
@@ -55,6 +57,7 @@ signals:
     void documentChanged(const QString& path, const QString& text);
     void documentSaved(const QString& path, const QString& text);
     void documentClosed(const QString& path);
+    void gitGutterRequested(const QString& path);
     void breakpointToggled(const QString& path, int line, bool enabled);
     void runFileRequested(const QString& path);
     void debugFileRequested(const QString& path);

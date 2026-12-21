@@ -322,6 +322,16 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
             m_gitPanel->scheduleStatusRefresh();
         }
     });
+    // Editor gutter markers compare each open editor against its HEAD blob.
+    connect(m_editorArea, &EditorAreaContainer::gitGutterRequested, this, [this](const QString& path) {
+        if (m_gitPanel) {
+            m_gitPanel->requestGutterBase(path);
+        }
+    });
+    if (m_gitPanel) {
+        connect(m_gitPanel, &GitPanel::gutterBaseReady, m_editorArea, &EditorAreaContainer::applyGitGutterBase);
+        connect(m_gitPanel, &GitPanel::statusUpdated, m_editorArea, &EditorAreaContainer::refreshGitGutters);
+    }
     connect(m_editorArea, &EditorAreaContainer::documentClosed, m_lspManager, &LspManager::documentClosed);
     connect(m_editorArea, &EditorAreaContainer::definitionRequested, this,
             [this](const QString&) { triggerNavigationChoice(); });

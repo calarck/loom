@@ -5,6 +5,8 @@
 
 #include "vcs/GitBranchModel.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 
 #include <algorithm>
@@ -31,6 +33,22 @@ QString statusKind(QChar index, QChar worktree)
         return QStringLiteral("Modified");
     }
     return QStringLiteral("Changed");
+}
+
+bool isInsideGitRepository(const QString& root)
+{
+    if (root.isEmpty()) {
+        return false;
+    }
+    QDir dir(QFileInfo(root).absoluteFilePath());
+    while (true) {
+        if (QFileInfo::exists(dir.filePath(QStringLiteral(".git")))) {
+            return true;
+        }
+        if (!dir.cdUp()) {
+            return false;
+        }
+    }
 }
 
 loom::GitStatus parseStatus(const QByteArray& output)
@@ -181,6 +199,31 @@ void GitService::requestDiff(const QString& path, bool staged, bool againstHead)
     enqueue(arguments, [this, path](int code, const QByteArray& output, const QByteArray& error) {
         emit diffReady(path, code == 0 ? QString::fromUtf8(output) : QString::fromUtf8(error));
     });
+}
+
+void GitService::requestFileAtHead(const QString& path)
+{
+    const QString absolutePath = QFileInfo(path).absoluteFilePath();
+    if (m_root.isEmpty() || !isInsideGitRepository(m_root)) {
+        emit fileAtHeadReady(path, false, false, {});
+        return;
+    }
+
+    const QString relative = QDir(m_root).relativeFilePath(absolutePath);
+    if (relative.isEmpty() || QDir::isAbsolutePath(relative) || relative == QStringLiteral("..") ||
+        relative.startsWith(QStringLiteral("../"))) {
+        emit fileAtHeadReady(path, false, false, {});
+        return;
+    }
+
+    QString gitPath = relative;
+    gitPath.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    // `HEAD:./` resolves relative to the current working directory, so this
+    // also works when the repository root is a subdirectory of the work tree.
+    enqueue({QStringLiteral("show"), QStringLiteral("HEAD:./") + gitPath},
+            [this, path](int code, const QByteArray& output, const QByteArray&) {
+                emit fileAtHeadReady(path, true, code == 0, code == 0 ? output : QByteArray());
+            });
 }
 
 void GitService::requestLog(int maxEntries, const QString& revision)

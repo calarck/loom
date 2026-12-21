@@ -9,6 +9,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QTemporaryDir>
@@ -48,6 +49,7 @@ private slots:
     void mergeCommitDiffs();
     void pushPreviewParsing();
     void stashes();
+    void fileAtHeadForGutter();
 
 private:
     QTemporaryDir m_dir;
@@ -561,6 +563,46 @@ void TestGitService::stashes()
     service.stashPop(stashes.first().ref);
     QTRY_VERIFY_WITH_TIMEOUT(finished && succeeded, 5000);
     QVERIFY(!git(m_dir.path(), {QStringLiteral("status"), QStringLiteral("--porcelain")}).trimmed().isEmpty());
+}
+
+void TestGitService::fileAtHeadForGutter()
+{
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+
+    struct HeadResult
+    {
+        bool inRepository = false;
+        bool exists = false;
+        QByteArray data;
+    };
+    QHash<QString, HeadResult> results;
+    connect(&service, &GitService::fileAtHeadReady, this,
+            [&results](const QString& path, bool inRepository, bool exists, const QByteArray& data) {
+                results.insert(path, HeadResult{inRepository, exists, data});
+            });
+
+    const QString tracked = m_dir.filePath(QStringLiteral("a.py"));
+    service.requestFileAtHead(tracked);
+    QTRY_VERIFY_WITH_TIMEOUT(results.contains(tracked), 5000);
+    QVERIFY(results.value(tracked).inRepository);
+    QVERIFY(results.value(tracked).exists);
+    QCOMPARE(results.value(tracked).data, QByteArray("print('a')\n"));
+
+    const QString missing = m_dir.filePath(QStringLiteral("missing.py"));
+    service.requestFileAtHead(missing);
+    QTRY_VERIFY_WITH_TIMEOUT(results.contains(missing), 5000);
+    QVERIFY(results.value(missing).inRepository);
+    QVERIFY(!results.value(missing).exists);
+    QVERIFY(results.value(missing).data.isEmpty());
+
+    QTemporaryDir outsideDir;
+    QVERIFY(outsideDir.isValid());
+    const QString outside = outsideDir.filePath(QStringLiteral("outside.py"));
+    service.requestFileAtHead(outside);
+    QTRY_VERIFY_WITH_TIMEOUT(results.contains(outside), 5000);
+    QVERIFY(!results.value(outside).inRepository);
+    QVERIFY(!results.value(outside).exists);
 }
 
 QTEST_GUILESS_MAIN(TestGitService)

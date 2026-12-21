@@ -146,6 +146,8 @@ add_library(loom_lib STATIC
     src/core/LanguageDetector.h
     src/core/LinkParser.cpp
     src/core/LinkParser.h
+    src/core/LineChanges.cpp
+    src/core/LineChanges.h
     src/core/LargeFileBuffer.cpp
     src/core/LargeFileBuffer.h
     src/core/NodeRuntime.cpp
@@ -493,6 +495,7 @@ endif()
 add_executable(loom_unit_tests
     tests/unit/test_archive.cpp
     tests/unit/test_language_detector.cpp
+    tests/unit/test_line_changes.cpp
     tests/unit/test_link_parser.cpp
     tests/unit/test_node_runtime.cpp
     tests/unit/test_settings.cpp
@@ -562,6 +565,13 @@ add_executable(loom_git_branch_widget_tests
 target_link_libraries(loom_git_branch_widget_tests PRIVATE loom_lib Qt6::Test)
 add_test(NAME loom_git_branch_widget_tests COMMAND loom_git_branch_widget_tests)
 set_tests_properties(loom_git_branch_widget_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
+
+add_executable(loom_git_gutter_tests
+    tests/ui/test_git_gutter.cpp
+)
+target_link_libraries(loom_git_gutter_tests PRIVATE loom_lib Qt6::Test)
+add_test(NAME loom_git_gutter_tests COMMAND loom_git_gutter_tests)
+set_tests_properties(loom_git_gutter_tests PROPERTIES ENVIRONMENT "${LOOM_TEST_PLATFORM_ENV}")
 
 add_executable(loom_node_debug_tests
     tests/ui/test_node_debug.cpp

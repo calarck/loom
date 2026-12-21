@@ -33,6 +33,8 @@ struct OpenDocument
     bool bom = false;
     qint64 diskModified = 0;
     QTimer* changeTimer = nullptr;
+    QString gitBaseText;
+    bool gitBaseKnown = false;
 };
 
 class EditorArea : public QTabWidget
@@ -71,6 +73,8 @@ public:
     void applyEditorSettings(const QString& fontFamily, int fontSize, int tabSize);
     void refreshLanguageModes();
     void showWelcome(const QStringList& recentProjects);
+    void applyGitGutterBase(const QString& path, bool inRepository, bool existsInHead, const QByteArray& data);
+    void refreshGitGutters();
 
 public slots:
     void closeTab(int index);
@@ -86,6 +90,7 @@ signals:
     void documentChanged(const QString& path, const QString& text);
     void documentSaved(const QString& path, const QString& text);
     void documentClosed(const QString& path);
+    void gitGutterRequested(const QString& path);
     void breakpointToggled(const QString& path, int line, bool enabled);
     void runFileRequested(const QString& path);
     void debugFileRequested(const QString& path);
@@ -110,6 +115,7 @@ private:
     void processPendingWatches();
     void handleExternalChange(const QString& path, const QByteArray& data);
     void reloadDocument(OpenDocument& document, const QByteArray& data);
+    void updateGitGutter(OpenDocument& document);
     static QByteArray readFileBytes(const QString& path, QString* errorMessage);
     static QByteArray hashBytes(const QByteArray& data);
 
