@@ -33,6 +33,8 @@
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace loom {
 
 SettingsDialog::SettingsDialog(ActionRegistry* registry, PluginManager* pluginManager, const QString& projectRoot,
@@ -410,17 +412,81 @@ QWidget* SettingsDialog::buildMcpPage()
     auto* page = new QWidget(this);
     auto* layout = new QFormLayout(page);
 
-    m_mcpEnabled = ui::checkBox(tr("Enable MCP server"), m_originalSettings.mcpEnabled, page);
-    layout->addRow(m_mcpEnabled);
+    m_mcpStatus = ui::label(tr("Stopped"), ui::LabelRole::Body, page);
+    layout->addRow(tr("Status"), m_mcpStatus);
 
     m_mcpPort = ui::spinBox(1024, 65535, m_originalSettings.mcpPort, page);
     layout->addRow(tr("Port"), m_mcpPort);
 
-    auto* hint = new QLabel(tr("Restart Loom to apply MCP changes."), page);
+    m_mcpToggle = ui::button(tr("Start MCP server"), ui::ButtonVariant::Primary, page);
+    m_mcpToggle->setEnabled(false);
+    layout->addRow(QString(), m_mcpToggle);
+
+    auto* hint =
+        new QLabel(tr("The server listens on 127.0.0.1 only. Port changes apply the next time it starts."), page);
     hint->setWordWrap(true);
     layout->addRow(QString(), hint);
 
+    connect(m_mcpToggle, &QPushButton::clicked, this, &SettingsDialog::toggleMcpServer);
+
     return page;
+}
+
+void SettingsDialog::setMcpController(McpStatusProvider statusProvider, McpToggleHandler toggleHandler)
+{
+    m_mcpStatusProvider = std::move(statusProvider);
+    m_mcpToggleHandler = std::move(toggleHandler);
+
+    if (m_mcpStatusProvider) {
+        const McpServerStatus status = m_mcpStatusProvider();
+        m_mcpOpenRunning = status.running;
+        m_mcpOpenPort = status.running ? int(status.port) : m_originalSettings.mcpPort;
+    } else {
+        m_mcpOpenRunning = m_originalSettings.mcpEnabled;
+        m_mcpOpenPort = m_originalSettings.mcpPort;
+    }
+    refreshMcpState();
+}
+
+void SettingsDialog::refreshMcpState()
+{
+    if (m_mcpStatusProvider) {
+        const McpServerStatus status = m_mcpStatusProvider();
+        m_mcpRunning = status.running;
+        m_mcpRunningPort = int(status.port);
+        if (m_mcpStatus) {
+            m_mcpStatus->setText(status.running ? tr("Running on 127.0.0.1:%1").arg(status.port) : tr("Stopped"));
+        }
+    } else {
+        m_mcpRunning = false;
+        m_mcpRunningPort = 0;
+        if (m_mcpStatus) {
+            m_mcpStatus->setText(tr("Stopped"));
+        }
+    }
+
+    if (m_mcpToggle) {
+        m_mcpToggle->setText(m_mcpRunning ? tr("Stop MCP server") : tr("Start MCP server"));
+        m_mcpToggle->setEnabled(static_cast<bool>(m_mcpToggleHandler));
+    }
+    if (m_mcpPort) {
+        m_mcpPort->setEnabled(!m_mcpRunning);
+    }
+}
+
+void SettingsDialog::toggleMcpServer()
+{
+    if (!m_mcpToggleHandler) {
+        return;
+    }
+
+    const bool start = !m_mcpRunning;
+    const int port = m_mcpPort ? m_mcpPort->value() : m_originalSettings.mcpPort;
+    QString error;
+    if (!m_mcpToggleHandler(start, port, &error)) {
+        QMessageBox::warning(this, tr("MCP Server"), error.isEmpty() ? tr("Could not start the MCP server.") : error);
+    }
+    refreshMcpState();
 }
 
 QWidget* SettingsDialog::buildUpdatesPage()
@@ -630,7 +696,7 @@ void SettingsDialog::accept()
     }
     settings.agentUseWorktree = m_agentWorktree->isChecked();
     settings.customAgentCommand = m_customAgent->text().trimmed();
-    settings.mcpEnabled = m_mcpEnabled->isChecked();
+    settings.mcpEnabled = m_mcpToggleHandler ? m_mcpRunning : m_originalSettings.mcpEnabled;
     settings.mcpPort = m_mcpPort->value();
     settings.updateUrl = m_updateUrl->text().trimmed();
     settings.keymap = m_keymapPreset->currentData().toString();
@@ -674,6 +740,24 @@ void SettingsDialog::accept()
 void SettingsDialog::reject()
 {
     m_registry->applyKeymap(m_originalSettings.keymap, m_originalSettings.keyOverrides);
+
+    if (m_mcpToggleHandler) {
+        const bool portChanged = m_mcpRunning && m_mcpRunningPort != m_mcpOpenPort;
+        if (m_mcpRunning != m_mcpOpenRunning || portChanged) {
+            if (!m_mcpOpenRunning) {
+                QString error;
+                m_mcpToggleHandler(false, m_mcpOpenPort, &error);
+            } else {
+                if (m_mcpRunning) {
+                    QString error;
+                    m_mcpToggleHandler(false, m_mcpOpenPort, &error);
+                }
+                QString error;
+                m_mcpToggleHandler(true, m_mcpOpenPort, &error);
+            }
+        }
+    }
+
     QDialog::reject();
 }
 

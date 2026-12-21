@@ -93,8 +93,8 @@ private:
     void requestPush();
     void generateCommitMessage();
     void openCommitMessageSettings();
-    void startCommitMessageGeneration(const QString& context);
-    void stopCommitMessageGeneration();
+    void startCommitMessageGeneration(const QString& context, int generation);
+    void stopCommitMessageGeneration(bool updateUi = true);
     void updateCommitMessageModelLabel();
     void updateGenerateButton();
     void rollbackSelected();
@@ -159,6 +159,7 @@ private:
     QString m_aiBuffer;
     QString m_aiContext;
     int m_aiGeneration = 0;
+    bool m_aiGenerating = false;
     QVector<GitFileStatus> m_files;
     QVector<GitLogEntry> m_logEntries;
     QVector<GitBranchRef> m_branchRefs;

@@ -2246,6 +2246,29 @@ void TestEditorArea::gitCommitTreeShowsChanges()
     QVERIFY(!aiButton->isEnabled());
     panel.setRestricted(false);
     QVERIFY(aiButton->isEnabled());
+
+    // Starting generation turns the AI action into a stop button, and clicking
+    // it again aborts the pending generation instead of starting a new one.
+    auto* statusLabel = panel.findChild<QLabel*>(QStringLiteral("commitMessageStatusLabel"));
+    QVERIFY(statusLabel != nullptr);
+    const qint64 aiIconKey = aiButton->icon().cacheKey();
+    aiButton->click();
+    QVERIFY(aiButton->isEnabled());
+    QCOMPARE(aiButton->toolTip(), QStringLiteral("Stop Commit Message Generation"));
+    const qint64 stopIconKey = aiButton->icon().cacheKey();
+    QVERIFY(stopIconKey != aiIconKey);
+
+    aiButton->click();
+    QVERIFY(aiButton->isEnabled());
+    QCOMPARE(aiButton->toolTip(), QStringLiteral("Generate Commit Message with AI"));
+    QVERIFY(aiButton->icon().cacheKey() != stopIconKey);
+    QCOMPARE(statusLabel->text(), QStringLiteral("Commit message generation stopped"));
+
+    // A diff command still in flight must not restart generation after stop.
+    QTest::qWait(300);
+    QCOMPARE(statusLabel->text(), QStringLiteral("Commit message generation stopped"));
+    QCOMPARE(aiButton->toolTip(), QStringLiteral("Generate Commit Message with AI"));
+
     SettingsService::instance().setSettings(savedSettings);
 }
 

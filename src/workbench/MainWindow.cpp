@@ -16,6 +16,7 @@
 #include "lsp/LspManager.h"
 #include "mcp/McpHttpServer.h"
 #include "mcp/McpServer.h"
+#include "mcp/McpService.h"
 #include "notifications/NotificationService.h"
 #include "notifications/NotificationsPanel.h"
 #include "plugin/PluginManager.h"
@@ -2123,8 +2124,8 @@ void MainWindow::openFolderPath(const QString& dir)
     if (m_searchPanel) {
         m_searchPanel->setProjectRoot(dir);
     }
-    if (m_mcpServer) {
-        m_mcpServer->setWorkspaceRoot(dir);
+    if (m_mcpService) {
+        m_mcpService->server()->setWorkspaceRoot(dir);
     }
     if (m_pluginManager) {
         m_pluginManager->setProjectRoot(dir);
@@ -2247,6 +2248,18 @@ void MainWindow::openSettings(int category)
         SettingsService::instance().settings().lspServerOverrides.value(QStringLiteral("java"));
 
     SettingsDialog dialog(m_actionRegistry, m_pluginManager, m_projectRoot, this);
+    dialog.setMcpController(
+        [this] {
+            return SettingsDialog::McpServerStatus{m_mcpService && m_mcpService->isRunning(),
+                                                   m_mcpService ? m_mcpService->port() : quint16(0)};
+        },
+        [this](bool start, int port, QString* error) {
+            if (start) {
+                return startMcpServer(port, error);
+            }
+            stopMcpServer();
+            return true;
+        });
     dialog.selectCategory(category);
     if (dialog.exec() != QDialog::Accepted) {
         return;
@@ -2377,51 +2390,80 @@ void MainWindow::setupMcpServer()
         return;
     }
 
-    m_mcpServer = new McpServer(this);
-    m_mcpServer->setWorkspaceRoot(m_projectRoot);
-    registerIdeTools();
-
-    m_mcpHttpServer = new McpHttpServer(m_mcpServer, this);
-
     QString error;
-    bool listening = false;
-    const int startPort = qBound(1024, settings.mcpPort, 65535);
-    for (int port = startPort; port < startPort + 10 && port <= 65535 && !listening; ++port) {
-        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, quint16(port), &error);
-    }
-    if (!listening) {
-        listening = m_mcpHttpServer->listen(QHostAddress::LocalHost, 0, &error);
-    }
-    if (!listening) {
+    if (!startMcpServer(settings.mcpPort, &error)) {
         qWarning() << "MCP HTTP server failed:" << error;
-        return;
+    }
+}
+
+bool MainWindow::startMcpServer(int preferredPort, QString* errorMessage)
+{
+    if (!m_startServices) {
+        if (errorMessage) {
+            *errorMessage = tr("MCP server is disabled in this window.");
+        }
+        return false;
     }
 
-    if (!m_mcpHttpServer->publishDiscovery(&error)) {
-        qWarning() << "MCP discovery failed:" << error;
+    if (!m_mcpService) {
+        m_mcpService = new McpService(this);
+        registerIdeTools();
+    }
+    if (m_mcpService->isRunning()) {
+        return true;
     }
 
-    connect(&NotificationService::instance(), &NotificationService::changed, this, [this] {
-        if (!m_mcpHttpServer) {
-            return;
+    const int configuredPort = preferredPort > 0 ? preferredPort : SettingsService::instance().settings().mcpPort;
+    const quint16 port = quint16(qBound(1024, configuredPort, 65535));
+    QString error;
+    if (!m_mcpService->start(m_projectRoot, port, &error)) {
+        if (errorMessage) {
+            *errorMessage = error;
         }
-        const QVector<Notification> history = NotificationService::instance().history();
-        if (history.isEmpty()) {
-            return;
-        }
-        const Notification& notification = history.first();
-        m_mcpHttpServer->broadcastNotification(
-            QJsonObject{{QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
-                        {QStringLiteral("method"), QStringLiteral("notifications/message")},
-                        {QStringLiteral("params"), QJsonObject{{QStringLiteral("level"), notification.severity},
-                                                               {QStringLiteral("logger"), notification.title},
-                                                               {QStringLiteral("data"), notification.message}}}});
-    });
+        return false;
+    }
+
+    if (!m_mcpNotificationConnection) {
+        m_mcpNotificationConnection =
+            connect(&NotificationService::instance(), &NotificationService::changed, this, [this] {
+                if (!m_mcpService) {
+                    return;
+                }
+                McpHttpServer* httpServer = m_mcpService->httpServer();
+                if (!httpServer) {
+                    return;
+                }
+                const QVector<Notification> history = NotificationService::instance().history();
+                if (history.isEmpty()) {
+                    return;
+                }
+                const Notification& notification = history.first();
+                httpServer->broadcastNotification(QJsonObject{
+                    {QStringLiteral("jsonrpc"), QStringLiteral("2.0")},
+                    {QStringLiteral("method"), QStringLiteral("notifications/message")},
+                    {QStringLiteral("params"), QJsonObject{{QStringLiteral("level"), notification.severity},
+                                                           {QStringLiteral("logger"), notification.title},
+                                                           {QStringLiteral("data"), notification.message}}}});
+            });
+    }
+    return true;
+}
+
+void MainWindow::stopMcpServer()
+{
+    if (m_mcpNotificationConnection) {
+        QObject::disconnect(m_mcpNotificationConnection);
+        m_mcpNotificationConnection = QMetaObject::Connection();
+    }
+    if (m_mcpService) {
+        m_mcpService->stop();
+    }
 }
 
 void MainWindow::registerIdeTools()
 {
-    if (!m_mcpServer) {
+    McpServer* server = m_mcpService ? m_mcpService->server() : nullptr;
+    if (!server) {
         return;
     }
 
@@ -2463,7 +2505,7 @@ void MainWindow::registerIdeTools()
         return lines.join(QLatin1Char('\n'));
     };
 
-    m_mcpServer->registerTool(
+    server->registerTool(
         QStringLiteral("get_current_file"), QStringLiteral("Return the active editor path and optionally its text."),
         schema(QJsonObject{{QStringLiteral("includeContent"),
                             property(QStringLiteral("boolean"), QStringLiteral("Include the file text"))}}),
@@ -2481,17 +2523,17 @@ void MainWindow::registerIdeTools()
             return result;
         });
 
-    m_mcpServer->registerTool(QStringLiteral("get_all_open_file_paths"),
-                              QStringLiteral("List every file open in the editor."), schema({}),
-                              [this](const QJsonObject&, bool* isError) {
-                                  if (!m_editorArea) {
-                                      *isError = true;
-                                      return QStringLiteral("No editor area");
-                                  }
-                                  return m_editorArea->openPaths().join(QLatin1Char('\n'));
-                              });
+    server->registerTool(QStringLiteral("get_all_open_file_paths"),
+                         QStringLiteral("List every file open in the editor."), schema({}),
+                         [this](const QJsonObject&, bool* isError) {
+                             if (!m_editorArea) {
+                                 *isError = true;
+                                 return QStringLiteral("No editor area");
+                             }
+                             return m_editorArea->openPaths().join(QLatin1Char('\n'));
+                         });
 
-    m_mcpServer->registerTool(
+    server->registerTool(
         QStringLiteral("open_file_in_editor"),
         QStringLiteral("Open a file in the editor at a 1-based line and column."),
         schema(
@@ -2516,7 +2558,7 @@ void MainWindow::registerIdeTools()
             return QStringLiteral("Opened %1").arg(path);
         });
 
-    m_mcpServer->registerTool(
+    server->registerTool(
         QStringLiteral("get_file_problems"), QStringLiteral("Return diagnostics for one file."),
         schema(QJsonObject{{QStringLiteral("path"), property(QStringLiteral("string"), QStringLiteral("File path"))}},
                QJsonArray{QStringLiteral("path")}),
@@ -2525,19 +2567,18 @@ void MainWindow::registerIdeTools()
                 m_diagnostics.value(normalizePath(arguments.value(QStringLiteral("path")).toString())));
         });
 
-    m_mcpServer->registerTool(QStringLiteral("get_project_problems"),
-                              QStringLiteral("Return diagnostics for every file."), schema({}),
-                              [this, formatProblems](const QJsonObject&, bool*) {
-                                  QStringList all;
-                                  for (auto it = m_diagnostics.cbegin(); it != m_diagnostics.cend(); ++it) {
-                                      if (it.value().isEmpty()) {
-                                          continue;
-                                      }
-                                      all.append(QStringLiteral("== %1 ==").arg(it.key()));
-                                      all.append(formatProblems(it.value()));
-                                  }
-                                  return all.isEmpty() ? QStringLiteral("No problems") : all.join(QLatin1Char('\n'));
-                              });
+    server->registerTool(QStringLiteral("get_project_problems"), QStringLiteral("Return diagnostics for every file."),
+                         schema({}), [this, formatProblems](const QJsonObject&, bool*) {
+                             QStringList all;
+                             for (auto it = m_diagnostics.cbegin(); it != m_diagnostics.cend(); ++it) {
+                                 if (it.value().isEmpty()) {
+                                     continue;
+                                 }
+                                 all.append(QStringLiteral("== %1 ==").arg(it.key()));
+                                 all.append(formatProblems(it.value()));
+                             }
+                             return all.isEmpty() ? QStringLiteral("No problems") : all.join(QLatin1Char('\n'));
+                         });
 }
 
 void MainWindow::showAbout()

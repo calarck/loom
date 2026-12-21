@@ -3,10 +3,13 @@
 
 #include "mcp/McpHttpServer.h"
 #include "mcp/McpServer.h"
+#include "mcp/McpService.h"
 
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -22,6 +25,7 @@ class TestMcpHttp : public QObject
 private slots:
     void httpRoundTrip();
     void sseNotifications();
+    void serviceStartStop();
 };
 
 namespace {
@@ -185,6 +189,35 @@ void TestMcpHttp::sseNotifications()
 
     socket.close();
     server.close();
+}
+
+void TestMcpHttp::serviceStartStop()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    QStandardPaths::setTestModeEnabled(true);
+    const auto restoreTestMode = qScopeGuard([] { QStandardPaths::setTestModeEnabled(false); });
+
+    McpService service;
+    QVERIFY(!service.isRunning());
+
+    QString error;
+    QVERIFY2(service.start(dir.path(), 0, &error), qPrintable(error));
+    QVERIFY(service.isRunning());
+    QVERIFY(service.port() > 0);
+
+    const quint16 firstPort = service.port();
+    QVERIFY(service.start(dir.path(), 0, &error));
+    QCOMPARE(service.port(), firstPort);
+
+    service.stop();
+    QVERIFY(!service.isRunning());
+    QCOMPARE(service.port(), quint16(0));
+
+    QVERIFY2(service.start(dir.path(), 0, &error), qPrintable(error));
+    QVERIFY(service.isRunning());
+    service.stop();
 }
 
 QTEST_GUILESS_MAIN(TestMcpHttp)

@@ -1585,6 +1585,11 @@ Trusting enables AI agents, terminal commands, build scripts and plugin code. Re
         <source>Manage Plugins...</source>
         <translation>管理插件...</translation>
     </message>
+    <message>
+        <location filename="../../src/workbench/MainWindow.cpp" line="2401" />
+        <source>MCP server is disabled in this window.</source>
+        <translation>此窗口中已禁用 MCP 服务器。</translation>
+    </message>
 </context>
 <context>
     <name>loom::NotificationsPanel</name>
@@ -1916,19 +1921,49 @@ Trusting enables AI agents, terminal commands, build scripts and plugin code. Re
         <translation type="unfinished" />
     </message>
     <message>
-        <location filename="../../src/workbench/SettingsDialog.cpp" line="179" />
-        <source>Enable MCP server</source>
-        <translation type="unfinished" />
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="411" />
+        <source>Stopped</source>
+        <translation>已停止</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/SettingsDialog.cpp" line="186" />
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="412" />
+        <source>Status</source>
+        <translation>状态</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="415" />
         <source>Port</source>
-        <translation type="unfinished" />
+        <translation>端口</translation>
     </message>
     <message>
-        <location filename="../../src/workbench/SettingsDialog.cpp" line="188" />
-        <source>Restart Loom to apply MCP changes.</source>
-        <translation type="unfinished" />
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="418" />
+        <source>Start MCP server</source>
+        <translation>启动 MCP 服务器</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="422" />
+        <source>The server listens on 127.0.0.1 only. Port changes apply the next time it starts.</source>
+        <translation>服务器仅监听 127.0.0.1。端口修改会在下次启动时生效。</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="459" />
+        <source>Running on 127.0.0.1:%1</source>
+        <translation>运行中：127.0.0.1:%1</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="466" />
+        <source>Stop MCP server</source>
+        <translation>停止 MCP 服务器</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="490" />
+        <source>MCP Server</source>
+        <translation>MCP 服务器</translation>
+    </message>
+    <message>
+        <location filename="../../src/workbench/SettingsDialog.cpp" line="492" />
+        <source>Could not start the MCP server.</source>
+        <translation>无法启动 MCP 服务器。</translation>
     </message>
     <message>
         <location filename="../../src/workbench/SettingsDialog.cpp" line="203" />

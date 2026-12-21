@@ -8,6 +8,8 @@
 #include <QDialog>
 #include <QHash>
 
+#include <functional>
+
 class QComboBox;
 class QCheckBox;
 class QFontComboBox;
@@ -47,7 +49,17 @@ public:
         PluginsCategory,
     };
 
+    struct McpServerStatus
+    {
+        bool running = false;
+        quint16 port = 0;
+    };
+
+    using McpStatusProvider = std::function<McpServerStatus()>;
+    using McpToggleHandler = std::function<bool(bool start, int port, QString* errorMessage)>;
+
     void selectCategory(int index);
+    void setMcpController(McpStatusProvider statusProvider, McpToggleHandler toggleHandler);
 
 protected:
     void accept() override;
@@ -65,6 +77,8 @@ private:
     QWidget* buildPluginsPage();
     void refreshShortcutTree();
     void changeShortcut();
+    void refreshMcpState();
+    void toggleMcpServer();
 
     ActionRegistry* m_registry = nullptr;
     PluginManager* m_pluginManager = nullptr;
@@ -95,8 +109,15 @@ private:
     QPlainTextEdit* m_lspInstallOutput = nullptr;
     QCheckBox* m_agentWorktree = nullptr;
     QLineEdit* m_customAgent = nullptr;
-    QCheckBox* m_mcpEnabled = nullptr;
+    QLabel* m_mcpStatus = nullptr;
     QSpinBox* m_mcpPort = nullptr;
+    QPushButton* m_mcpToggle = nullptr;
+    McpStatusProvider m_mcpStatusProvider;
+    McpToggleHandler m_mcpToggleHandler;
+    bool m_mcpRunning = false;
+    bool m_mcpOpenRunning = false;
+    int m_mcpRunningPort = 0;
+    int m_mcpOpenPort = 0;
     QLineEdit* m_updateUrl = nullptr;
     QComboBox* m_keymapPreset = nullptr;
     QTreeWidget* m_shortcutTree = nullptr;

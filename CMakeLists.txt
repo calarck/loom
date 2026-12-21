@@ -205,6 +205,8 @@ add_library(loom_lib STATIC
     src/mcp/McpServer.h
     src/mcp/McpHttpServer.cpp
     src/mcp/McpHttpServer.h
+    src/mcp/McpService.cpp
+    src/mcp/McpService.h
     src/mcp/McpStdioBridge.cpp
     src/mcp/McpStdioBridge.h
     src/mcp/McpWorkspace.cpp

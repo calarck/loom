@@ -247,6 +247,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     messageLayout->addLayout(commitRow);
 
     m_messageLabel = ui::label({}, ui::LabelRole::Hint, messageArea);
+    m_messageLabel->setObjectName(QStringLiteral("commitMessageStatusLabel"));
     m_messageLabel->setWordWrap(true);
     messageLayout->addWidget(m_messageLabel);
 
@@ -524,7 +525,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     });
 }
 
-GitPanel::~GitPanel() { stopCommitMessageGeneration(); }
+GitPanel::~GitPanel() { stopCommitMessageGeneration(false); }
 
 void GitPanel::setProjectRoot(const QString& root)
 {
@@ -1172,8 +1173,12 @@ void GitPanel::updateGenerateButton()
     }
 
     const bool hasModel = !SettingsService::instance().settings().commitMessageModel.isEmpty();
-    m_aiMessageButton->setEnabled(!m_restricted && hasModel && !checkedPaths().isEmpty());
-    if (m_restricted) {
+    const QString iconName = m_aiGenerating ? QStringLiteral("stop") : QStringLiteral("ai");
+    m_aiMessageButton->setIcon(IconRegistry::instance().icon(iconName));
+    m_aiMessageButton->setEnabled(m_aiGenerating || (!m_restricted && hasModel && !checkedPaths().isEmpty()));
+    if (m_aiGenerating) {
+        m_aiMessageButton->setToolTip(tr("Stop Commit Message Generation"));
+    } else if (m_restricted) {
         m_aiMessageButton->setToolTip(tr("Trust the project to use AI agents"));
     } else if (!hasModel) {
         m_aiMessageButton->setToolTip(tr("Configure a commit message model first"));
@@ -1211,6 +1216,12 @@ void GitPanel::updateCommitMessageModelLabel()
 
 void GitPanel::generateCommitMessage()
 {
+    if (m_aiGenerating) {
+        stopCommitMessageGeneration();
+        m_messageLabel->setText(tr("Commit message generation stopped"));
+        return;
+    }
+
     const QStringList paths = checkedPaths();
     if (paths.isEmpty()) {
         m_messageLabel->setText(tr("Select at least one file"));
@@ -1230,7 +1241,15 @@ void GitPanel::generateCommitMessage()
         }
     }
 
-    const auto startGeneration = [this, untracked](const QString& diff) {
+    const int generation = ++m_aiGeneration;
+    m_aiGenerating = true;
+    m_aiBuffer.clear();
+    updateGenerateButton();
+
+    const auto startGeneration = [this, untracked, generation](const QString& diff) {
+        if (generation != m_aiGeneration) {
+            return;
+        }
         QString context = diff;
         for (const QString& path : untracked) {
             QFile file(m_service->repositoryRoot() + QLatin1Char('/') + path);
@@ -1243,10 +1262,11 @@ void GitPanel::generateCommitMessage()
 
         if (context.trimmed().isEmpty()) {
             m_messageLabel->setText(tr("No changes to describe"));
+            stopCommitMessageGeneration();
             return;
         }
 
-        startCommitMessageGeneration(context);
+        startCommitMessageGeneration(context, generation);
     };
 
     if (tracked.isEmpty()) {
@@ -1256,23 +1276,26 @@ void GitPanel::generateCommitMessage()
 
     QStringList arguments{QStringLiteral("diff"), QStringLiteral("HEAD"), QStringLiteral("--")};
     arguments.append(tracked);
-    m_service->runCommand(arguments,
-                          [this, startGeneration](int code, const QByteArray& output, const QByteArray& error) {
-                              if (code != 0) {
-                                  m_messageLabel->setText(QString::fromUtf8(error).trimmed());
-                                  return;
-                              }
-                              startGeneration(QString::fromUtf8(output));
-                          });
+    m_service->runCommand(
+        arguments, [this, startGeneration, generation](int code, const QByteArray& output, const QByteArray& error) {
+            if (generation != m_aiGeneration) {
+                return;
+            }
+            if (code != 0) {
+                m_messageLabel->setText(QString::fromUtf8(error).trimmed());
+                stopCommitMessageGeneration();
+                return;
+            }
+            startGeneration(QString::fromUtf8(output));
+        });
 }
 
-void GitPanel::startCommitMessageGeneration(const QString& context)
+void GitPanel::startCommitMessageGeneration(const QString& context, int generation)
 {
-    stopCommitMessageGeneration();
-
     const Settings& settings = SettingsService::instance().settings();
     if (settings.commitMessageModel.isEmpty()) {
         m_messageLabel->setText(tr("Configure a commit message model first"));
+        stopCommitMessageGeneration();
         return;
     }
 
@@ -1286,13 +1309,13 @@ void GitPanel::startCommitMessageGeneration(const QString& context)
     }
     if (configs.isEmpty()) {
         m_messageLabel->setText(tr("No ACP agent available"));
+        stopCommitMessageGeneration();
         return;
     }
 
     AcpAgentConfig config = configs.at(index);
     config.workingDirectory = m_service->repositoryRoot().isEmpty() ? m_projectRoot : m_service->repositoryRoot();
 
-    const int generation = ++m_aiGeneration;
     m_aiContext = context;
     m_aiBuffer.clear();
     m_aiClient = new AcpClient(this);
@@ -1331,7 +1354,10 @@ void GitPanel::startCommitMessageGeneration(const QString& context)
         m_messageLabel->setText(tr("Commit message generated"));
     });
     connect(m_aiClient, &AcpClient::permissionRequested, this,
-            [this](const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options) {
+            [this, generation](const QJsonValue& requestId, const QJsonObject& toolCall, const QJsonArray& options) {
+                if (generation != m_aiGeneration) {
+                    return;
+                }
                 // Generation must not touch the project, so deny any tool request.
                 QString optionId;
                 for (const QJsonValue& value : options) {
@@ -1359,7 +1385,8 @@ void GitPanel::startCommitMessageGeneration(const QString& context)
                 }
             });
     connect(m_aiClient, &AcpClient::stateChanged, this, [this, generation](const QString& state) {
-        if (generation == m_aiGeneration && state == QStringLiteral("error")) {
+        if (generation == m_aiGeneration && (state == QStringLiteral("error") || state == QStringLiteral("stopped"))) {
+            stopCommitMessageGeneration();
             m_messageLabel->setText(tr("The agent stopped unexpectedly"));
         }
     });
@@ -1379,13 +1406,17 @@ void GitPanel::startCommitMessageGeneration(const QString& context)
     m_messageLabel->setText(tr("Starting %1...").arg(config.name));
 }
 
-void GitPanel::stopCommitMessageGeneration()
+void GitPanel::stopCommitMessageGeneration(bool updateUi)
 {
     ++m_aiGeneration;
+    m_aiGenerating = false;
     if (m_aiClient) {
         m_aiClient->stop();
         m_aiClient->deleteLater();
         m_aiClient = nullptr;
+    }
+    if (updateUi) {
+        updateGenerateButton();
     }
 }
 
