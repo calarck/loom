@@ -146,6 +146,8 @@ private:
     void updateStripeState();
     void updateDockCollapseState();
     void updateLeftDockCollapseState();
+    void restoreLeftDockChrome();
+    void expandCollapsedLeftDock(int width);
     void setBottomToolWindowCollapsed(bool collapsed);
     void updateBottomToggle();
     void toggleMaximizeToolWindow(QStackedWidget* area, QWidget* panel, ToolWindowHeader* header);
@@ -260,6 +262,8 @@ private:
     bool m_leftDockCollapsed = false;
     QList<int> m_savedLeftDockSizes;
     QList<int> m_savedMainSizesForLeft;
+    QStackedWidget* m_lastLeftArea = nullptr;
+    QWidget* m_lastLeftPanel = nullptr;
     QWidget* m_titleBar = nullptr;
     QLabel* m_titleLabel = nullptr;
     QToolButton* m_minimizeButton = nullptr;

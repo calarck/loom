@@ -28,6 +28,7 @@
 #include "workbench/components/Ui.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -46,6 +47,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -123,6 +125,7 @@ private slots:
     void toolWindowHeaderActions();
     void rightDockCollapses();
     void leftDockCollapses();
+    void collapsedProjectPanelResizableByDrag();
     void bottomToolWindowCollapses();
     void bottomToolWindowSeparatorSpansWidth();
     void toolWindowMove();
@@ -1360,6 +1363,69 @@ void TestEditorArea::leftDockCollapses()
     const QList<int> restored = mainSplitter->sizes();
     QVERIFY(qAbs(restored.at(0) - expanded.at(0)) <= 2);
     QVERIFY(qAbs(restored.at(1) - expanded.at(1)) <= 2);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::collapsedProjectPanelResizableByDrag()
+{
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    service.setSettings(Settings{});
+
+    MainWindow window(false);
+    window.show();
+    QTest::qWait(100);
+
+    auto* mainSplitter = window.findChild<QSplitter*>(QStringLiteral("mainSplitter"));
+    auto* projectButton = window.findChild<QToolButton*>(QStringLiteral("projectStripeButton"));
+    auto* projectPanel = window.findChild<QWidget*>(QStringLiteral("projectPanel"));
+    QVERIFY(mainSplitter != nullptr);
+    QVERIFY(projectButton != nullptr);
+    QVERIFY(projectPanel != nullptr);
+
+    projectButton->click();
+    QTest::qWait(50);
+    const QList<int> collapsed = mainSplitter->sizes();
+    QVERIFY2(collapsed.at(0) <= 30, qPrintable(QStringLiteral("collapsed left=%1").arg(collapsed.at(0))));
+    QVERIFY(!projectPanel->isVisible());
+
+    auto dragHandle = [mainSplitter](int dx) {
+        QWidget* handle = mainSplitter->handle(1);
+        const QPoint start = handle->rect().center();
+        const QPoint middle = start + QPoint(dx / 2, 0);
+        const QPoint end = start + QPoint(dx, 0);
+        const QPointF startGlobal = handle->mapToGlobal(start);
+        const QPointF middleGlobal = handle->mapToGlobal(middle);
+        const QPointF endGlobal = handle->mapToGlobal(end);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(start), startGlobal, Qt::LeftButton, Qt::LeftButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(handle, &press);
+        QMouseEvent move(QEvent::MouseMove, QPointF(middle), middleGlobal, Qt::NoButton, Qt::LeftButton,
+                         Qt::NoModifier);
+        QApplication::sendEvent(handle, &move);
+        QMouseEvent moveEnd(QEvent::MouseMove, QPointF(end), endGlobal, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &moveEnd);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(end), endGlobal, Qt::LeftButton, Qt::NoButton,
+                            Qt::NoModifier);
+        QApplication::sendEvent(handle, &release);
+        QCoreApplication::processEvents();
+    };
+
+    dragHandle(120);
+    const QList<int> expanded = mainSplitter->sizes();
+    QVERIFY2(expanded.at(0) > collapsed.at(0) + 40,
+             qPrintable(QStringLiteral("dragged left=%1 collapsed=%2").arg(expanded.at(0)).arg(collapsed.at(0))));
+    QVERIFY(projectPanel->isVisible());
+    QVERIFY(expanded.at(1) < collapsed.at(1));
+
+    dragHandle(60);
+    const QList<int> resized = mainSplitter->sizes();
+    QVERIFY2(resized.at(0) > expanded.at(0) + 20,
+             qPrintable(QStringLiteral("resized left=%1 expanded=%2").arg(resized.at(0)).arg(expanded.at(0))));
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

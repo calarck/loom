@@ -110,6 +110,10 @@ namespace {
 
 constexpr int kBottomToolWindowMinHeight = 96;
 constexpr int kRightStripeWidth = 32;
+constexpr int kLeftStripeMinWidth = 40;
+constexpr int kLeftStripeMaxWidth = 96;
+constexpr int kCollapsedLeftStripeWidth = 28;
+constexpr int kCollapsedLeftDockWidth = kCollapsedLeftStripeWidth + 1;
 
 int bottomToolWindowDefaultHeight(int availableHeight) { return qMax(kBottomToolWindowMinHeight, availableHeight / 5); }
 
@@ -1604,6 +1608,18 @@ void MainWindow::createCentralArea()
     m_mainSplitter->addWidget(right);
 
     m_mainSplitter->setSizes({280, 900, 360});
+    // Extra window width belongs to the editor; side docks keep their width.
+    m_mainSplitter->setStretchFactor(1, 1);
+    connect(m_mainSplitter, &QSplitter::splitterMoved, this, [this](int, int) {
+        if (!m_leftDockCollapsed) {
+            return;
+        }
+        const QList<int> sizes = m_mainSplitter->sizes();
+        if (sizes.size() != 3 || sizes.at(0) <= kCollapsedLeftDockWidth) {
+            return;
+        }
+        expandCollapsedLeftDock(sizes.at(0));
+    });
     // The pages have tall minimum size hints (the Git panel alone asks for
     // ~194px). An explicit minimum lets the dock start at a fifth of the
     // window instead of being forced open; it can still be dragged.
@@ -1634,6 +1650,8 @@ void MainWindow::createCentralArea()
     root->addWidget(m_mainSplitter, 1);
 
     setupSideToolWindows();
+    m_lastLeftArea = m_leftTopArea;
+    m_lastLeftPanel = m_projectPanel;
 
     const auto handleToolWindowDrop = [this](const QString& id, const QString& anchor, const QString& source) {
         if (source == QStringLiteral("bottom")) {
@@ -3746,6 +3764,10 @@ void MainWindow::toggleToolWindow(const QString& id)
             entry->area->hide();
         } else {
             entry->area->setCurrentWidget(entry->panel);
+            if (entry->area == m_leftTopArea || entry->area == m_leftBottomArea) {
+                m_lastLeftArea = entry->area;
+                m_lastLeftPanel = entry->panel;
+            }
             Motion::fadeIn(entry->area, Motion::Duration::Fast);
         }
     }
@@ -3809,6 +3831,10 @@ void MainWindow::moveToolWindow(const QString& id, const QString& anchor)
             ensureStripeButton(*entry, anchor);
         }
         targetArea->setCurrentWidget(entry->panel);
+        if (targetArea == m_leftTopArea || targetArea == m_leftBottomArea) {
+            m_lastLeftArea = targetArea;
+            m_lastLeftPanel = entry->panel;
+        }
         Motion::fadeIn(targetArea, Motion::Duration::Fast);
     } else {
         entry->area = nullptr;
@@ -4322,6 +4348,10 @@ void MainWindow::showToolWindow(QWidget* page)
         const int index = area->indexOf(page);
         if (index >= 0) {
             area->setCurrentWidget(page);
+            if (area == m_leftTopArea || area == m_leftBottomArea) {
+                m_lastLeftArea = area;
+                m_lastLeftPanel = page;
+            }
             area->show();
             updateStripeState();
             return;
@@ -4441,16 +4471,17 @@ void MainWindow::updateLeftDockCollapseState()
         if (leftSplitter) {
             leftSplitter->hide();
             leftSplitter->setMinimumWidth(0);
+            leftSplitter->setMaximumWidth(0);
         }
         m_leftDockSplitter->setChildrenCollapsible(true);
 
-        constexpr int kCollapsedStripeWidth = 28;
         if (m_leftDock) {
-            m_leftDock->setMaximumWidth(kCollapsedStripeWidth + 1);
+            m_leftDock->setMinimumWidth(kCollapsedLeftDockWidth);
+            m_leftDock->setSizePolicy(QSizePolicy::Ignored, m_leftDock->sizePolicy().verticalPolicy());
         }
         if (leftStripe) {
-            leftStripe->setMinimumWidth(kCollapsedStripeWidth);
-            leftStripe->setMaximumWidth(kCollapsedStripeWidth);
+            leftStripe->setMinimumWidth(kCollapsedLeftStripeWidth);
+            leftStripe->setMaximumWidth(kCollapsedLeftStripeWidth);
         }
         if (stripeLayout) {
             stripeLayout->setContentsMargins(0, 4, 2, 4);
@@ -4460,35 +4491,17 @@ void MainWindow::updateLeftDockCollapseState()
                 }
             }
         }
-        m_leftDockSplitter->setSizes({kCollapsedStripeWidth, 0});
+        m_leftDockSplitter->setSizes({kCollapsedLeftStripeWidth, 0});
 
-        const int target = kCollapsedStripeWidth + 1;
-        const int delta = mainSizes.at(0) - target;
-        mainSizes[0] = target;
+        const int delta = mainSizes.at(0) - kCollapsedLeftDockWidth;
+        mainSizes[0] = kCollapsedLeftDockWidth;
         mainSizes[1] = qMax(200, mainSizes.at(1) + delta);
         m_mainSplitter->setSizes(mainSizes);
         m_leftDockCollapsed = true;
         return;
     }
 
-    if (m_leftDock) {
-        m_leftDock->setMaximumWidth(QWIDGETSIZE_MAX);
-    }
-    if (leftSplitter) {
-        leftSplitter->show();
-    }
-    if (leftStripe) {
-        leftStripe->setMinimumWidth(40);
-        leftStripe->setMaximumWidth(96);
-    }
-    if (stripeLayout) {
-        stripeLayout->setContentsMargins(4, 4, 4, 4);
-        for (int index = 0; index < stripeLayout->count(); ++index) {
-            if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
-                stripeLayout->setAlignment(item, {});
-            }
-        }
-    }
+    restoreLeftDockChrome();
     if (!m_savedLeftDockSizes.isEmpty()) {
         m_leftDockSplitter->setSizes(m_savedLeftDockSizes);
     }
@@ -4499,6 +4512,76 @@ void MainWindow::updateLeftDockCollapseState()
     mainSizes[1] = qMax(200, mainSizes.at(1) - delta);
     m_mainSplitter->setSizes(mainSizes);
     m_leftDockCollapsed = false;
+}
+
+void MainWindow::restoreLeftDockChrome()
+{
+    if (!m_leftDockSplitter) {
+        return;
+    }
+    m_leftDockSplitter->setChildrenCollapsible(false);
+    QWidget* leftSplitter = m_leftDockSplitter->widget(1);
+    QWidget* leftStripe = m_leftDockSplitter->widget(0);
+    QVBoxLayout* stripeLayout = m_stripeLayouts.value(QStringLiteral("left"));
+
+    if (m_leftDock) {
+        m_leftDock->setMinimumWidth(0);
+        m_leftDock->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_leftDock->setSizePolicy(QSizePolicy::Preferred, m_leftDock->sizePolicy().verticalPolicy());
+    }
+    if (leftSplitter) {
+        leftSplitter->setMaximumWidth(QWIDGETSIZE_MAX);
+        leftSplitter->show();
+    }
+    if (leftStripe) {
+        leftStripe->setMinimumWidth(kLeftStripeMinWidth);
+        leftStripe->setMaximumWidth(kLeftStripeMaxWidth);
+    }
+    if (stripeLayout) {
+        stripeLayout->setContentsMargins(4, 4, 4, 4);
+        for (int index = 0; index < stripeLayout->count(); ++index) {
+            if (QWidget* item = stripeLayout->itemAt(index)->widget()) {
+                stripeLayout->setAlignment(item, {});
+            }
+        }
+    }
+}
+
+void MainWindow::expandCollapsedLeftDock(int width)
+{
+    if (!m_leftDockCollapsed || !m_leftDockSplitter) {
+        return;
+    }
+
+    QStackedWidget* area = m_lastLeftArea;
+    QWidget* panel = m_lastLeftPanel;
+    if (!area || !panel || area->indexOf(panel) < 0) {
+        area = nullptr;
+        panel = nullptr;
+        for (QStackedWidget* candidate : {m_leftTopArea, m_leftBottomArea}) {
+            if (!candidate || candidate->count() == 0) {
+                continue;
+            }
+            area = candidate;
+            panel = candidate->currentWidget();
+            break;
+        }
+    }
+    if (!area || !panel) {
+        return;
+    }
+
+    restoreLeftDockChrome();
+    area->setCurrentWidget(panel);
+    area->show();
+    m_lastLeftArea = area;
+    m_lastLeftPanel = panel;
+    m_leftDockCollapsed = false;
+
+    const int stripe =
+        qBound(kLeftStripeMinWidth, SettingsService::instance().settings().leftStripeWidth, kLeftStripeMaxWidth);
+    m_leftDockSplitter->setSizes({stripe, qMax(0, width - stripe - m_leftDockSplitter->handleWidth())});
+    updateStripeState();
 }
 
 void MainWindow::updateDockCollapseState()
