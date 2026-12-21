@@ -1269,6 +1269,169 @@ QDialog {
 QDialog#LoomDialog {
     background: {island};
 }
+QDialog#GitPushDialog {
+    background: {island};
+}
+QWidget#GitPushTitleBar {
+    background: {frame};
+    border-bottom: 1px solid {border};
+}
+QLabel#GitPushTitleLabel {
+    color: {text};
+    font-size: 14px;
+    font-weight: 600;
+}
+QToolButton#GitPushCloseButton {
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
+    background: transparent;
+}
+QToolButton#GitPushCloseButton:hover {
+    background: {hover};
+}
+QLabel#pushWarningLabel {
+    color: {warning};
+    background: {elevated};
+    border-top: 1px solid {border};
+    padding: 4px 8px;
+}
+QFrame#GitPushFooter {
+    background: {island};
+    border-top: 1px solid {border};
+}
+QListWidget#pushCommitsList {
+    background: {island};
+    color: {text};
+    border: none;
+    outline: 0;
+}
+QListWidget#pushCommitsList::item {
+    padding: 2px 8px;
+}
+QListWidget#pushCommitsList::item:hover {
+    background: {hover};
+}
+QListWidget#pushCommitsList::item:selected {
+    background: {selection};
+    color: {text};
+}
+QTreeWidget#pushFilesTree {
+    background: {island};
+    color: {text};
+    border: none;
+    outline: 0;
+}
+QTreeWidget#pushFilesTree::item {
+    height: 22px;
+}
+QTreeWidget#pushFilesTree::item:hover {
+    background: {hover};
+}
+QTreeWidget#pushFilesTree::item:selected {
+    background: {selection};
+    color: {text};
+}
+QWidget#GitPushFileToolbar {
+    background: {island};
+}
+QWidget#GitPushFileToolbar QToolButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 3px;
+}
+QWidget#GitPushFileToolbar QToolButton:hover {
+    background: {hover};
+}
+QWidget#GitPushFileToolbar QToolButton:checked {
+    background: transparent;
+}
+QToolButton#pushHelpButton {
+    background: transparent;
+    border: none;
+    border-radius: 12px;
+    padding: 2px;
+}
+QToolButton#pushHelpButton:hover {
+    background: {hover};
+}
+QLabel#pushStatusLabel {
+    color: {textMuted};
+    font-size: {fontSizeLabel}px;
+}
+QLabel#pushStatusLabel[pushState="error"] {
+    color: {danger};
+}
+QSplitter#GitPushSplitter::handle {
+    background: {border};
+}
+QPushButton#LoomButton[pushSplit="true"] {
+    border-top-right-radius: 0px;
+    border-bottom-right-radius: 0px;
+    padding-right: 8px;
+    min-height: 26px;
+}
+QCheckBox#pushTagsCheck {
+    spacing: 6px;
+    color: {text};
+}
+QCheckBox#pushTagsCheck::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid {borderStrong};
+    border-radius: 3px;
+    background: {island};
+}
+QCheckBox#pushTagsCheck::indicator:hover {
+    border-color: {accent};
+}
+QCheckBox#pushTagsCheck::indicator:checked {
+    background: {accent};
+    border-color: {accent};
+}
+QComboBox#pushTagsCombo {
+    background: {island};
+    color: {text};
+    border: 1px solid {borderStrong};
+    border-radius: 4px;
+    padding: 1px 6px;
+    min-height: 18px;
+}
+QComboBox#pushTagsCombo:hover {
+    border-color: {accent};
+}
+QComboBox#pushTagsCombo:disabled {
+    color: {textFaint};
+    border-color: {border};
+    background: {elevated};
+}
+QComboBox#pushTagsCombo QAbstractItemView {
+    background: {popup};
+    color: {text};
+    border: 1px solid {borderPopup};
+    selection-background-color: {selection};
+}
+QToolButton#pushConfirmArrow {
+    background: {accent};
+    color: {textOnAccent};
+    border: 1px solid {accent};
+    border-left: 1px solid {accentHover};
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+    border-top-left-radius: 0px;
+    border-bottom-left-radius: 0px;
+    padding: 0;
+}
+QToolButton#pushConfirmArrow:hover {
+    background: {accentHover};
+    border-color: {accentHover};
+}
+QToolButton#pushConfirmArrow:disabled {
+    background: {elevated};
+    color: {textFaint};
+    border-color: {border};
+}
 QPushButton#LoomButton:focus {
     border: 1px solid {accent};
 }
@@ -1608,6 +1771,7 @@ QToolButton#acpSendButton:disabled {
     substitute("{textFaint}", t.textFaint);
     substitute("{popup}", t.popup);
     substitute("{danger}", t.danger);
+    substitute("{warning}", t.warning);
     substitute("{accentSoft}", t.accentSoft);
     substitute("{tabHover}", t.tabHover);
     substitute("{tabSelected}", t.tabSelected);

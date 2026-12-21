@@ -14,6 +14,7 @@
 #include "vcs/DiffViewer.h"
 #include "vcs/GitBranchWidget.h"
 #include "vcs/GitPanel.h"
+#include "vcs/GitPushDialog.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
 #include "workbench/IconRegistry.h"
@@ -150,6 +151,7 @@ private slots:
     void doubleClickChangeOpensDiff();
     void commitChangeOpensDiffInEditor();
     void newUntrackedFileShowsDiff();
+    void pushDialogIdeaStyle();
 };
 
 class TestableEditorArea : public loom::EditorArea
@@ -2601,6 +2603,183 @@ void TestEditorArea::newUntrackedFileShowsDiff()
     QTest::qWait(50);
     service.setSettings(Settings{});
     service.setConfigPathForTests({});
+}
+
+void TestEditorArea::pushDialogIdeaStyle()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile tracked(dir.filePath(QStringLiteral("a.txt")));
+    QVERIFY(tracked.open(QIODevice::WriteOnly));
+    tracked.write("a\n");
+    tracked.close();
+    QFile oldFile(dir.filePath(QStringLiteral("old.txt")));
+    QVERIFY(oldFile.open(QIODevice::WriteOnly));
+    oldFile.write("old\n");
+    oldFile.close();
+    runGit({QStringLiteral("add"), QStringLiteral(".")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("base")});
+    runGit({QStringLiteral("branch"), QStringLiteral("origin/main")});
+
+    QVERIFY(tracked.open(QIODevice::Append));
+    tracked.write("a2\n");
+    tracked.close();
+    QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("src")));
+    QFile added(dir.filePath(QStringLiteral("src/b.txt")));
+    QVERIFY(added.open(QIODevice::WriteOnly));
+    added.write("b\n");
+    added.close();
+    QVERIFY(QFile::remove(dir.filePath(QStringLiteral("old.txt"))));
+    runGit({QStringLiteral("add"), QStringLiteral("-A")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("change files")});
+
+    QVERIFY(tracked.open(QIODevice::Append));
+    tracked.write("a3\n");
+    tracked.close();
+    QFile latest(dir.filePath(QStringLiteral("c.txt")));
+    QVERIFY(latest.open(QIODevice::WriteOnly));
+    latest.write("c\n");
+    latest.close();
+    runGit({QStringLiteral("add"), QStringLiteral("-A")});
+    runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("latest change")});
+
+    GitService service;
+    service.setRepositoryRoot(dir.path());
+    GitPushDialog dialog(&service, QStringLiteral("main"));
+    dialog.show();
+
+    QVERIFY(dialog.windowTitle().contains(QStringLiteral("Push Commits to")));
+    auto* commits = dialog.findChild<QListWidget*>(QStringLiteral("pushCommitsList"));
+    auto* files = dialog.findChild<QTreeWidget*>(QStringLiteral("pushFilesTree"));
+    auto* tagsCheck = dialog.findChild<QCheckBox*>(QStringLiteral("pushTagsCheck"));
+    auto* tagsCombo = dialog.findChild<QComboBox*>(QStringLiteral("pushTagsCombo"));
+    QVERIFY(commits != nullptr);
+    QVERIFY(files != nullptr);
+    QVERIFY(tagsCheck != nullptr);
+    QVERIFY(tagsCombo != nullptr);
+
+    QTRY_VERIFY_WITH_TIMEOUT(commits->count() >= 3, 5000);
+    QCOMPARE(commits->item(0)->text(), QStringLiteral("main \u2192 origin : main"));
+    QCOMPARE(commits->item(1)->text(), QStringLiteral("latest change"));
+    QCOMPARE(commits->item(2)->text(), QStringLiteral("change files"));
+
+    const auto findFile = [&](const QString& path) -> QTreeWidgetItem* {
+        const std::function<QTreeWidgetItem*(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* node) -> QTreeWidgetItem* {
+            if (node->data(0, Qt::UserRole).toString() == path) {
+                return node;
+            }
+            for (int i = 0; i < node->childCount(); ++i) {
+                if (QTreeWidgetItem* found = visit(node->child(i))) {
+                    return found;
+                }
+            }
+            return nullptr;
+        };
+        for (int i = 0; i < files->topLevelItemCount(); ++i) {
+            if (QTreeWidgetItem* found = visit(files->topLevelItem(i))) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+
+    // The default branch row shows every pushed file with its change status.
+    QTRY_VERIFY_WITH_TIMEOUT(files->topLevelItemCount() > 0, 5000);
+    QCOMPARE(files->topLevelItem(0)->text(0), QStringLiteral("4 files"));
+    QVERIFY(findFile(QStringLiteral("a.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("a.txt"))->text(0).contains(QStringLiteral("Modified")));
+    QVERIFY(findFile(QStringLiteral("c.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("c.txt"))->text(0).contains(QStringLiteral("Added")));
+    QVERIFY(findFile(QStringLiteral("src/b.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("src/b.txt"))->text(0).contains(QStringLiteral("Added")));
+    QVERIFY(findFile(QStringLiteral("old.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("old.txt"))->text(0).contains(QStringLiteral("Deleted")));
+
+    // Selecting a commit narrows the file tree to that commit's changes.
+    commits->setCurrentRow(1);
+    QCOMPARE(files->topLevelItem(0)->text(0), QStringLiteral("2 files"));
+    QVERIFY(findFile(QStringLiteral("a.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("a.txt"))->text(0).contains(QStringLiteral("Modified")));
+    QVERIFY(findFile(QStringLiteral("c.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("c.txt"))->text(0).contains(QStringLiteral("Added")));
+    QVERIFY(findFile(QStringLiteral("old.txt")) == nullptr);
+    QVERIFY(findFile(QStringLiteral("src/b.txt")) == nullptr);
+
+    commits->setCurrentRow(2);
+    QCOMPARE(files->topLevelItem(0)->text(0), QStringLiteral("3 files"));
+    QVERIFY(findFile(QStringLiteral("old.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("old.txt"))->text(0).contains(QStringLiteral("Deleted")));
+    QVERIFY(findFile(QStringLiteral("src/b.txt")) != nullptr);
+    QVERIFY(findFile(QStringLiteral("src/b.txt"))->text(0).contains(QStringLiteral("Added")));
+    QVERIFY(findFile(QStringLiteral("c.txt")) == nullptr);
+
+    commits->setCurrentRow(0);
+    QCOMPARE(files->topLevelItem(0)->text(0), QStringLiteral("4 files"));
+    QVERIFY(findFile(QStringLiteral("old.txt")) != nullptr);
+
+    // Double-clicking a file opens a popup diff in side-by-side mode.
+    const auto openDiff = [&](const QString& path) -> DiffViewer* {
+        QTreeWidgetItem* fileItem = findFile(path);
+        if (!fileItem) {
+            return nullptr;
+        }
+        QMetaObject::invokeMethod(files, "itemDoubleClicked", Qt::DirectConnection, Q_ARG(QTreeWidgetItem*, fileItem),
+                                  Q_ARG(int, 0));
+        DiffViewer* viewer = nullptr;
+        for (int i = 0; i < 50 && !viewer; ++i) {
+            QTest::qWait(100);
+            auto* diffDialog = dialog.findChild<QDialog*>(QStringLiteral("GitPushFileDiffDialog"));
+            if (diffDialog && diffDialog->isVisible()) {
+                viewer = diffDialog->findChild<DiffViewer*>(QStringLiteral("pushFileDiffViewer"));
+            }
+        }
+        return viewer;
+    };
+
+    DiffViewer* defaultViewer = openDiff(QStringLiteral("a.txt"));
+    QVERIFY(defaultViewer != nullptr);
+    QVERIFY(defaultViewer->isSideBySide());
+    QTRY_VERIFY_WITH_TIMEOUT(defaultViewer->diff().contains(QStringLiteral("+a3")), 5000);
+    auto* rightPane = defaultViewer->findChild<QPlainTextEdit*>(QStringLiteral("diffRightPane"));
+    QVERIFY(rightPane != nullptr);
+    QVERIFY(rightPane->toPlainText().contains(QStringLiteral("a3")));
+
+    auto* diffDialog = dialog.findChild<QDialog*>(QStringLiteral("GitPushFileDiffDialog"));
+    QVERIFY(diffDialog != nullptr);
+    diffDialog->close();
+    QTRY_VERIFY_WITH_TIMEOUT(dialog.findChild<QDialog*>(QStringLiteral("GitPushFileDiffDialog")) == nullptr, 2000);
+
+    commits->setCurrentRow(1);
+    DiffViewer* commitViewer = openDiff(QStringLiteral("c.txt"));
+    QVERIFY(commitViewer != nullptr);
+    QVERIFY(commitViewer->isSideBySide());
+    QTRY_VERIFY_WITH_TIMEOUT(commitViewer->diff().contains(QStringLiteral("\n+c")), 5000);
+    rightPane = commitViewer->findChild<QPlainTextEdit*>(QStringLiteral("diffRightPane"));
+    QVERIFY(rightPane != nullptr);
+    QVERIFY(rightPane->toPlainText().contains(QStringLiteral("c")));
+    diffDialog = dialog.findChild<QDialog*>(QStringLiteral("GitPushFileDiffDialog"));
+    if (diffDialog) {
+        diffDialog->close();
+    }
+
+    commits->setCurrentRow(0);
+
+    QVERIFY(!tagsCombo->isEnabled());
+    QVERIFY(!dialog.pushTags());
+    tagsCheck->click();
+    QVERIFY(tagsCombo->isEnabled());
+    QVERIFY(dialog.pushTags());
 }
 
 QTEST_MAIN(TestEditorArea)

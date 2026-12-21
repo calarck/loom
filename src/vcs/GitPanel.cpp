@@ -1138,6 +1138,9 @@ void GitPanel::requestPush()
     if (dialog.createsUpstream()) {
         arguments << QStringLiteral("-u") << QStringLiteral("origin") << dialog.branch();
     }
+    if (dialog.pushTags()) {
+        arguments << QStringLiteral("--tags");
+    }
 
     m_messageLabel->setText(tr("Pushing..."));
     m_service->runCommand(arguments, [this](int code, const QByteArray&, const QByteArray& error) {
