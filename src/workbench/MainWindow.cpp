@@ -1456,6 +1456,13 @@ void MainWindow::createCentralArea()
 
     m_gitPanel = new GitPanel(m_bottomTabs);
     connect(m_gitPanel, &GitPanel::openDiffRequested, this, &MainWindow::showDiff);
+    // Mirror the Git change list onto the project tree so files are tinted by
+    // their working tree status.
+    connect(m_gitPanel, &GitPanel::statusUpdated, this, [this] {
+        if (m_projectModel && m_gitPanel) {
+            m_projectModel->setGitStatus(m_gitPanel->repositoryRoot(), m_gitPanel->fileStatuses());
+        }
+    });
     connect(m_gitPanel, &GitPanel::branchChanged, this, [this](const QString& branch) {
         if (!m_vcsLabel) {
             return;
@@ -2213,6 +2220,9 @@ void MainWindow::applyTheme(Theme::Variant variant)
 
     Theme::setTokenOverrides(overrides);
     Theme::apply(*qApp, variant);
+    if (m_projectModel) {
+        m_projectModel->refreshTheme();
+    }
     if (m_editorArea) {
         m_editorArea->refreshSyntaxThemes();
     }

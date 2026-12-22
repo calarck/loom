@@ -30,6 +30,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QBrush>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -39,6 +40,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QFont>
 #include <QFrame>
 #include <QImage>
 #include <QLabel>
@@ -112,6 +114,7 @@ private slots:
     void toolWindowStripes();
     void lastProjectRestored();
     void projectTreeHiddenFilesToggle();
+    void projectTreeGitStatusColors();
     void acpRestrictedState();
     void acpContextChips();
     void acpComposerResizable();
@@ -914,6 +917,107 @@ void TestEditorArea::projectTreeHiddenFilesToggle()
     QVERIFY(!model->filter().testFlag(QDir::Hidden));
     QTRY_VERIFY_WITH_TIMEOUT(!namesUnderRoot().contains(QStringLiteral(".env")), 5000);
     QVERIFY(!service.settings().showHiddenFiles);
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::projectTreeGitStatusColors()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const auto runGit = [&dir](const QStringList& arguments) {
+        QProcess process;
+        process.setWorkingDirectory(dir.path());
+        process.start(QStringLiteral("git"), arguments);
+        process.waitForFinished(10000);
+        return process.exitCode();
+    };
+    const auto writeFile = [&dir](const QString& name, const QByteArray& data) {
+        QFile file(dir.filePath(name));
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        return file.write(data) == data.size();
+    };
+
+    QCOMPARE(runGit({QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")}), 0);
+    QCOMPARE(runGit({QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")}), 0);
+    QCOMPARE(runGit({QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")}), 0);
+    QVERIFY(writeFile(QStringLiteral("modified.txt"), "a\n"));
+    QVERIFY(writeFile(QStringLiteral("deleted.txt"), "old\n"));
+    QVERIFY(writeFile(QStringLiteral("clean.txt"), "clean\n"));
+    QVERIFY(writeFile(QStringLiteral(".gitignore"), "ignored.txt\n"));
+    QCOMPARE(runGit({QStringLiteral("add"), QStringLiteral(".")}), 0);
+    QCOMPARE(runGit({QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("base")}), 0);
+
+    QVERIFY(writeFile(QStringLiteral("modified.txt"), "changed\n"));
+    QVERIFY(writeFile(QStringLiteral("added.txt"), "new staged\n"));
+    QCOMPARE(runGit({QStringLiteral("add"), QStringLiteral("added.txt")}), 0);
+    QVERIFY(writeFile(QStringLiteral("untracked.txt"), "new untracked\n"));
+    QVERIFY(writeFile(QStringLiteral("ignored.txt"), "ignored\n"));
+    QVERIFY(QFile::remove(dir.filePath(QStringLiteral("deleted.txt"))));
+
+    // A deleted path can still be held by the model while the file system
+    // watcher catches up; it must render grey with a strikethrough.
+    {
+        ProjectFileSystemModel model;
+        model.setRootPath(dir.path());
+        const QString kept = dir.filePath(QStringLiteral("clean.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(model.index(kept).isValid(), 5000);
+        const QModelIndex index = model.index(kept);
+        GitFileStatus deleted;
+        deleted.path = QStringLiteral("clean.txt");
+        deleted.indexStatus = QLatin1Char('D');
+        deleted.worktreeStatus = QLatin1Char(' ');
+        deleted.kind = QStringLiteral("Deleted");
+        model.setGitStatus(dir.path(), {deleted});
+        const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+        QCOMPARE(qvariant_cast<QBrush>(model.data(index, Qt::ForegroundRole)).color(), tokens.vcsDeleted);
+        QVERIFY(model.data(index, Qt::FontRole).value<QFont>().strikeOut());
+        model.clearGitStatus();
+        QVERIFY(!model.data(index, Qt::ForegroundRole).isValid());
+        QVERIFY(!model.data(index, Qt::FontRole).value<QFont>().strikeOut());
+    }
+
+    QTemporaryDir configDir;
+    QVERIFY(configDir.isValid());
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(configDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.lastProject = dir.path();
+    settings.mcpEnabled = false;
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* tree = window.findChild<QTreeView*>(QStringLiteral("projectTree"));
+    QVERIFY(tree != nullptr);
+    auto* model = qobject_cast<ProjectFileSystemModel*>(tree->model());
+    QVERIFY(model != nullptr);
+
+    const ThemeTokens tokens = Theme::tokens(Theme::currentVariant());
+    const auto indexFor = [model, &dir](const QString& name) { return model->index(dir.filePath(name)); };
+    const auto foregroundFor = [&indexFor](const QString& name) -> QColor {
+        const QModelIndex index = indexFor(name);
+        if (!index.isValid()) {
+            return QColor();
+        }
+        const QVariant value = index.data(Qt::ForegroundRole);
+        if (!value.isValid()) {
+            return QColor();
+        }
+        const QBrush brush = qvariant_cast<QBrush>(value);
+        return brush.style() == Qt::NoBrush ? QColor() : brush.color();
+    };
+
+    QTRY_VERIFY_WITH_TIMEOUT(indexFor(QStringLiteral("modified.txt")).isValid(), 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(foregroundFor(QStringLiteral("modified.txt")) == tokens.vcsModified, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(foregroundFor(QStringLiteral("added.txt")) == tokens.vcsAdded, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(foregroundFor(QStringLiteral("untracked.txt")) == tokens.vcsUntracked, 5000);
+    QTRY_VERIFY_WITH_TIMEOUT(indexFor(QStringLiteral("ignored.txt")).isValid(), 5000);
+    QVERIFY(!foregroundFor(QStringLiteral("ignored.txt")).isValid());
+    QVERIFY(!foregroundFor(QStringLiteral("clean.txt")).isValid());
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

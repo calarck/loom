@@ -527,6 +527,10 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
 GitPanel::~GitPanel() { stopCommitMessageGeneration(false); }
 
+QString GitPanel::repositoryRoot() const { return m_service->repositoryRoot(); }
+
+const QVector<GitFileStatus>& GitPanel::fileStatuses() const { return m_files; }
+
 void GitPanel::setProjectRoot(const QString& root)
 {
     m_projectRoot = root;

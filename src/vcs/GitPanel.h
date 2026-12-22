@@ -43,6 +43,10 @@ public:
     void setRepositoryRoot(const QString& root);
     /// Root of the workspace; the fallback repository when no file is active.
     void setProjectRoot(const QString& root);
+    /// Repository root the latest change list was read from.
+    QString repositoryRoot() const;
+    /// Latest file statuses read from the repository.
+    const QVector<GitFileStatus>& fileStatuses() const;
     /// Point the Git context at the repository that owns `path`, like
     /// Rebased's toolbar widget which follows the selected editor file.
     void followFile(const QString& path);

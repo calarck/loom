@@ -17,7 +17,6 @@
 
 class QAction;
 class QCloseEvent;
-class QFileSystemModel;
 class QFrame;
 class QCheckBox;
 class QDialog;
@@ -55,6 +54,7 @@ class LspManager;
 class McpService;
 class NotificationsPanel;
 class PluginManager;
+class ProjectFileSystemModel;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -296,7 +296,7 @@ private:
     bool m_sessionEnabled = true;
     bool m_startServices = true;
     QTreeView* m_projectTree = nullptr;
-    QFileSystemModel* m_projectModel = nullptr;
+    ProjectFileSystemModel* m_projectModel = nullptr;
     QTreeWidget* m_problemsTree = nullptr;
     QTreeWidget* m_structureTree = nullptr;
     QListWidget* m_referencesList = nullptr;
