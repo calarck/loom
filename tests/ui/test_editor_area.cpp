@@ -25,6 +25,7 @@
 #include "workbench/Theme.h"
 #include "workbench/ToolWindowStripe.h"
 #include "workbench/ToolWindowTabWidget.h"
+#include "workbench/WelcomeWidget.h"
 #include "workbench/components/LinkTextEdit.h"
 #include "workbench/components/Ui.h"
 
@@ -103,6 +104,9 @@ private slots:
     void switchingProjectClosesOldDocuments();
     void switchingProjectKeepsOnlyNewSessionFiles();
     void recentProjectAsksWindowChoice();
+    void welcomeRecentProjectSearch();
+    void welcomeRecentProjectRemoval();
+    void welcomeRecentProjectRemovalPersists();
     void sessionRestoreStaysInsideProject();
     void pythonEnvironmentDetection();
     void editorContextMenuActions();
@@ -510,6 +514,138 @@ void TestEditorArea::recentProjectAsksWindowChoice()
     recentAction->trigger();
     QVERIFY(sawDialog);
     QCOMPARE(SettingsService::instance().settings().lastProject, first.path());
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
+void TestEditorArea::welcomeRecentProjectSearch()
+{
+    const QStringList projects = {
+        QStringLiteral("/home/user/projects/loom"),
+        QStringLiteral("/home/user/projects/notes"),
+        QStringLiteral("/opt/work/loom-ide"),
+    };
+    WelcomeWidget welcome(projects);
+
+    auto* search = welcome.findChild<QLineEdit*>(QStringLiteral("LoomLineEdit"));
+    QVERIFY(search != nullptr);
+    auto* list = welcome.findChild<QListWidget*>();
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), projects.size());
+    QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), projects.at(0));
+
+    QSignalSpy opened(&welcome, &WelcomeWidget::openProjectRequested);
+
+    // Filtering is case-insensitive and keeps the recent-project order.
+    search->setText(QStringLiteral("LOOM"));
+    QCOMPARE(list->count(), 2);
+    QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), projects.at(0));
+    QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), projects.at(2));
+
+    // Enter opens the first matching project.
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(opened.takeFirst().at(0).toString(), projects.at(0));
+
+    // A query without matches shows a disabled placeholder and ignores Enter.
+    search->setText(QStringLiteral("  missing  "));
+    QCOMPARE(list->count(), 1);
+    QVERIFY(!(list->item(0)->flags() & Qt::ItemIsEnabled));
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(opened.count(), 0);
+
+    // Clearing the query restores all recent projects.
+    search->clear();
+    QCOMPARE(list->count(), projects.size());
+}
+
+void TestEditorArea::welcomeRecentProjectRemoval()
+{
+    const QStringList projects = {
+        QStringLiteral("/home/user/projects/loom"),
+        QStringLiteral("/home/user/projects/notes"),
+        QStringLiteral("/opt/work/loom-ide"),
+    };
+    WelcomeWidget welcome(projects);
+
+    auto* search = welcome.findChild<QLineEdit*>(QStringLiteral("LoomLineEdit"));
+    auto* list = welcome.findChild<QListWidget*>();
+    QVERIFY(search != nullptr);
+    QVERIFY(list != nullptr);
+    QCOMPARE(list->count(), projects.size());
+
+    QSignalSpy removed(&welcome, &WelcomeWidget::removeRecentProjectRequested);
+
+    const auto removeButtonFor = [list](int row) {
+        QWidget* rowWidget = list->itemWidget(list->item(row));
+        return rowWidget ? rowWidget->findChild<QToolButton*>(QStringLiteral("recentProjectRemoveButton")) : nullptr;
+    };
+
+    auto* removeSecond = removeButtonFor(1);
+    QVERIFY(removeSecond != nullptr);
+    QTest::mouseClick(removeSecond, Qt::LeftButton);
+    QTRY_COMPARE(list->count(), 2);
+    QCOMPARE(removed.count(), 1);
+    QCOMPARE(removed.at(0).at(0).toString(), projects.at(1));
+    QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), projects.at(0));
+    QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), projects.at(2));
+
+    // Removal keeps the active search filter; clearing it shows the rest.
+    search->setText(QStringLiteral("notes"));
+    QCOMPARE(list->count(), 1);
+    QVERIFY(!(list->item(0)->flags() & Qt::ItemIsEnabled));
+    search->clear();
+    QCOMPARE(list->count(), 2);
+
+    // Removing every remaining entry falls back to the empty message.
+    auto* removeFirst = removeButtonFor(0);
+    QVERIFY(removeFirst != nullptr);
+    QTest::mouseClick(removeFirst, Qt::LeftButton);
+    QTRY_COMPARE(list->count(), 1);
+    QTRY_COMPARE(removed.count(), 2);
+    QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), projects.at(2));
+    auto* removeLast = removeButtonFor(0);
+    QVERIFY(removeLast != nullptr);
+    QTest::mouseClick(removeLast, Qt::LeftButton);
+    QTRY_COMPARE(removed.count(), 3);
+    QTRY_VERIFY(!(list->item(0)->flags() & Qt::ItemIsEnabled));
+    QTRY_VERIFY(list->item(0)->text().contains(QStringLiteral("No recent projects")));
+}
+
+void TestEditorArea::welcomeRecentProjectRemovalPersists()
+{
+    QTemporaryDir settingsDir;
+    QVERIFY(settingsDir.isValid());
+    const QString first = QStringLiteral("/tmp/loom-recent-first");
+    const QString second = QStringLiteral("/tmp/loom-recent-second");
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.recentProjects = {first, second};
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    WelcomeWidget* welcome = nullptr;
+    QTRY_VERIFY((welcome = window.findChild<WelcomeWidget*>()) != nullptr);
+    auto* list = welcome->findChild<QListWidget*>();
+    QVERIFY(list != nullptr);
+    QTRY_COMPARE(list->count(), 2);
+
+    QWidget* row = list->itemWidget(list->item(1));
+    QVERIFY(row != nullptr);
+    auto* remove = row->findChild<QToolButton*>(QStringLiteral("recentProjectRemoveButton"));
+    QVERIFY(remove != nullptr);
+    QTest::mouseClick(remove, Qt::LeftButton);
+
+    QTRY_COMPARE(service.settings().recentProjects, QStringList{first});
+    QTRY_COMPARE(list->count(), 1);
+
+    // The File > Recent Projects menu is rebuilt without the removed project.
+    for (QAction* action : window.findChildren<QAction*>()) {
+        QVERIFY(action->text() != QDir::toNativeSeparators(second));
+    }
 
     service.setSettings(Settings{});
     service.setConfigPathForTests({});

@@ -98,6 +98,7 @@ signals:
     void referencesRequested(const QString& path);
     void addSelectionToContextRequested(const QString& path, const QString& text, int startLine, int endLine);
     void welcomeOpenProjectRequested(const QString& path);
+    void welcomeRemoveRecentProjectRequested(const QString& path);
     void welcomeOpenFolderRequested();
     void welcomeNewFileRequested();
     void statusMessage(const QString& message);

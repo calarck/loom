@@ -156,6 +156,7 @@ private:
     bool restoreSession();
     void saveSession();
     void addRecentProject(const QString& path);
+    void removeRecentProject(const QString& path);
     void rebuildRecentProjectsMenu();
     void triggerCompletion();
     void triggerDefinition();

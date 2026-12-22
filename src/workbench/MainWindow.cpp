@@ -397,6 +397,8 @@ MainWindow::MainWindow(bool sessionEnabled, bool startServices, QWidget* parent)
     }
 
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenProjectRequested, this, &MainWindow::openProjectWithChoice);
+    connect(m_editorArea, &EditorAreaContainer::welcomeRemoveRecentProjectRequested, this,
+            &MainWindow::removeRecentProject);
     connect(m_editorArea, &EditorAreaContainer::welcomeOpenFolderRequested, this, &MainWindow::openFolder);
     connect(m_editorArea, &EditorAreaContainer::welcomeNewFileRequested, this, &MainWindow::newFile);
     connect(m_editorArea, &EditorAreaContainer::currentDocumentChanged, this, [this] {
@@ -3686,6 +3688,17 @@ void MainWindow::addRecentProject(const QString& path)
     settings.recentProjects.prepend(path);
     while (settings.recentProjects.size() > 20) {
         settings.recentProjects.removeLast();
+    }
+    SettingsService::instance().setSettings(settings);
+    SettingsService::instance().save();
+    rebuildRecentProjectsMenu();
+}
+
+void MainWindow::removeRecentProject(const QString& path)
+{
+    Settings settings = SettingsService::instance().settings();
+    if (settings.recentProjects.removeAll(path) == 0) {
+        return;
     }
     SettingsService::instance().setSettings(settings);
     SettingsService::instance().save();

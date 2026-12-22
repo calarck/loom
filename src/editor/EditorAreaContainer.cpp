@@ -281,6 +281,8 @@ void EditorAreaContainer::connectArea(EditorArea* area)
     connect(area, &EditorArea::addSelectionToContextRequested, this,
             &EditorAreaContainer::addSelectionToContextRequested);
     connect(area, &EditorArea::welcomeOpenProjectRequested, this, &EditorAreaContainer::welcomeOpenProjectRequested);
+    connect(area, &EditorArea::welcomeRemoveRecentProjectRequested, this,
+            &EditorAreaContainer::welcomeRemoveRecentProjectRequested);
     connect(area, &EditorArea::welcomeOpenFolderRequested, this, &EditorAreaContainer::welcomeOpenFolderRequested);
     connect(area, &EditorArea::welcomeNewFileRequested, this, &EditorAreaContainer::welcomeNewFileRequested);
     connect(area, &EditorArea::statusMessage, this, &EditorAreaContainer::statusMessage);

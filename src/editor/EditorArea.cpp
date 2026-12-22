@@ -725,6 +725,8 @@ void EditorArea::showWelcome(const QStringList& recentProjects)
 
     m_welcome = new WelcomeWidget(recentProjects, this);
     connect(m_welcome, &WelcomeWidget::openProjectRequested, this, &EditorArea::welcomeOpenProjectRequested);
+    connect(m_welcome, &WelcomeWidget::removeRecentProjectRequested, this,
+            &EditorArea::welcomeRemoveRecentProjectRequested);
     connect(m_welcome, &WelcomeWidget::openFolderRequested, this, &EditorArea::welcomeOpenFolderRequested);
     connect(m_welcome, &WelcomeWidget::newFileRequested, this, &EditorArea::welcomeNewFileRequested);
 

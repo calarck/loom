@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class QLineEdit;
 class QListWidget;
 
 namespace loom {
@@ -19,10 +20,16 @@ public:
 
 signals:
     void openProjectRequested(const QString& path);
+    void removeRecentProjectRequested(const QString& path);
     void openFolderRequested();
     void newFileRequested();
 
 private:
+    void rebuildRecentList(const QString& filter);
+    void removeRecentProject(const QString& project);
+
+    QStringList m_recentProjects;
+    QLineEdit* m_search = nullptr;
     QListWidget* m_recent = nullptr;
 };
 
