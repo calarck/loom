@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 #include <QVector>
@@ -27,6 +28,11 @@ struct AgentTask
     QString status = QStringLiteral("running");
     QString modelId;
     QString modeId;
+    QString thoughtLevelId;
+    QJsonArray availableModels;
+    QJsonArray availableModes;
+    QJsonArray availableThoughtLevels;
+    bool agentOptionsCached = false;
     QDateTime createdAt;
     QDateTime updatedAt;
     QVector<AgentTaskMessage> messages;

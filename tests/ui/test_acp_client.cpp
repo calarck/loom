@@ -412,7 +412,24 @@ void TestAcpClient::agentTaskStore()
     task.status = QStringLiteral("ready");
     task.createdAt = QDateTime::currentDateTimeUtc();
     task.updatedAt = task.createdAt;
+    task.modelId = QStringLiteral("mock-model");
+    task.modeId = QStringLiteral("mock-mode");
+    task.thoughtLevelId = QStringLiteral("medium");
+    task.availableModels = QJsonArray{
+        QJsonObject{{QStringLiteral("modelId"), QStringLiteral("mock-model")},
+                    {QStringLiteral("name"), QStringLiteral("Mock Model")}},
+    };
+    task.availableModes = QJsonArray{
+        QJsonObject{{QStringLiteral("modeId"), QStringLiteral("mock-mode")},
+                    {QStringLiteral("name"), QStringLiteral("Mock Mode")}},
+    };
+    task.availableThoughtLevels = QJsonArray{
+        QJsonObject{{QStringLiteral("levelId"), QStringLiteral("medium")},
+                    {QStringLiteral("name"), QStringLiteral("Medium")}},
+    };
+    task.agentOptionsCached = true;
     task.messages.append(AgentTaskMessage{QStringLiteral("user"), QStringLiteral("hello"), task.createdAt});
+    task.messages.append(AgentTaskMessage{QStringLiteral("thought"), QStringLiteral("thinking"), task.createdAt});
 
     {
         AgentTaskStore store(projectA, database);
@@ -433,6 +450,15 @@ void TestAcpClient::agentTaskStore()
         QCOMPARE(loaded.size(), 1);
         QCOMPARE(loaded.first().id, QStringLiteral("task-1"));
         QCOMPARE(loaded.first().messages.first().text, QStringLiteral("hello"));
+        QCOMPARE(loaded.first().messages.at(1).role, QStringLiteral("thought"));
+        QCOMPARE(loaded.first().messages.at(1).text, QStringLiteral("thinking"));
+        QCOMPARE(loaded.first().modelId, QStringLiteral("mock-model"));
+        QCOMPARE(loaded.first().modeId, QStringLiteral("mock-mode"));
+        QCOMPARE(loaded.first().thoughtLevelId, QStringLiteral("medium"));
+        QCOMPARE(loaded.first().availableModels.size(), 1);
+        QCOMPARE(loaded.first().availableModes.size(), 1);
+        QCOMPARE(loaded.first().availableThoughtLevels.size(), 1);
+        QVERIFY(loaded.first().agentOptionsCached);
         QVERIFY(store.remove(QStringLiteral("task-1")));
         QVERIFY(store.loadAll().isEmpty());
     }

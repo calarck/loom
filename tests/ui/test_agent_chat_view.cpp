@@ -27,6 +27,7 @@ private slots:
     void userMessageStaysVisibleAfterLongAgentToken();
     void rowsStayCompactWithoutLargeGaps();
     void thoughtContentIsCollapsedAndToggles();
+    void replayedThoughtIsShownCollapsed();
     void runCommandCardShowsAndCopiesCommand();
     void editToolCallIsCollapsedByDefault();
 };
@@ -93,6 +94,30 @@ void TestAgentChatView::thoughtContentIsCollapsedAndToggles()
     header->click();
     QTest::qWait(20);
     QVERIFY(!content->isVisible());
+}
+
+void TestAgentChatView::replayedThoughtIsShownCollapsed()
+{
+    AgentChatView view;
+    view.resize(480, 400);
+    view.show();
+    QTest::qWait(30);
+
+    view.addUserMessage(QStringLiteral("question"));
+    view.addThoughtMessage(QStringLiteral("replayed thought"));
+    view.addAgentMessage(QStringLiteral("answer"));
+    QTest::qWait(20);
+
+    auto* content = view.findChild<QLabel*>(QStringLiteral("ChatThought"));
+    auto* header = view.findChild<QToolButton*>(QStringLiteral("ChatThoughtHeader"));
+    QVERIFY(content != nullptr);
+    QVERIFY(header != nullptr);
+    QVERIFY(content->text().contains(QStringLiteral("replayed thought")));
+    QVERIFY(!content->isVisible());
+
+    header->click();
+    QTest::qWait(20);
+    QVERIFY(content->isVisible());
 }
 
 void TestAgentChatView::runCommandCardShowsAndCopiesCommand()

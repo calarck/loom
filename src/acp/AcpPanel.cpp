@@ -312,28 +312,24 @@ AcpPanel::AcpPanel(QWidget* parent) : QWidget(parent), m_git(new GitService(this
     });
     connect(m_modelMenu, &QMenu::aboutToShow, this, [this] {
         m_modelSearch->clear();
+        if (needsModelCatalog() && !m_catalogClient) {
+            requestModelCatalog();
+        }
         filterModels({});
+        if (m_modelMenu->isVisible()) {
+            m_modelMenu->adjustSize();
+        }
         m_modelSearch->setFocus();
     });
-    connect(m_modes, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (!m_client || m_showingHistory) {
-            return;
-        }
-        const QString id = m_modes->currentData().toString();
-        m_client->setMode(id);
-        m_currentTask.modeId = id;
-        saveTask();
-    });
-    connect(m_thoughtLevels, &QComboBox::currentIndexChanged, this, [this](int) {
-        if (!m_client || m_showingHistory) {
-            return;
-        }
-        m_client->setThoughtLevel(m_thoughtLevels->currentData().toString());
-    });
+    connect(m_modes, &QComboBox::currentIndexChanged, this,
+            [this](int) { applyModeSelection(m_modes->currentData().toString()); });
+    connect(m_thoughtLevels, &QComboBox::currentIndexChanged, this,
+            [this](int) { applyThoughtLevelSelection(m_thoughtLevels->currentData().toString()); });
 }
 
 AcpPanel::~AcpPanel()
 {
+    stopModelCatalogClient();
     stopImportClient();
     if (m_client) {
         m_client->stop();
@@ -413,6 +409,10 @@ void AcpPanel::persistAgentBuffer()
         m_chat->finishAgentMessage();
         m_chat->finishThought();
     }
+    if (!m_thoughtTextBuffer.isEmpty()) {
+        recordMessage(QStringLiteral("thought"), m_thoughtTextBuffer);
+        m_thoughtTextBuffer.clear();
+    }
     if (m_agentTextBuffer.isEmpty()) {
         return;
     }
@@ -474,6 +474,7 @@ void AcpPanel::startTask()
     if (m_restricted) {
         return;
     }
+    stopModelCatalogClient();
     if (m_composer) {
         m_composer->show();
     }
@@ -493,6 +494,7 @@ void AcpPanel::startTask()
     rebuildContextChips();
     persistAgentBuffer();
     m_agentTextBuffer.clear();
+    m_thoughtTextBuffer.clear();
     updateSendButton();
     m_resumeSessionId.clear();
     m_pendingAfterResume.clear();
@@ -669,6 +671,7 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         m_currentTask.status = QStringLiteral("ready");
         saveTask();
         updateModelCombos();
+        applyTaskAgentOptions();
         if (!m_pendingAfterResume.isEmpty() && m_client) {
             const QString next = m_pendingAfterResume;
             m_pendingAfterResume.clear();
@@ -683,11 +686,23 @@ void AcpPanel::launchAgent(const QString& workingDirectory, bool allowRevert)
         }
     });
     connect(m_client, &AcpClient::messageChunk, this, [this](const QString& text) {
+        if (!m_thoughtTextBuffer.isEmpty()) {
+            m_chat->finishThought();
+            recordMessage(QStringLiteral("thought"), m_thoughtTextBuffer);
+            m_thoughtTextBuffer.clear();
+        }
         m_agentTextBuffer.append(text);
         m_chat->appendAgentChunk(text);
     });
-    connect(m_client, &AcpClient::thoughtChunk, this,
-            [this](const QString& text) { m_chat->appendThoughtChunk(text); });
+    connect(m_client, &AcpClient::thoughtChunk, this, [this](const QString& text) {
+        if (!m_agentTextBuffer.isEmpty()) {
+            m_chat->finishAgentMessage();
+            recordMessage(QStringLiteral("agent"), m_agentTextBuffer);
+            m_agentTextBuffer.clear();
+        }
+        m_thoughtTextBuffer.append(text);
+        m_chat->appendThoughtChunk(text);
+    });
     connect(m_client, &AcpClient::toolCallChanged, this,
             [this](const QJsonObject& update) { m_chat->applyToolCallUpdate(update); });
     connect(m_client, &AcpClient::subagentUpdate, this, [this](const QJsonObject& update) {
@@ -1149,8 +1164,14 @@ void AcpPanel::reloadTasks(const QString& selectId)
 
 void AcpPanel::showTask(const AgentTask& task)
 {
+    if (m_catalogClient && m_catalogAgentName != task.agentName) {
+        stopModelCatalogClient();
+    }
     m_currentTask = task;
     m_showingHistory = true;
+    applyCachedCatalog();
+    m_agentTextBuffer.clear();
+    m_thoughtTextBuffer.clear();
     if (m_composer) {
         m_composer->show();
     }
@@ -1159,6 +1180,8 @@ void AcpPanel::showTask(const AgentTask& task)
     for (const AgentTaskMessage& message : task.messages) {
         if (message.role == QStringLiteral("user")) {
             m_chat->addUserMessage(message.text);
+        } else if (message.role == QStringLiteral("thought")) {
+            m_chat->addThoughtMessage(message.text);
         } else {
             m_chat->addAgentMessage(message.text);
         }
@@ -1176,9 +1199,11 @@ void AcpPanel::showTask(const AgentTask& task)
     m_input->setEnabled(canResume);
     m_sendButton->setEnabled(canResume);
     updateSendButton();
-    m_modelButton->setEnabled(false);
-    m_thoughtLevels->setEnabled(false);
-    m_modes->setEnabled(false);
+    if (needsModelCatalog()) {
+        requestModelCatalog();
+    }
+    updateModelButton();
+    updateModeControls();
     setStatus({});
 }
 
@@ -1236,70 +1261,522 @@ void AcpPanel::recordMessage(const QString& role, const QString& text)
 
 void AcpPanel::updateModelCombos()
 {
-    if (!m_client) {
+    if (!m_client || m_showingHistory) {
+        return;
+    }
+
+    const QJsonArray models = m_client->availableModels();
+    const QJsonArray modes = m_client->availableModes();
+    const QJsonArray thoughtLevels = m_client->availableThoughtLevels();
+    const QString currentModelId = m_client->currentModelId();
+    const QString currentModeId = m_client->currentModeId();
+    const QString currentThoughtLevelId = m_client->currentThoughtLevelId();
+    bool taskChanged = false;
+    if (m_currentTask.availableModels != models) {
+        m_currentTask.availableModels = models;
+        taskChanged = true;
+    }
+    if (m_currentTask.availableModes != modes) {
+        m_currentTask.availableModes = modes;
+        taskChanged = true;
+    }
+    if (m_currentTask.availableThoughtLevels != thoughtLevels) {
+        m_currentTask.availableThoughtLevels = thoughtLevels;
+        taskChanged = true;
+    }
+    if (!m_currentTask.agentOptionsCached) {
+        m_currentTask.agentOptionsCached = true;
+        taskChanged = true;
+    }
+    if (m_currentTask.modelId.isEmpty() && !currentModelId.isEmpty()) {
+        m_currentTask.modelId = currentModelId;
+        taskChanged = true;
+    }
+    if (m_currentTask.modeId.isEmpty() && !currentModeId.isEmpty()) {
+        m_currentTask.modeId = currentModeId;
+        taskChanged = true;
+    }
+    if (m_currentTask.thoughtLevelId.isEmpty() && !currentThoughtLevelId.isEmpty()) {
+        m_currentTask.thoughtLevelId = currentThoughtLevelId;
+        taskChanged = true;
+    }
+    if (taskChanged && !m_currentTask.id.isEmpty()) {
+        saveTask();
+    }
+
+    updateModelButton();
+    updateModeControls();
+}
+
+QJsonArray AcpPanel::modelChoices() const
+{
+    if (m_showingHistory) {
+        QJsonArray models = m_currentTask.availableModels;
+        if (models.isEmpty()) {
+            models = m_agentCatalogs.value(m_currentTask.agentName).models;
+        }
+        if (models.isEmpty() && m_client) {
+            models = m_client->availableModels();
+        }
+        if (!m_currentTask.modelId.isEmpty()) {
+            bool found = false;
+            for (const QJsonValue& value : models) {
+                if (value.toObject().value(QStringLiteral("modelId")).toString() == m_currentTask.modelId) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                models.append(QJsonObject{
+                    {QStringLiteral("modelId"), m_currentTask.modelId},
+                    {QStringLiteral("name"), m_currentTask.modelId.section(QLatin1Char('/'), -1)},
+                });
+            }
+        }
+        return models;
+    }
+    if (m_client) {
+        return m_client->availableModels();
+    }
+    QJsonArray models = m_currentTask.availableModels;
+    if (models.isEmpty()) {
+        models = m_agentCatalogs.value(m_currentTask.agentName).models;
+    }
+    return models;
+}
+
+QJsonArray AcpPanel::modeChoices() const
+{
+    if (m_showingHistory) {
+        QJsonArray modes = m_currentTask.availableModes;
+        if (modes.isEmpty()) {
+            modes = m_agentCatalogs.value(m_currentTask.agentName).modes;
+        }
+        if (modes.isEmpty() && m_client) {
+            modes = m_client->availableModes();
+        }
+        if (!m_currentTask.modeId.isEmpty()) {
+            bool found = false;
+            for (const QJsonValue& value : modes) {
+                if (value.toObject().value(QStringLiteral("modeId")).toString() == m_currentTask.modeId) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                modes.append(QJsonObject{{QStringLiteral("modeId"), m_currentTask.modeId},
+                                         {QStringLiteral("name"), m_currentTask.modeId}});
+            }
+        }
+        return modes;
+    }
+    if (m_client) {
+        return m_client->availableModes();
+    }
+    QJsonArray modes = m_currentTask.availableModes;
+    if (modes.isEmpty()) {
+        modes = m_agentCatalogs.value(m_currentTask.agentName).modes;
+    }
+    return modes;
+}
+
+QJsonArray AcpPanel::thoughtLevelChoices() const
+{
+    if (m_showingHistory) {
+        QJsonArray levels = m_currentTask.availableThoughtLevels;
+        if (levels.isEmpty()) {
+            levels = m_agentCatalogs.value(m_currentTask.agentName).thoughtLevels;
+        }
+        if (levels.isEmpty() && m_client) {
+            levels = m_client->availableThoughtLevels();
+        }
+        if (!m_currentTask.thoughtLevelId.isEmpty()) {
+            bool found = false;
+            for (const QJsonValue& value : levels) {
+                if (value.toObject().value(QStringLiteral("levelId")).toString() == m_currentTask.thoughtLevelId) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                levels.append(QJsonObject{{QStringLiteral("levelId"), m_currentTask.thoughtLevelId},
+                                          {QStringLiteral("name"), m_currentTask.thoughtLevelId}});
+            }
+        }
+        return levels;
+    }
+    if (m_client) {
+        return m_client->availableThoughtLevels();
+    }
+    QJsonArray levels = m_currentTask.availableThoughtLevels;
+    if (levels.isEmpty()) {
+        levels = m_agentCatalogs.value(m_currentTask.agentName).thoughtLevels;
+    }
+    return levels;
+}
+
+QString AcpPanel::selectedModelId() const
+{
+    if (m_showingHistory) {
+        return m_currentTask.modelId;
+    }
+    if (m_client && !m_client->currentModelId().isEmpty()) {
+        return m_client->currentModelId();
+    }
+    return m_currentTask.modelId;
+}
+
+QString AcpPanel::selectedModeId() const
+{
+    if (m_showingHistory) {
+        return m_currentTask.modeId;
+    }
+    if (m_client && !m_client->currentModeId().isEmpty()) {
+        return m_client->currentModeId();
+    }
+    return m_currentTask.modeId;
+}
+
+QString AcpPanel::selectedThoughtLevelId() const
+{
+    if (m_showingHistory) {
+        return m_currentTask.thoughtLevelId;
+    }
+    if (m_client && !m_client->currentThoughtLevelId().isEmpty()) {
+        return m_client->currentThoughtLevelId();
+    }
+    return m_currentTask.thoughtLevelId;
+}
+
+bool AcpPanel::hasAgentEntry(const QString& name) const
+{
+    if (name.isEmpty()) {
+        return false;
+    }
+    for (const AgentEntry& entry : m_entries) {
+        if (entry.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool AcpPanel::needsModelCatalog() const
+{
+    if (!m_showingHistory || m_restricted || m_currentTask.agentOptionsCached ||
+        !hasAgentEntry(m_currentTask.agentName)) {
+        return false;
+    }
+    if (m_agentCatalogs.value(m_currentTask.agentName).valid) {
+        return false;
+    }
+    if (m_client && (!m_client->availableModels().isEmpty() || !m_client->availableModes().isEmpty() ||
+                     !m_client->availableThoughtLevels().isEmpty())) {
+        return false;
+    }
+    return true;
+}
+
+void AcpPanel::applyCachedCatalog()
+{
+    const auto it = m_agentCatalogs.constFind(m_currentTask.agentName);
+    if (it == m_agentCatalogs.constEnd() || !it->valid) {
+        return;
+    }
+    const AgentCatalog& catalog = *it;
+    bool changed = false;
+    if (m_currentTask.availableModels.isEmpty() && !catalog.models.isEmpty()) {
+        m_currentTask.availableModels = catalog.models;
+        changed = true;
+    }
+    if (m_currentTask.availableModes.isEmpty() && !catalog.modes.isEmpty()) {
+        m_currentTask.availableModes = catalog.modes;
+        changed = true;
+    }
+    if (m_currentTask.availableThoughtLevels.isEmpty() && !catalog.thoughtLevels.isEmpty()) {
+        m_currentTask.availableThoughtLevels = catalog.thoughtLevels;
+        changed = true;
+    }
+    if (m_currentTask.modelId.isEmpty() && !catalog.modelId.isEmpty()) {
+        m_currentTask.modelId = catalog.modelId;
+        changed = true;
+    }
+    if (m_currentTask.modeId.isEmpty() && !catalog.modeId.isEmpty()) {
+        m_currentTask.modeId = catalog.modeId;
+        changed = true;
+    }
+    if (m_currentTask.thoughtLevelId.isEmpty() && !catalog.thoughtLevelId.isEmpty()) {
+        m_currentTask.thoughtLevelId = catalog.thoughtLevelId;
+        changed = true;
+    }
+    if (!m_currentTask.agentOptionsCached) {
+        m_currentTask.agentOptionsCached = true;
+        changed = true;
+    }
+    if (changed && !m_currentTask.id.isEmpty()) {
+        saveTask();
+        updateSavedTask();
+    }
+}
+
+void AcpPanel::updateSavedTask()
+{
+    for (AgentTask& saved : m_savedTasks) {
+        if (saved.id == m_currentTask.id) {
+            saved = m_currentTask;
+            break;
+        }
+    }
+}
+
+void AcpPanel::updateModeControls()
+{
+    if (!m_modes || !m_thoughtLevels) {
         return;
     }
 
     const QSignalBlocker modeBlocker(m_modes);
     const QSignalBlocker thoughtBlocker(m_thoughtLevels);
+    const bool loading = m_catalogClient && m_showingHistory && m_catalogAgentName == m_currentTask.agentName;
 
-    QString currentModelName;
-    for (const QJsonValue& value : m_client->availableModels()) {
+    const QJsonArray modes = modeChoices();
+    const QString currentMode = selectedModeId();
+    m_modes->clear();
+    for (const QJsonValue& value : modes) {
         const QJsonObject object = value.toObject();
-        if (object.value(QStringLiteral("modelId")).toString() == m_client->currentModelId()) {
-            currentModelName = object.value(QStringLiteral("name")).toString();
+        const QString id = object.value(QStringLiteral("modeId")).toString();
+        if (!id.isEmpty()) {
+            m_modes->addItem(object.value(QStringLiteral("name")).toString(id), id);
+        }
+    }
+    int modeIndex = m_modes->findData(currentMode);
+    if (modeIndex < 0 && !currentMode.isEmpty()) {
+        m_modes->addItem(currentMode, currentMode);
+        modeIndex = m_modes->count() - 1;
+    }
+    if (m_modes->count() == 0 && loading) {
+        m_modes->addItem(tr("Loading..."), QString());
+        modeIndex = 0;
+    }
+    m_modes->setCurrentIndex(modeIndex);
+    m_modes->setEnabled(!m_restricted && m_modes->count() > 0 && !loading);
+    m_modes->setVisible(m_modes->count() > 0 || loading);
+
+    const QJsonArray levels = thoughtLevelChoices();
+    const QString currentLevel = selectedThoughtLevelId();
+    m_thoughtLevels->clear();
+    for (const QJsonValue& value : levels) {
+        const QJsonObject object = value.toObject();
+        const QString id = object.value(QStringLiteral("levelId")).toString();
+        if (!id.isEmpty()) {
+            m_thoughtLevels->addItem(object.value(QStringLiteral("name")).toString(id), id);
+        }
+    }
+    int levelIndex = m_thoughtLevels->findData(currentLevel);
+    if (levelIndex < 0 && !currentLevel.isEmpty()) {
+        m_thoughtLevels->addItem(currentLevel, currentLevel);
+        levelIndex = m_thoughtLevels->count() - 1;
+    }
+    if (m_thoughtLevels->count() == 0 && loading) {
+        m_thoughtLevels->addItem(tr("Loading..."), QString());
+        levelIndex = 0;
+    }
+    m_thoughtLevels->setCurrentIndex(levelIndex);
+    m_thoughtLevels->setEnabled(!m_restricted && m_thoughtLevels->count() > 0 && !loading);
+    m_thoughtLevels->setVisible(m_thoughtLevels->count() > 0 || loading);
+}
+
+void AcpPanel::updateModelButton()
+{
+    if (!m_modelButton) {
+        return;
+    }
+
+    const QJsonArray models = modelChoices();
+    const QString currentId = selectedModelId();
+    QString currentName;
+    for (const QJsonValue& value : models) {
+        const QJsonObject object = value.toObject();
+        if (object.value(QStringLiteral("modelId")).toString() == currentId) {
+            currentName = object.value(QStringLiteral("name")).toString();
             break;
         }
     }
 
-    const QString currentId = m_client->currentModelId();
+    const bool canLoadHistoryModels = m_showingHistory && hasAgentEntry(m_currentTask.agentName);
     const QString shortName = currentId.section(QLatin1Char('/'), -1);
     m_modelButton->setText(shortName.isEmpty() ? tr("Model") : shortName);
-    m_modelButton->setToolTip(currentModelName.isEmpty() ? currentId : currentModelName);
-    m_modelButton->setEnabled(!m_client->availableModels().isEmpty());
+    m_modelButton->setToolTip(currentName.isEmpty() ? currentId : currentName);
+    m_modelButton->setEnabled(!m_restricted && (!models.isEmpty() || canLoadHistoryModels));
     filterModels(m_modelSearch ? m_modelSearch->text() : QString());
+    if (m_modelMenu && m_modelMenu->isVisible()) {
+        m_modelMenu->adjustSize();
+    }
+}
 
-    m_modes->clear();
-    for (const QJsonValue& value : m_client->availableModes()) {
-        const QJsonObject object = value.toObject();
-        const QString id = object.value(QStringLiteral("modeId")).toString();
-        m_modes->addItem(object.value(QStringLiteral("name")).toString(id), id);
+void AcpPanel::requestModelCatalog()
+{
+    if (m_catalogClient || m_restricted) {
+        return;
     }
-    int modeIndex = m_modes->findData(m_client->currentModeId());
-    if (modeIndex < 0 && !m_client->currentModeId().isEmpty()) {
-        m_modes->addItem(m_client->currentModeId(), m_client->currentModeId());
-        modeIndex = m_modes->count() - 1;
-    }
-    m_modes->setCurrentIndex(modeIndex);
-    m_modes->setEnabled(m_modes->count() > 0);
 
-    m_thoughtLevels->clear();
-    for (const QJsonValue& value : m_client->availableThoughtLevels()) {
-        const QJsonObject object = value.toObject();
-        const QString id = object.value(QStringLiteral("levelId")).toString();
-        m_thoughtLevels->addItem(object.value(QStringLiteral("name")).toString(id), id);
+    const QString agentName = m_currentTask.agentName;
+    int index = -1;
+    for (int i = 0; i < m_entries.size(); ++i) {
+        if (m_entries.at(i).name == agentName) {
+            index = i;
+            break;
+        }
     }
-    int thoughtIndex = m_thoughtLevels->findData(m_client->currentThoughtLevelId());
-    if (thoughtIndex < 0 && !m_client->currentThoughtLevelId().isEmpty()) {
-        m_thoughtLevels->addItem(m_client->currentThoughtLevelId(), m_client->currentThoughtLevelId());
-        thoughtIndex = m_thoughtLevels->count() - 1;
+    if (index < 0) {
+        return;
     }
-    m_thoughtLevels->setCurrentIndex(thoughtIndex);
-    m_thoughtLevels->setEnabled(m_thoughtLevels->count() > 0);
-    m_thoughtLevels->setVisible(m_thoughtLevels->count() > 0);
 
-    m_modes->setVisible(m_modes->count() > 0);
+    const AgentEntry entry = m_entries.at(index);
+    const QString executable = resolveExecutable(entry.program);
+    if (executable.isEmpty()) {
+        return;
+    }
+
+    AcpAgentConfig config;
+    config.id = entry.name;
+    config.name = entry.name;
+    config.program = executable;
+    config.arguments = entry.arguments;
+    config.workingDirectory =
+        QFileInfo(m_currentTask.workingDirectory).isDir() ? m_currentTask.workingDirectory : m_projectRoot;
+
+    auto* client = new AcpClient(this);
+    m_catalogClient = client;
+    m_catalogAgentName = agentName;
+
+    connect(client, &AcpClient::ready, this, [this, client, agentName](const QString&) {
+        if (m_catalogClient != client) {
+            return;
+        }
+        AgentCatalog catalog;
+        catalog.models = client->availableModels();
+        catalog.modes = client->availableModes();
+        catalog.thoughtLevels = client->availableThoughtLevels();
+        catalog.modelId = client->currentModelId();
+        catalog.modeId = client->currentModeId();
+        catalog.thoughtLevelId = client->currentThoughtLevelId();
+        catalog.valid = true;
+        m_agentCatalogs.insert(agentName, catalog);
+        m_catalogClient = nullptr;
+        m_catalogAgentName.clear();
+        client->stop();
+        client->deleteLater();
+
+        for (AgentTask& saved : m_savedTasks) {
+            if (saved.agentName != agentName) {
+                continue;
+            }
+            bool changed = false;
+            if (saved.availableModels.isEmpty() && !catalog.models.isEmpty()) {
+                saved.availableModels = catalog.models;
+                changed = true;
+            }
+            if (saved.availableModes.isEmpty() && !catalog.modes.isEmpty()) {
+                saved.availableModes = catalog.modes;
+                changed = true;
+            }
+            if (saved.availableThoughtLevels.isEmpty() && !catalog.thoughtLevels.isEmpty()) {
+                saved.availableThoughtLevels = catalog.thoughtLevels;
+                changed = true;
+            }
+            if (saved.modelId.isEmpty() && !catalog.modelId.isEmpty()) {
+                saved.modelId = catalog.modelId;
+                changed = true;
+            }
+            if (saved.modeId.isEmpty() && !catalog.modeId.isEmpty()) {
+                saved.modeId = catalog.modeId;
+                changed = true;
+            }
+            if (saved.thoughtLevelId.isEmpty() && !catalog.thoughtLevelId.isEmpty()) {
+                saved.thoughtLevelId = catalog.thoughtLevelId;
+                changed = true;
+            }
+            if (!saved.agentOptionsCached) {
+                saved.agentOptionsCached = true;
+                changed = true;
+            }
+            if (changed && m_taskStore) {
+                m_taskStore->save(saved);
+            }
+        }
+        if (m_showingHistory && m_currentTask.agentName == agentName) {
+            applyCachedCatalog();
+            updateModelButton();
+            updateModeControls();
+        }
+    });
+    connect(client, &AcpClient::stateChanged, this, [this, client](const QString& state) {
+        if (m_catalogClient != client || state != QStringLiteral("error")) {
+            return;
+        }
+        m_catalogClient = nullptr;
+        m_catalogAgentName.clear();
+        client->stop();
+        client->deleteLater();
+        if (m_showingHistory) {
+            updateModelButton();
+            updateModeControls();
+        }
+    });
+
+    QString error;
+    if (!client->start(config, &error)) {
+        m_catalogClient = nullptr;
+        m_catalogAgentName.clear();
+        client->deleteLater();
+        return;
+    }
+    if (m_showingHistory && m_currentTask.agentName == agentName) {
+        updateModelButton();
+        updateModeControls();
+    }
+}
+
+void AcpPanel::stopModelCatalogClient()
+{
+    if (!m_catalogClient) {
+        return;
+    }
+    m_catalogClient->disconnect(this);
+    m_catalogClient->stop();
+    m_catalogClient->deleteLater();
+    m_catalogClient = nullptr;
+    m_catalogAgentName.clear();
+}
+
+void AcpPanel::applyTaskAgentOptions()
+{
+    if (!m_client || !m_client->isReady()) {
+        return;
+    }
+    if (!m_currentTask.modelId.isEmpty() && m_client->currentModelId() != m_currentTask.modelId) {
+        m_client->setModel(m_currentTask.modelId);
+    }
+    if (!m_currentTask.modeId.isEmpty() && m_client->currentModeId() != m_currentTask.modeId) {
+        m_client->setMode(m_currentTask.modeId);
+    }
+    if (!m_currentTask.thoughtLevelId.isEmpty() && m_client->currentThoughtLevelId() != m_currentTask.thoughtLevelId) {
+        m_client->setThoughtLevel(m_currentTask.thoughtLevelId, true);
+    }
 }
 
 void AcpPanel::filterModels(const QString& text)
 {
-    if (!m_modelList || !m_client) {
+    if (!m_modelList) {
         return;
     }
 
     m_modelList->clear();
+    const QJsonArray models = modelChoices();
+    const QString selectedId = selectedModelId();
     const QString needle = text.trimmed();
-    for (const QJsonValue& value : m_client->availableModels()) {
+    for (const QJsonValue& value : models) {
         const QJsonObject object = value.toObject();
         const QString id = object.value(QStringLiteral("modelId")).toString();
         const QString name = object.value(QStringLiteral("name")).toString(id);
@@ -1311,25 +1788,70 @@ void AcpPanel::filterModels(const QString& text)
         auto* item = new QListWidgetItem(name, m_modelList);
         item->setData(Qt::UserRole, id);
         item->setToolTip(id);
-        if (id == m_client->currentModelId()) {
+        if (id == selectedId) {
             m_modelList->setCurrentItem(item);
         }
     }
 
     if (m_modelList->count() == 0) {
-        auto* empty = new QListWidgetItem(tr("No matching models"), m_modelList);
+        const bool loading = m_catalogClient && (!m_showingHistory || m_catalogAgentName == m_currentTask.agentName);
+        const QString placeholder = loading ? tr("Loading models...") : tr("No matching models");
+        auto* empty = new QListWidgetItem(placeholder, m_modelList);
         empty->setFlags(Qt::NoItemFlags);
     }
 }
 
 void AcpPanel::applyModelSelection(const QString& modelId)
 {
-    if (!m_client || m_showingHistory || modelId.isEmpty()) {
+    if (modelId.isEmpty()) {
         return;
     }
-    m_client->setModel(modelId);
     m_currentTask.modelId = modelId;
     saveTask();
+    updateSavedTask();
+    if (m_showingHistory) {
+        updateModelButton();
+        return;
+    }
+    if (m_client) {
+        m_client->setModel(modelId);
+        return;
+    }
+    updateModelButton();
+}
+
+void AcpPanel::applyModeSelection(const QString& modeId)
+{
+    if (modeId.isEmpty()) {
+        return;
+    }
+    m_currentTask.modeId = modeId;
+    saveTask();
+    updateSavedTask();
+    if (m_showingHistory) {
+        updateModeControls();
+        return;
+    }
+    if (m_client) {
+        m_client->setMode(modeId);
+    }
+}
+
+void AcpPanel::applyThoughtLevelSelection(const QString& levelId)
+{
+    if (levelId.isEmpty()) {
+        return;
+    }
+    m_currentTask.thoughtLevelId = levelId;
+    saveTask();
+    updateSavedTask();
+    if (m_showingHistory) {
+        updateModeControls();
+        return;
+    }
+    if (m_client) {
+        m_client->setThoughtLevel(levelId);
+    }
 }
 
 void AcpPanel::openTask(const QString& id)

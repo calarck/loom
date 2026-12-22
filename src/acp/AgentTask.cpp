@@ -27,6 +27,11 @@ QJsonObject AgentTask::toJson() const
         {QStringLiteral("status"), status},
         {QStringLiteral("modelId"), modelId},
         {QStringLiteral("modeId"), modeId},
+        {QStringLiteral("thoughtLevelId"), thoughtLevelId},
+        {QStringLiteral("availableModels"), availableModels},
+        {QStringLiteral("availableModes"), availableModes},
+        {QStringLiteral("availableThoughtLevels"), availableThoughtLevels},
+        {QStringLiteral("agentOptionsCached"), agentOptionsCached},
         {QStringLiteral("createdAt"), createdAt.toString(Qt::ISODate)},
         {QStringLiteral("updatedAt"), updatedAt.toString(Qt::ISODate)},
         {QStringLiteral("messages"), messageArray},
@@ -44,6 +49,11 @@ AgentTask AgentTask::fromJson(const QJsonObject& object)
     task.status = object.value(QStringLiteral("status")).toString(QStringLiteral("running"));
     task.modelId = object.value(QStringLiteral("modelId")).toString();
     task.modeId = object.value(QStringLiteral("modeId")).toString();
+    task.thoughtLevelId = object.value(QStringLiteral("thoughtLevelId")).toString();
+    task.availableModels = object.value(QStringLiteral("availableModels")).toArray();
+    task.availableModes = object.value(QStringLiteral("availableModes")).toArray();
+    task.availableThoughtLevels = object.value(QStringLiteral("availableThoughtLevels")).toArray();
+    task.agentOptionsCached = object.value(QStringLiteral("agentOptionsCached")).toBool();
     task.createdAt = QDateTime::fromString(object.value(QStringLiteral("createdAt")).toString(), Qt::ISODate);
     task.updatedAt = QDateTime::fromString(object.value(QStringLiteral("updatedAt")).toString(), Qt::ISODate);
 

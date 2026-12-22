@@ -38,6 +38,7 @@ public:
 
     void addUserMessage(const QString& text);
     void addAgentMessage(const QString& text);
+    void addThoughtMessage(const QString& text);
     void appendAgentChunk(const QString& text);
     void finishAgentMessage();
 

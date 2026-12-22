@@ -5,6 +5,7 @@
 
 #include "acp/AgentTask.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -78,6 +79,17 @@ private:
         QStringList arguments;
     };
 
+    struct AgentCatalog
+    {
+        QJsonArray models;
+        QJsonArray modes;
+        QJsonArray thoughtLevels;
+        QString modelId;
+        QString modeId;
+        QString thoughtLevelId;
+        bool valid = false;
+    };
+
     void populateAgents();
     QString resolveExecutable(const QString& program) const;
     void startTask();
@@ -96,8 +108,25 @@ private:
     void saveTask();
     void recordMessage(const QString& role, const QString& text);
     void updateModelCombos();
+    void updateModelButton();
+    void updateModeControls();
+    QJsonArray modelChoices() const;
+    QJsonArray modeChoices() const;
+    QJsonArray thoughtLevelChoices() const;
+    QString selectedModelId() const;
+    QString selectedModeId() const;
+    QString selectedThoughtLevelId() const;
+    bool hasAgentEntry(const QString& name) const;
+    bool needsModelCatalog() const;
+    void applyCachedCatalog();
+    void requestModelCatalog();
+    void stopModelCatalogClient();
+    void applyTaskAgentOptions();
+    void updateSavedTask();
     void filterModels(const QString& text);
     void applyModelSelection(const QString& modelId);
+    void applyModeSelection(const QString& modeId);
+    void applyThoughtLevelSelection(const QString& levelId);
     void rebuildContextChips();
     void removeContextFile(const QString& path);
     QStringList contextFiles() const;
@@ -157,6 +186,7 @@ private:
     QString m_worktreePath;
     QString m_activeTaskDirectory;
     QString m_agentTextBuffer;
+    QString m_thoughtTextBuffer;
     // Task that owns the prompt currently running on the agent.
     QString m_turnTaskId;
     QString m_resumeSessionId;
@@ -165,6 +195,10 @@ private:
 
     AcpClient* m_importClient = nullptr;
     QString m_importAgentName;
+
+    AcpClient* m_catalogClient = nullptr;
+    QString m_catalogAgentName;
+    QHash<QString, AgentCatalog> m_agentCatalogs;
 
     bool m_allowRevert = false;
     bool m_turnRunning = false;

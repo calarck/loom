@@ -473,6 +473,21 @@ void AgentChatView::addAgentMessage(const QString& text)
     scrollToBottomIfFollowing();
 }
 
+void AgentChatView::addThoughtMessage(const QString& text)
+{
+    if (m_agentRow) {
+        finishAgentMessage();
+    }
+    if (m_thoughtRow) {
+        finishThought();
+    }
+    if (text.trimmed().isEmpty()) {
+        return;
+    }
+    appendThoughtChunk(text);
+    finishThought();
+}
+
 QWidget* AgentChatView::createAgentRow(QLabel** textLabelOut)
 {
     hideEmptyState();
