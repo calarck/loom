@@ -4,12 +4,14 @@
 #include "vcs/GitBranchModel.h"
 #include "vcs/GitBranchWidget.h"
 #include "vcs/GitBranchesPopup.h"
+#include "vcs/GitCloneDialog.h"
 #include "vcs/GitService.h"
 
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -75,6 +77,7 @@ private slots:
     void manyBranchesScroll();
     void popupFiltersRefs();
     void popupSelectsCurrentBranch();
+    void cloneDialogTargetCheck();
 };
 
 void TestGitBranchWidget::upstreamTrackParsing()
@@ -293,6 +296,38 @@ void TestGitBranchWidget::popupSelectsCurrentBranch()
     QVERIFY(tree);
     QVERIFY(tree->currentItem());
     QCOMPARE(tree->currentItem()->text(0), QStringLiteral("feature/login"));
+}
+
+void TestGitBranchWidget::cloneDialogTargetCheck()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("demo")));
+
+    GitCloneDialog dialog(dir.path());
+    auto* url = dialog.findChild<QLineEdit*>(QStringLiteral("gitCloneUrlEdit"));
+    auto* directory = dialog.findChild<QLineEdit*>(QStringLiteral("gitCloneDirectoryEdit"));
+    auto* status = dialog.findChild<QLabel*>(QStringLiteral("gitCloneStatusLabel"));
+    auto* cloneButton = dialog.findChild<QPushButton*>(QStringLiteral("gitCloneConfirmButton"));
+    QVERIFY(url);
+    QVERIFY(directory);
+    QVERIFY(status);
+    QVERIFY(cloneButton);
+    QCOMPARE(directory->text(), dir.path());
+
+    url->setText(QStringLiteral("https://example.com/team/demo.git"));
+    QVERIFY(dialog.targetExists());
+    QCOMPARE(dialog.targetPath(), QDir(dir.path()).filePath(QStringLiteral("demo")));
+    QVERIFY(status->text().contains(QStringLiteral("exist"), Qt::CaseInsensitive));
+
+    url->setText(QStringLiteral("https://example.com/team/fresh.git"));
+    QVERIFY(!dialog.targetExists());
+    QCOMPARE(dialog.targetPath(), QDir(dir.path()).filePath(QStringLiteral("fresh")));
+    QVERIFY(status->text().contains(QStringLiteral("fresh"), Qt::CaseInsensitive));
+    QVERIFY(cloneButton->isEnabled());
+
+    url->clear();
+    QVERIFY(!cloneButton->isEnabled());
 }
 
 QTEST_MAIN(TestGitBranchWidget)

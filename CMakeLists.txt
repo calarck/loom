@@ -267,6 +267,8 @@ add_library(loom_lib STATIC
     src/vcs/GitPanel.h
     src/vcs/GitPushDialog.cpp
     src/vcs/GitPushDialog.h
+    src/vcs/GitCloneDialog.cpp
+    src/vcs/GitCloneDialog.h
     src/vcs/GitService.cpp
     src/vcs/GitService.h
     src/vcs/DiffReviewDialog.cpp

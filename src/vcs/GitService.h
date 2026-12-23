@@ -86,6 +86,13 @@ struct GitBlameLine
     QString text;
 };
 
+/// Project directory name derived from a Git URL, e.g. `repo` for
+/// `https://host/owner/repo.git` or `git@host:owner/repo.git`.
+QString repositoryNameFromUrl(const QString& url);
+/// Directory that cloning `url` into `directory` would create. Empty when the
+/// URL or destination directory is invalid.
+QString cloneDestinationPath(const QString& url, const QString& directory);
+
 class GitService : public QObject
 {
     Q_OBJECT
@@ -129,6 +136,11 @@ public:
     void createBranch(const QString& branch);
     void deleteBranch(const QString& branch);
     void stageAll();
+    /// Initialise a new Git repository in `directory`.
+    void initRepository(const QString& directory);
+    /// Clone `url` into `directory/<project name>`; fails when that project
+    /// directory already exists.
+    void cloneRepository(const QString& url, const QString& directory);
     /// Commit the selected paths. Empty paths keep the legacy behaviour of
     /// committing every change. Amend and sign-off map to the matching git
     /// commit options; push runs after a successful commit.
@@ -161,9 +173,11 @@ private:
         QStringList arguments;
         QByteArray input;
         Callback callback;
+        QString workingDirectory;
     };
 
-    void enqueue(const QStringList& arguments, Callback callback, const QByteArray& input = {});
+    void enqueue(const QStringList& arguments, Callback callback, const QByteArray& input = {},
+                 const QString& workingDirectory = {});
     void runNext();
     void finishCurrent();
 

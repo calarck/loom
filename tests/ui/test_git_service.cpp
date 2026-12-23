@@ -50,6 +50,10 @@ private slots:
     void pushPreviewParsing();
     void stashes();
     void fileAtHeadForGutter();
+    void repositoryUrlParsing();
+    void initRepository();
+    void cloneRepository();
+    void cloneExistingProject();
 
 private:
     QTemporaryDir m_dir;
@@ -603,6 +607,109 @@ void TestGitService::fileAtHeadForGutter()
     QTRY_VERIFY_WITH_TIMEOUT(results.contains(outside), 5000);
     QVERIFY(!results.value(outside).inRepository);
     QVERIFY(!results.value(outside).exists);
+}
+
+void TestGitService::repositoryUrlParsing()
+{
+    QCOMPARE(loom::repositoryNameFromUrl(QStringLiteral("https://github.com/owner/repo.git")), QStringLiteral("repo"));
+    QCOMPARE(loom::repositoryNameFromUrl(QStringLiteral("git@github.com:owner/repo.git")), QStringLiteral("repo"));
+    QCOMPARE(loom::repositoryNameFromUrl(QStringLiteral("https://example.com/owner/repo/")), QStringLiteral("repo"));
+    QCOMPARE(loom::repositoryNameFromUrl(QStringLiteral("git@github.com:repo.git")), QStringLiteral("repo"));
+    QVERIFY(loom::repositoryNameFromUrl(QString()).isEmpty());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QCOMPARE(loom::cloneDestinationPath(QStringLiteral("https://github.com/owner/repo.git"), dir.path()),
+             QDir(dir.path()).filePath(QStringLiteral("repo")));
+    QVERIFY(loom::cloneDestinationPath(QString(), dir.path()).isEmpty());
+}
+
+void TestGitService::initRepository()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    GitService service;
+    bool finished = false;
+    bool succeeded = false;
+    QString message;
+    connect(&service, &GitService::operationFinished, this, [&](bool success, const QString& value) {
+        finished = true;
+        succeeded = success;
+        message = value;
+    });
+
+    service.initRepository(dir.path());
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY2(succeeded, qPrintable(message));
+    QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral(".git"))));
+
+    // Running init in a repository that already exists must not recreate it.
+    finished = false;
+    succeeded = true;
+    service.initRepository(dir.path());
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY(!succeeded);
+    QVERIFY(message.contains(QStringLiteral("exist"), Qt::CaseInsensitive));
+}
+
+void TestGitService::cloneRepository()
+{
+    QTemporaryDir source;
+    QVERIFY(source.isValid());
+    git(source.path(), {QStringLiteral("init"), QStringLiteral("-b"), QStringLiteral("main")});
+    git(source.path(), {QStringLiteral("config"), QStringLiteral("user.name"), QStringLiteral("Loom Test")});
+    git(source.path(), {QStringLiteral("config"), QStringLiteral("user.email"), QStringLiteral("test@example.com")});
+    QFile file(source.filePath(QStringLiteral("hello.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("hello\n");
+    file.close();
+    git(source.path(), {QStringLiteral("add"), QStringLiteral("hello.txt")});
+    git(source.path(), {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("initial")});
+
+    QTemporaryDir parent;
+    QVERIFY(parent.isValid());
+    const QString projectName = QFileInfo(source.path()).fileName();
+
+    GitService service;
+    bool finished = false;
+    bool succeeded = false;
+    QString message;
+    connect(&service, &GitService::operationFinished, this, [&](bool success, const QString& value) {
+        finished = true;
+        succeeded = success;
+        message = value;
+    });
+
+    service.cloneRepository(source.path(), parent.path());
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 10000);
+    QVERIFY2(succeeded, qPrintable(message));
+
+    const QString target = QDir(parent.path()).filePath(projectName);
+    QVERIFY(QFileInfo::exists(target + QStringLiteral("/.git")));
+    QVERIFY(QFileInfo::exists(target + QStringLiteral("/hello.txt")));
+}
+
+void TestGitService::cloneExistingProject()
+{
+    QTemporaryDir parent;
+    QVERIFY(parent.isValid());
+    QVERIFY(QDir(parent.path()).mkdir(QStringLiteral("demo")));
+
+    GitService service;
+    bool finished = false;
+    bool succeeded = true;
+    QString message;
+    connect(&service, &GitService::operationFinished, this, [&](bool success, const QString& value) {
+        finished = true;
+        succeeded = success;
+        message = value;
+    });
+
+    service.cloneRepository(QStringLiteral("https://example.com/team/demo.git"), parent.path());
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QVERIFY(!succeeded);
+    QVERIFY(message.contains(QStringLiteral("exist"), Qt::CaseInsensitive));
 }
 
 QTEST_GUILESS_MAIN(TestGitService)

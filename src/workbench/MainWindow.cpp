@@ -29,7 +29,9 @@
 #include "update/UpdateChecker.h"
 #include "vcs/DiffViewer.h"
 #include "vcs/GitBranchWidget.h"
+#include "vcs/GitCloneDialog.h"
 #include "vcs/GitPanel.h"
+#include "vcs/GitService.h"
 #include "workbench/BreadcrumbBar.h"
 #include "workbench/CompactItemDelegate.h"
 #include "workbench/IconRegistry.h"
@@ -853,6 +855,12 @@ void MainWindow::createActions()
         m_gitPanel->showBlame(path);
     });
 
+    m_gitInitAction = new QAction(tr("&Init Repository"), this);
+    connect(m_gitInitAction, &QAction::triggered, this, &MainWindow::initGitRepository);
+
+    m_gitCloneAction = new QAction(tr("&Clone Repository..."), this);
+    connect(m_gitCloneAction, &QAction::triggered, this, &MainWindow::cloneGitRepository);
+
     m_searchEverywhereAction = new QAction(tr("Search &Everywhere"), this);
     m_searchEverywhereAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+A")));
     connect(m_searchEverywhereAction, &QAction::triggered, this, &MainWindow::openSearchEverywhere);
@@ -921,6 +929,8 @@ void MainWindow::createActions()
     m_actionRegistry->registerAction(QStringLiteral("help.checkUpdates"), m_checkUpdatesAction, tr("Help"), {});
     m_actionRegistry->registerAction(QStringLiteral("git.blame"), m_gitBlameAction, tr("View"),
                                      {QKeySequence(QStringLiteral("Ctrl+Alt+B"))});
+    m_actionRegistry->registerAction(QStringLiteral("git.init"), m_gitInitAction, tr("Git"), {});
+    m_actionRegistry->registerAction(QStringLiteral("git.clone"), m_gitCloneAction, tr("Git"), {});
 }
 
 void MainWindow::createMenus()
@@ -1036,12 +1046,17 @@ void MainWindow::createMenus()
     runMenu->addAction(m_startDebugAction);
     runMenu->addAction(m_stopDebugAction);
 
+    QMenu* gitMenu = menuBar()->addMenu(tr("&Git"));
+    gitMenu->addAction(m_gitInitAction);
+    gitMenu->addAction(m_gitCloneAction);
+
     if (!m_pluginsMenu) {
         m_pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     }
     QMenu* helpMenu = menuBar()->addMenu(tr("&Help"));
-    // Plugins belongs directly left of Help, whichever order the menus were created in.
+    // Plugins and Git belong directly left of Help, whichever order the menus were created in.
     menuBar()->insertMenu(helpMenu->menuAction(), m_pluginsMenu);
+    menuBar()->insertMenu(helpMenu->menuAction(), gitMenu);
     helpMenu->addAction(m_checkUpdatesAction);
     helpMenu->addSeparator();
     addAction(helpMenu, tr("About &Qt"), QKeySequence(), this, [this] { QMessageBox::aboutQt(this); });
@@ -2078,6 +2093,72 @@ void MainWindow::openFolderInNewWindow(const QString& path)
     if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList{path})) {
         statusBar()->showMessage(tr("Could not open a new window"), 5000);
     }
+}
+
+void MainWindow::initGitRepository()
+{
+    if (m_projectRoot.isEmpty() || !QFileInfo(m_projectRoot).isDir()) {
+        QMessageBox::warning(this, tr("Git Init"), tr("Open a project folder before initializing Git."));
+        return;
+    }
+
+    const QString root = QFileInfo(m_projectRoot).absoluteFilePath();
+    if (QFileInfo::exists(QDir(root).filePath(QStringLiteral(".git")))) {
+        QMessageBox::information(this, tr("Git Init"), tr("This project is already a Git repository."));
+        return;
+    }
+
+    statusBar()->showMessage(tr("Initializing Git repository..."));
+    auto* service = new GitService(this);
+    connect(service, &GitService::operationFinished, this, [this, service, root](bool success, const QString& message) {
+        service->deleteLater();
+        if (success) {
+            statusBar()->showMessage(message, 5000);
+            if (m_gitPanel) {
+                m_gitPanel->setProjectRoot(root);
+            }
+        } else {
+            statusBar()->clearMessage();
+            QMessageBox::warning(this, tr("Git Init"), message);
+        }
+    });
+    service->initRepository(root);
+}
+
+void MainWindow::cloneGitRepository()
+{
+    GitCloneDialog dialog(m_projectRoot, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const QString url = dialog.repositoryUrl();
+    const QString directory = dialog.directory();
+    const QString target = dialog.targetPath();
+    if (target.isEmpty()) {
+        return;
+    }
+    if (QFileInfo::exists(target)) {
+        QMessageBox::warning(this, tr("Project Already Exists"),
+                             tr("A project named \"%1\" already exists in \"%2\".")
+                                 .arg(QFileInfo(target).fileName(), QDir::toNativeSeparators(directory)));
+        return;
+    }
+
+    statusBar()->showMessage(tr("Cloning %1...").arg(url));
+    auto* service = new GitService(this);
+    connect(service, &GitService::operationFinished, this,
+            [this, service, target](bool success, const QString& message) {
+                service->deleteLater();
+                if (success) {
+                    statusBar()->showMessage(message, 5000);
+                    openProjectWithChoice(target);
+                } else {
+                    statusBar()->clearMessage();
+                    QMessageBox::warning(this, tr("Git Clone"), message);
+                }
+            });
+    service->cloneRepository(url, directory);
 }
 
 void MainWindow::openFolderPath(const QString& dir)

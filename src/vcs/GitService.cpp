@@ -129,6 +129,39 @@ loom::GitStatus parseStatus(const QByteArray& output)
 
 namespace loom {
 
+QString repositoryNameFromUrl(const QString& url)
+{
+    QString trimmed = url.trimmed();
+    while (trimmed.endsWith(QLatin1Char('/'))) {
+        trimmed.chop(1);
+    }
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+
+    const int slash = trimmed.lastIndexOf(QLatin1Char('/'));
+    const int backslash = trimmed.lastIndexOf(QLatin1Char('\\'));
+    const int colon = trimmed.lastIndexOf(QLatin1Char(':'));
+    const int separator = qMax(slash, qMax(backslash, colon));
+    QString name = trimmed.mid(separator + 1);
+    if (name.endsWith(QStringLiteral(".git"), Qt::CaseInsensitive)) {
+        name.chop(4);
+    }
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")) {
+        return {};
+    }
+    return name;
+}
+
+QString cloneDestinationPath(const QString& url, const QString& directory)
+{
+    const QString name = repositoryNameFromUrl(url);
+    if (name.isEmpty() || directory.trimmed().isEmpty()) {
+        return {};
+    }
+    return QDir(directory).absoluteFilePath(name);
+}
+
 GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProcess(this))
 {
     connect(m_process, &QProcess::started, this, [this] {
@@ -650,6 +683,55 @@ void GitService::commit(const QString& message, const QStringList& paths, bool a
     });
 }
 
+void GitService::initRepository(const QString& directory)
+{
+    if (directory.trimmed().isEmpty() || !QFileInfo(directory).isDir()) {
+        emit operationFinished(false, tr("Directory does not exist: %1").arg(directory));
+        return;
+    }
+    const QString target = QDir(directory).filePath(QStringLiteral(".git"));
+    if (QFileInfo::exists(target)) {
+        emit operationFinished(false, tr("Git repository already exists in %1").arg(directory));
+        return;
+    }
+
+    enqueue(
+        {QStringLiteral("init")},
+        [this, directory](int code, const QByteArray&, const QByteArray& error) {
+            emit operationFinished(code == 0, code == 0 ? tr("Initialized Git repository in %1").arg(directory)
+                                                        : QString::fromUtf8(error).trimmed());
+        },
+        {}, directory);
+}
+
+void GitService::cloneRepository(const QString& url, const QString& directory)
+{
+    const QString trimmedUrl = url.trimmed();
+    const QString projectName = repositoryNameFromUrl(trimmedUrl);
+    if (projectName.isEmpty()) {
+        emit operationFinished(false, tr("Invalid Git repository URL: %1").arg(url));
+        return;
+    }
+    if (directory.trimmed().isEmpty() || !QFileInfo(directory).isDir()) {
+        emit operationFinished(false, tr("Directory does not exist: %1").arg(directory));
+        return;
+    }
+
+    const QString target = cloneDestinationPath(trimmedUrl, directory);
+    if (QFileInfo::exists(target)) {
+        emit operationFinished(false, tr("Project already exists: %1").arg(target));
+        return;
+    }
+
+    enqueue(
+        {QStringLiteral("clone"), QStringLiteral("--"), trimmedUrl, target},
+        [this, target](int code, const QByteArray&, const QByteArray& error) {
+            emit operationFinished(code == 0,
+                                   code == 0 ? tr("Cloned %1").arg(target) : QString::fromUtf8(error).trimmed());
+        },
+        {}, directory);
+}
+
 void GitService::runCommand(const QStringList& arguments, CommandCallback callback)
 {
     enqueue(arguments, std::move(callback));
@@ -660,9 +742,10 @@ void GitService::runCommand(const QStringList& arguments, const QByteArray& inpu
     enqueue(arguments, std::move(callback), input);
 }
 
-void GitService::enqueue(const QStringList& arguments, Callback callback, const QByteArray& input)
+void GitService::enqueue(const QStringList& arguments, Callback callback, const QByteArray& input,
+                         const QString& workingDirectory)
 {
-    m_jobs.enqueue(Job{arguments, input, std::move(callback)});
+    m_jobs.enqueue(Job{arguments, input, std::move(callback), workingDirectory});
     runNext();
 }
 
@@ -682,7 +765,7 @@ void GitService::runNext()
     // leave an index.lock behind when the IDE shuts down mid-command.
     environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
     m_process->setProcessEnvironment(environment);
-    m_process->setWorkingDirectory(m_root);
+    m_process->setWorkingDirectory(job.workingDirectory.isEmpty() ? m_root : job.workingDirectory);
     m_process->start(QStringLiteral("git"), job.arguments);
 }
 

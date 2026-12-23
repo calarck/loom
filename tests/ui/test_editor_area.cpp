@@ -49,6 +49,7 @@
 #include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -132,6 +133,7 @@ private slots:
     void imageZoomWithCtrlWheel();
     void fixedMetrics();
     void topToolbarLayout();
+    void gitMenuHasInitAndClone();
     void tabMetrics();
     void toolWindowHeaderActions();
     void rightDockCollapses();
@@ -1577,6 +1579,47 @@ void TestEditorArea::topToolbarLayout()
     QVERIFY(themeX < minimizeX);
     QVERIFY(closeX > minimizeX);
 #endif
+}
+
+void TestEditorArea::gitMenuHasInitAndClone()
+{
+    MainWindow window(false);
+    // The menu bar is reparented into the title row, so QMainWindow::menuBar()
+    // would create an empty replacement; use the actual widget by name.
+    QMenuBar* menuBar = window.findChild<QMenuBar*>(QStringLiteral("mainMenuBar"));
+    if (!menuBar) {
+        menuBar = window.menuBar();
+    }
+    QVERIFY(menuBar != nullptr);
+
+    int helpIndex = -1;
+    int gitIndex = -1;
+    QStringList menuTexts;
+    for (int i = 0; i < menuBar->actions().size(); ++i) {
+        const QString text = menuBar->actions().at(i)->text();
+        menuTexts.append(text);
+        if (text.contains(QStringLiteral("Help"))) {
+            helpIndex = i;
+        } else if (text.contains(QStringLiteral("Git"))) {
+            gitIndex = i;
+        }
+    }
+    QVERIFY2(helpIndex > 0, qPrintable(menuTexts.join(QStringLiteral(", "))));
+    QCOMPARE(gitIndex, helpIndex - 1);
+
+    QMenu* gitMenu = menuBar->actions().at(gitIndex)->menu();
+    QVERIFY(gitMenu != nullptr);
+    bool hasInit = false;
+    bool hasClone = false;
+    for (QAction* action : gitMenu->actions()) {
+        if (action->text().contains(QStringLiteral("Init"), Qt::CaseInsensitive)) {
+            hasInit = true;
+        } else if (action->text().contains(QStringLiteral("Clone"), Qt::CaseInsensitive)) {
+            hasClone = true;
+        }
+    }
+    QVERIFY(hasInit);
+    QVERIFY(hasClone);
 }
 
 void TestEditorArea::tabMetrics()

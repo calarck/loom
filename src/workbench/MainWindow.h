@@ -103,6 +103,8 @@ private:
     void openFolder();
     void openFolderInNewWindow(const QString& path);
     void openProjectWithChoice(const QString& path);
+    void initGitRepository();
+    void cloneGitRepository();
     bool saveFile();
     bool saveFileAs();
     bool maybeSave();
@@ -348,6 +350,8 @@ private:
     QAction* m_searchEverywhereAction = nullptr;
     QAction* m_checkUpdatesAction = nullptr;
     QAction* m_gitBlameAction = nullptr;
+    QAction* m_gitInitAction = nullptr;
+    QAction* m_gitCloneAction = nullptr;
     UpdateChecker* m_updateChecker = nullptr;
     QAction* m_toggleBreakpointAction = nullptr;
     QAction* m_startDebugAction = nullptr;

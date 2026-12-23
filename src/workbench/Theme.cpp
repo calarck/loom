@@ -1363,6 +1363,9 @@ QLabel#pushStatusLabel {
 QLabel#pushStatusLabel[pushState="error"] {
     color: {danger};
 }
+QLabel#gitCloneStatusLabel[cloneState="error"] {
+    color: {danger};
+}
 QWidget#recentProjectMenuRow {
     background: transparent;
     border-radius: 4px;
