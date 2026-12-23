@@ -5,8 +5,10 @@
 #include "vcs/GitBranchWidget.h"
 #include "vcs/GitBranchesPopup.h"
 #include "vcs/GitCloneDialog.h"
+#include "vcs/GitCredentialDialog.h"
 #include "vcs/GitService.h"
 
+#include <QCheckBox>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -78,6 +80,7 @@ private slots:
     void popupFiltersRefs();
     void popupSelectsCurrentBranch();
     void cloneDialogTargetCheck();
+    void credentialDialogFields();
 };
 
 void TestGitBranchWidget::upstreamTrackParsing()
@@ -328,6 +331,43 @@ void TestGitBranchWidget::cloneDialogTargetCheck()
 
     url->clear();
     QVERIFY(!cloneButton->isEnabled());
+}
+
+void TestGitBranchWidget::credentialDialogFields()
+{
+    GitCredentialDialog dialog(QStringLiteral("demo"), QStringLiteral("https://example.com/team/demo.git"),
+                               GitCredentials{QStringLiteral("alice"), QStringLiteral("secret")}, true);
+    auto* username = dialog.findChild<QLineEdit*>(QStringLiteral("gitCredentialUsernameEdit"));
+    auto* password = dialog.findChild<QLineEdit*>(QStringLiteral("gitCredentialPasswordEdit"));
+    auto* remember = dialog.findChild<QCheckBox*>(QStringLiteral("gitCredentialRememberCheck"));
+    auto* accept = dialog.findChild<QPushButton*>(QStringLiteral("gitCredentialAcceptButton"));
+    QVERIFY(username);
+    QVERIFY(password);
+    QVERIFY(remember);
+    QVERIFY(accept);
+
+    QCOMPARE(username->text(), QStringLiteral("alice"));
+    QCOMPARE(password->text(), QStringLiteral("secret"));
+    QCOMPARE(password->echoMode(), QLineEdit::Password);
+    QVERIFY(remember->isChecked());
+    QVERIFY(accept->isEnabled());
+
+    QCOMPARE(dialog.credentials().username, QStringLiteral("alice"));
+    QCOMPARE(dialog.credentials().password, QStringLiteral("secret"));
+    QVERIFY(dialog.remember());
+
+    username->clear();
+    QVERIFY(!accept->isEnabled());
+    QVERIFY(!dialog.credentials().isValid());
+    username->setText(QStringLiteral("bob"));
+    password->clear();
+    QVERIFY(!accept->isEnabled());
+    password->setText(QStringLiteral("token"));
+    QVERIFY(accept->isEnabled());
+    remember->setChecked(false);
+    QVERIFY(!dialog.remember());
+    QCOMPARE(dialog.credentials().username, QStringLiteral("bob"));
+    QCOMPARE(dialog.credentials().password, QStringLiteral("token"));
 }
 
 QTEST_MAIN(TestGitBranchWidget)

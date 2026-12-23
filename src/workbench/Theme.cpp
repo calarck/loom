@@ -1389,12 +1389,6 @@ QWidget#recentProjectMenuRow QToolButton#recentProjectRemoveButton:hover {
 QSplitter#GitPushSplitter::handle {
     background: {border};
 }
-QPushButton#LoomButton[pushSplit="true"] {
-    border-top-right-radius: 0px;
-    border-bottom-right-radius: 0px;
-    padding-right: 8px;
-    min-height: 26px;
-}
 QCheckBox#pushTagsCheck {
     spacing: 6px;
     color: {text};
@@ -1434,26 +1428,6 @@ QComboBox#pushTagsCombo QAbstractItemView {
     color: {text};
     border: 1px solid {borderPopup};
     selection-background-color: {selection};
-}
-QToolButton#pushConfirmArrow {
-    background: {accent};
-    color: {textOnAccent};
-    border: 1px solid {accent};
-    border-left: 1px solid {accentHover};
-    border-top-right-radius: 4px;
-    border-bottom-right-radius: 4px;
-    border-top-left-radius: 0px;
-    border-bottom-left-radius: 0px;
-    padding: 0;
-}
-QToolButton#pushConfirmArrow:hover {
-    background: {accentHover};
-    border-color: {accentHover};
-}
-QToolButton#pushConfirmArrow:disabled {
-    background: {elevated};
-    color: {textFaint};
-    border-color: {border};
 }
 QPushButton#LoomButton:focus {
     border: 1px solid {accent};

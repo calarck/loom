@@ -5,6 +5,7 @@
 
 #include "vcs/GitBranchModel.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -164,6 +165,7 @@ QString cloneDestinationPath(const QString& url, const QString& directory)
 
 GitService::GitService(QObject* parent) : QObject(parent), m_process(new QProcess(this))
 {
+    m_credentialHelperProgram = QCoreApplication::applicationFilePath();
     connect(m_process, &QProcess::started, this, [this] {
         if (!m_currentInput.isEmpty()) {
             m_process->write(m_currentInput);
@@ -199,9 +201,26 @@ GitService::~GitService()
     }
 }
 
-void GitService::setRepositoryRoot(const QString& root) { m_root = root; }
+void GitService::setRepositoryRoot(const QString& root)
+{
+    if (m_root != root) {
+        m_credentials = {};
+    }
+    m_root = root;
+}
 
 QString GitService::repositoryRoot() const { return m_root; }
+
+void GitService::setCredentials(const GitCredentials& credentials) { m_credentials = credentials; }
+
+GitCredentials GitService::credentials() const { return m_credentials; }
+
+void GitService::clearCredentials() { m_credentials = {}; }
+
+void GitService::setCredentialHelperProgram(const QString& program)
+{
+    m_credentialHelperProgram = program.isEmpty() ? QCoreApplication::applicationFilePath() : program;
+}
 
 void GitService::refreshStatus()
 {
@@ -764,9 +783,31 @@ void GitService::runNext()
     // Read-only commands such as `git status` must not refresh the index and
     // leave an index.lock behind when the IDE shuts down mid-command.
     environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+
+    QStringList arguments = job.arguments;
+    if (m_credentials.isValid() && !m_credentialHelperProgram.isEmpty()) {
+        // Clear every configured credential helper before adding Loom's own:
+        // otherwise a saved system account would be tried before the project
+        // credentials and could authenticate as the wrong user (or fail).
+        QString helper = QDir::fromNativeSeparators(m_credentialHelperProgram);
+        helper.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+        const QString quotedHelper = QLatin1Char('\'') + helper + QLatin1Char('\'');
+        arguments = QStringList{QStringLiteral("-c"), QStringLiteral("credential.helper="), QStringLiteral("-c"),
+                                QStringLiteral("credential.helper=!") + quotedHelper} +
+                    arguments;
+
+        environment.insert(QStringLiteral("LOOM_GIT_CREDENTIAL_HELPER"), QStringLiteral("1"));
+        environment.insert(QStringLiteral("LOOM_GIT_CREDENTIAL_USERNAME"), m_credentials.username);
+        environment.insert(QStringLiteral("LOOM_GIT_CREDENTIAL_PASSWORD"), m_credentials.password);
+        // Never hang waiting for a terminal prompt; our helper supplies both
+        // the username and password even when the remote URL embeds a user.
+        environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        environment.insert(QStringLiteral("GIT_ASKPASS_REQUIRE"), QStringLiteral("never"));
+    }
+
     m_process->setProcessEnvironment(environment);
     m_process->setWorkingDirectory(job.workingDirectory.isEmpty() ? m_root : job.workingDirectory);
-    m_process->start(QStringLiteral("git"), job.arguments);
+    m_process->start(QStringLiteral("git"), arguments);
 }
 
 void GitService::finishCurrent()

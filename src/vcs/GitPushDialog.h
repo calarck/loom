@@ -106,7 +106,6 @@ private:
     QListWidget* m_commits = nullptr;
     QTreeWidget* m_files = nullptr;
     QPushButton* m_pushButton = nullptr;
-    QToolButton* m_pushArrowButton = nullptr;
     QCheckBox* m_pushTagsCheck = nullptr;
     QComboBox* m_pushTagsCombo = nullptr;
     QPointer<QDialog> m_diffDialog;

@@ -99,7 +99,10 @@ private:
     void runAction(Action action);
     void runBranchAction(Action action, const GitBranchRef& ref);
     void runMutation(const QStringList& arguments);
+    void runCredentialedMutation(const QStringList& arguments, const QString& remote);
     void runCommandWithFeedback(const QStringList& arguments, const QString& label);
+    void runCredentialedCommand(const QStringList& arguments, const QString& label, const QString& remote);
+    void handleCommandFinished(const QString& label, int code, const QByteArray& error);
     void runDiff(const QStringList& arguments, const QString& title);
     void refreshRepository();
     void showError(const QString& message);

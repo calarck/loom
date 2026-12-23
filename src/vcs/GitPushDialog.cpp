@@ -9,7 +9,6 @@
 #include "workbench/Theme.h"
 #include "workbench/components/Ui.h"
 
-#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
@@ -21,7 +20,6 @@
 #include <QHash>
 #include <QLabel>
 #include <QListWidget>
-#include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -316,33 +314,9 @@ GitPushDialog::GitPushDialog(GitService* service, const QString& branch, const Q
     pushButtons->setContentsMargins(0, 0, 0, 0);
     pushButtons->setSpacing(0);
     m_pushButton = ui::button(tr("Push"), ui::ButtonVariant::Primary, footer);
-    m_pushButton->setProperty("pushSplit", true);
     m_pushButton->setFixedSize(78, 28);
     m_pushButton->setEnabled(false);
     pushButtons->addWidget(m_pushButton);
-
-    m_pushArrowButton = new QToolButton(footer);
-    m_pushArrowButton->setObjectName(QStringLiteral("pushConfirmArrow"));
-    m_pushArrowButton->setText(QStringLiteral("\u25BE"));
-    m_pushArrowButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    QFont arrowFont = m_pushArrowButton->font();
-    arrowFont.setPointSizeF(arrowFont.pointSizeF() - 1.0);
-    m_pushArrowButton->setFont(arrowFont);
-    m_pushArrowButton->setFixedSize(22, 28);
-    m_pushArrowButton->setPopupMode(QToolButton::InstantPopup);
-    m_pushArrowButton->setToolTip(tr("Push Options"));
-    m_pushArrowButton->setAccessibleName(tr("Push Options"));
-    m_pushArrowButton->setFocusPolicy(Qt::NoFocus);
-    m_pushArrowButton->setEnabled(false);
-    auto* pushMenu = ui::menu(m_pushArrowButton);
-    QAction* pushAction = pushMenu->addAction(tr("Push"));
-    connect(pushAction, &QAction::triggered, this, [this] {
-        if (m_pushButton && m_pushButton->isEnabled()) {
-            accept();
-        }
-    });
-    m_pushArrowButton->setMenu(pushMenu);
-    pushButtons->addWidget(m_pushArrowButton);
     footerLayout->addLayout(pushButtons);
 
     auto* cancelButton = ui::button(tr("Cancel"), ui::ButtonVariant::Secondary, footer);
@@ -521,9 +495,6 @@ void GitPushDialog::applyPreview(const GitPushPreview& preview)
     m_ahead = preview.commits.size();
     if (m_pushButton) {
         m_pushButton->setEnabled(m_ahead > 0);
-    }
-    if (m_pushArrowButton) {
-        m_pushArrowButton->setEnabled(m_ahead > 0);
     }
     updateCommitsView();
     updateFilesView();
@@ -712,9 +683,6 @@ void GitPushDialog::showError(const QString& message)
     m_error = true;
     if (m_pushButton) {
         m_pushButton->setEnabled(false);
-    }
-    if (m_pushArrowButton) {
-        m_pushArrowButton->setEnabled(false);
     }
     updateCommitsView();
     if (m_summaryLabel) {

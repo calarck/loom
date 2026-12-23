@@ -17,6 +17,7 @@
 #include "vcs/ConflictResolutionDialog.h"
 #include "vcs/DiffViewer.h"
 #include "vcs/GitBranchWidget.h"
+#include "vcs/GitCredentialDialog.h"
 #include "vcs/GitPushDialog.h"
 
 #include <QAction>
@@ -1152,16 +1153,27 @@ void GitPanel::requestPush()
         arguments << QStringLiteral("--tags");
     }
 
-    m_messageLabel->setText(tr("Pushing..."));
-    m_service->runCommand(arguments, [this](int code, const QByteArray&, const QByteArray& error) {
-        const QString message = code == 0 ? tr("Pushed") : QString::fromUtf8(error).trimmed();
-        m_messageLabel->setText(message);
-        if (code != 0) {
-            NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
+    QString remote = QStringLiteral("origin");
+    if (!dialog.createsUpstream()) {
+        for (const GitBranchRef& ref : m_branchRefs) {
+            if (!ref.remote && !ref.tag && ref.name == dialog.branch() && !ref.upstream.isEmpty()) {
+                remote = ref.upstream.section(QLatin1Char('/'), 0, 0);
+                break;
+            }
         }
-        m_service->refreshStatus();
-        m_service->requestLog(200);
-    });
+    }
+
+    m_messageLabel->setText(tr("Pushing..."));
+    runGitCommandWithCredentials(
+        m_service, this, remote, arguments, [this](int code, const QByteArray&, const QByteArray& error) {
+            const QString message = code == 0 ? tr("Pushed") : QString::fromUtf8(error).trimmed();
+            m_messageLabel->setText(message);
+            if (code != 0) {
+                NotificationService::instance().notify(QStringLiteral("error"), tr("Git"), message);
+            }
+            m_service->refreshStatus();
+            m_service->requestLog(200);
+        });
 }
 
 void GitPanel::setRestricted(bool restricted)

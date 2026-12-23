@@ -3073,6 +3073,7 @@ void TestEditorArea::pushDialogIdeaStyle()
     QVERIFY(files != nullptr);
     QVERIFY(tagsCheck != nullptr);
     QVERIFY(tagsCombo != nullptr);
+    QVERIFY(dialog.findChild<QToolButton*>(QStringLiteral("pushConfirmArrow")) == nullptr);
 
     QTRY_VERIFY_WITH_TIMEOUT(commits->count() >= 3, 5000);
     QCOMPARE(commits->item(0)->text(), QStringLiteral("main \u2192 origin : main"));

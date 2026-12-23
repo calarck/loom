@@ -12,6 +12,7 @@
 #include "run/RunService.h"
 #include "settings/Settings.h"
 #include "update/UpdateChecker.h"
+#include "vcs/GitCredentials.h"
 #include "workbench/Motion.h"
 #include "workbench/Theme.h"
 #include "workbench/ThemeImporter.h"
@@ -72,6 +73,8 @@ TEST_CASE("settings survive a TOML round trip")
     settings.projectMavenExecutables.insert(QStringLiteral("/tmp/demo"), QStringLiteral("/opt/maven/bin/mvn"));
     settings.projectSpringMainClasses.insert(QStringLiteral("/tmp/demo"),
                                              QStringLiteral("com.example.DemoApplication"));
+    settings.projectGitCredentials.insert(QStringLiteral("/tmp/demo"),
+                                          GitCredentials{QStringLiteral("alice"), QStringLiteral("secret")});
     settings.projectSessions.insert(QStringLiteral("/tmp/demo"),
                                     ProjectSession{{QStringLiteral("a.py")}, QStringLiteral("a.py")});
     settings.toolWindowAnchors.insert(QStringLiteral("structure"), QStringLiteral("right"));
@@ -126,6 +129,8 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.projectMavenExecutables.value(QStringLiteral("/tmp/demo")) == QStringLiteral("/opt/maven/bin/mvn"));
     REQUIRE(loaded.projectSpringMainClasses.value(QStringLiteral("/tmp/demo")) ==
             QStringLiteral("com.example.DemoApplication"));
+    REQUIRE(loaded.projectGitCredentials.value(QStringLiteral("/tmp/demo")).username == QStringLiteral("alice"));
+    REQUIRE(loaded.projectGitCredentials.value(QStringLiteral("/tmp/demo")).password == QStringLiteral("secret"));
     REQUIRE(loaded.projectSessions.value(QStringLiteral("/tmp/demo")).openFiles == QStringList{QStringLiteral("a.py")});
     REQUIRE(loaded.toolWindowAnchors.value(QStringLiteral("structure")) == QStringLiteral("right"));
     REQUIRE(loaded.toolWindowLayouts.value(QStringLiteral("Default")).value(QStringLiteral("structure")) ==
@@ -139,6 +144,44 @@ TEST_CASE("settings survive a TOML round trip")
     REQUIRE(loaded.lastRunConfigurationId == QStringLiteral("file:/tmp/project/a.py"));
 
     service.setConfigPathForTests({});
+}
+
+TEST_CASE("git credentials are stored per project and answered by the helper")
+{
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+
+    Settings settings;
+    storeGitCredentials(settings, dir.path(), GitCredentials{QStringLiteral("alice"), QStringLiteral("s3cret")});
+    REQUIRE(storedGitCredentials(settings, dir.path()).username == QStringLiteral("alice"));
+    REQUIRE(storedGitCredentials(settings, dir.path()).password == QStringLiteral("s3cret"));
+
+    storeGitCredentials(settings, dir.path(), GitCredentials{});
+    REQUIRE(!storedGitCredentials(settings, dir.path()).isValid());
+
+    REQUIRE(isHttpGitUrl(QStringLiteral("https://example.com/repo.git")));
+    REQUIRE(isHttpGitUrl(QStringLiteral("HTTP://example.com/repo.git")));
+    REQUIRE(!isHttpGitUrl(QStringLiteral("git@example.com:owner/repo.git")));
+    REQUIRE(!isHttpGitUrl(QStringLiteral("ssh://git@example.com/repo.git")));
+    REQUIRE(!isHttpGitUrl(QStringLiteral("/srv/git/repo.git")));
+
+    REQUIRE(gitCredentialUsernameFromUrl(QStringLiteral("https://alice@example.com/repo.git")) ==
+            QStringLiteral("alice"));
+    REQUIRE(gitCredentialUsernameFromUrl(QStringLiteral("https://example.com/repo.git")).isEmpty());
+
+    const QByteArray reply =
+        gitCredentialHelperResponse("get", GitCredentials{QStringLiteral("bob"), QStringLiteral("pw\nline")});
+    REQUIRE(reply == QByteArrayLiteral("username=bob\npassword=pwline\n"));
+    REQUIRE(
+        gitCredentialHelperResponse("store", GitCredentials{QStringLiteral("bob"), QStringLiteral("pw")}).isEmpty());
+    REQUIRE(
+        gitCredentialHelperResponse("erase", GitCredentials{QStringLiteral("bob"), QStringLiteral("pw")}).isEmpty());
+
+    REQUIRE(isGitAuthenticationError("fatal: Authentication failed for 'https://example.com/repo.git/'"));
+    REQUIRE(isGitAuthenticationError("remote: Invalid username or password."));
+    REQUIRE(isGitAuthenticationError(
+        "fatal: could not read Username for 'https://example.com': terminal prompts disabled"));
+    REQUIRE(!isGitAuthenticationError("fatal: not a git repository"));
 }
 
 TEST_CASE("project interpreter is preferred for run and debug")

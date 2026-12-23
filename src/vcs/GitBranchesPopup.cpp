@@ -5,6 +5,7 @@
 
 #include "notifications/NotificationService.h"
 #include "vcs/GitBranchModel.h"
+#include "vcs/GitCredentialDialog.h"
 #include "vcs/GitPushDialog.h"
 #include "workbench/IconRegistry.h"
 #include "workbench/Theme.h"
@@ -668,7 +669,8 @@ void GitBranchesPopup::runBranchAction(Action action, const GitBranchRef& ref)
         closePopup();
         GitPushDialog dialog(m_service, ref.name, QStringLiteral("origin/") + ref.name, dialogParent());
         if (dialog.exec() == QDialog::Accepted) {
-            runMutation({QStringLiteral("push"), QStringLiteral("origin"), ref.name});
+            runCredentialedMutation({QStringLiteral("push"), QStringLiteral("origin"), ref.name},
+                                    QStringLiteral("origin"));
         }
         break;
     }
@@ -678,17 +680,18 @@ void GitBranchesPopup::runBranchAction(Action action, const GitBranchRef& ref)
         } else {
             closePopup();
             const QString name = ref.name;
+            const QString remote = ref.remote ? ref.name.section(QLatin1Char('/'), 0, 0) : QString();
             emit statusMessage(tr("Git: Checkout..."));
-            m_service->runCommand(
-                {QStringLiteral("checkout"), name}, [this, name](int code, const QByteArray&, const QByteArray& error) {
-                    if (code != 0) {
-                        const QString message = trimmedGitError(error);
-                        emit statusMessage(tr("Git: Checkout failed: %1").arg(message));
-                        showError(message);
-                        return;
-                    }
-                    runCommandWithFeedback({QStringLiteral("pull"), QStringLiteral("--no-edit")}, tr("Update"));
-                });
+            m_service->runCommand({QStringLiteral("checkout"), name}, [this, name, remote](int code, const QByteArray&,
+                                                                                           const QByteArray& error) {
+                if (code != 0) {
+                    const QString message = trimmedGitError(error);
+                    emit statusMessage(tr("Git: Checkout failed: %1").arg(message));
+                    showError(message);
+                    return;
+                }
+                runCredentialedCommand({QStringLiteral("pull"), QStringLiteral("--no-edit")}, tr("Update"), remote);
+            });
         }
         break;
     case Action::RenameBranch:
@@ -708,19 +711,39 @@ void GitBranchesPopup::runMutation(const QStringList& arguments)
     runCommandWithFeedback(arguments, describeCommand(arguments));
 }
 
+void GitBranchesPopup::runCredentialedMutation(const QStringList& arguments, const QString& remote)
+{
+    closePopup();
+    runCredentialedCommand(arguments, describeCommand(arguments), remote);
+}
+
 void GitBranchesPopup::runCommandWithFeedback(const QStringList& arguments, const QString& label)
 {
     emit statusMessage(tr("Git: %1...").arg(label));
     m_service->runCommand(arguments, [this, label](int code, const QByteArray&, const QByteArray& error) {
-        refreshRepository();
-        if (code != 0) {
-            const QString message = trimmedGitError(error);
-            emit statusMessage(tr("Git: %1 failed: %2").arg(label, message));
-            showError(message);
-        } else {
-            emit statusMessage(tr("Git: %1 finished.").arg(label));
-        }
+        handleCommandFinished(label, code, error);
     });
+}
+
+void GitBranchesPopup::runCredentialedCommand(const QStringList& arguments, const QString& label, const QString& remote)
+{
+    emit statusMessage(tr("Git: %1...").arg(label));
+    runGitCommandWithCredentials(m_service, dialogParent(), remote, arguments,
+                                 [this, label](int code, const QByteArray&, const QByteArray& error) {
+                                     handleCommandFinished(label, code, error);
+                                 });
+}
+
+void GitBranchesPopup::handleCommandFinished(const QString& label, int code, const QByteArray& error)
+{
+    refreshRepository();
+    if (code != 0) {
+        const QString message = trimmedGitError(error);
+        emit statusMessage(tr("Git: %1 failed: %2").arg(label, message));
+        showError(message);
+    } else {
+        emit statusMessage(tr("Git: %1 finished.").arg(label));
+    }
 }
 
 QString GitBranchesPopup::describeCommand(const QStringList& arguments) const
@@ -837,28 +860,38 @@ void GitBranchesPopup::promptDelete(const GitBranchRef& ref)
     }
 
     QStringList arguments;
+    QString remote;
     if (ref.tag) {
         arguments = {QStringLiteral("tag"), QStringLiteral("-d"), ref.name};
     } else if (ref.remote) {
-        const QString remote = ref.name.section(QLatin1Char('/'), 0, 0);
+        remote = ref.name.section(QLatin1Char('/'), 0, 0);
         const QString branch = ref.name.section(QLatin1Char('/'), 1);
         arguments = {QStringLiteral("push"), remote, QStringLiteral("--delete"), branch};
     } else {
         arguments = {QStringLiteral("branch"), QStringLiteral("-d"), ref.name};
     }
 
-    runCommandWithFeedback(arguments, describeCommand(arguments));
+    if (!remote.isEmpty()) {
+        runCredentialedMutation(arguments, remote);
+    } else {
+        runCommandWithFeedback(arguments, describeCommand(arguments));
+    }
 }
 
 void GitBranchesPopup::pullCurrent()
 {
-    if (currentUpstream().isEmpty()) {
+    const QString upstream = currentUpstream();
+    if (upstream.isEmpty()) {
         const QString message = tr("The current branch has no tracked branch.");
         emit statusMessage(tr("Git: Update failed: %1").arg(message));
         showError(message);
         return;
     }
-    runMutation({QStringLiteral("pull"), QStringLiteral("--no-edit")});
+    QString remote = upstream.section(QLatin1Char('/'), 0, 0);
+    if (remote.isEmpty()) {
+        remote = QStringLiteral("origin");
+    }
+    runCredentialedMutation({QStringLiteral("pull"), QStringLiteral("--no-edit")}, remote);
 }
 
 void GitBranchesPopup::pushCurrent()
@@ -872,15 +905,21 @@ void GitBranchesPopup::pushCurrent()
         return;
     }
     if (dialog.createsUpstream()) {
-        runMutation({QStringLiteral("push"), QStringLiteral("-u"), QStringLiteral("origin"), m_currentBranch});
+        runCredentialedMutation(
+            {QStringLiteral("push"), QStringLiteral("-u"), QStringLiteral("origin"), m_currentBranch},
+            QStringLiteral("origin"));
     } else {
-        runMutation({QStringLiteral("push")});
+        QString remote = currentUpstream().section(QLatin1Char('/'), 0, 0);
+        if (remote.isEmpty()) {
+            remote = QStringLiteral("origin");
+        }
+        runCredentialedMutation({QStringLiteral("push")}, remote);
     }
 }
 
 void GitBranchesPopup::fetchAll()
 {
-    runMutation({QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune")});
+    runCredentialedMutation({QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune")}, {});
 }
 
 QString GitBranchesPopup::currentUpstream() const

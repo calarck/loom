@@ -10,6 +10,7 @@
 #include "mcp/McpServer.h"
 #include "mcp/McpStdioBridge.h"
 #include "settings/Settings.h"
+#include "vcs/GitCredentials.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -32,6 +33,10 @@
 
 int main(int argc, char* argv[])
 {
+    if (qEnvironmentVariableIsSet("LOOM_GIT_CREDENTIAL_HELPER")) {
+        return loom::runGitCredentialHelper(argc, argv);
+    }
+
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--mcp-stdio") == 0) {
             QCoreApplication app(argc, argv);

@@ -30,6 +30,8 @@
 #include "vcs/DiffViewer.h"
 #include "vcs/GitBranchWidget.h"
 #include "vcs/GitCloneDialog.h"
+#include "vcs/GitCredentialDialog.h"
+#include "vcs/GitCredentials.h"
 #include "vcs/GitPanel.h"
 #include "vcs/GitService.h"
 #include "workbench/BreadcrumbBar.h"
@@ -2145,15 +2147,28 @@ void MainWindow::cloneGitRepository()
         return;
     }
 
+    GitCredentials credentials;
+    if (!prepareGitCredentialsForUrl(this, target, url, &credentials)) {
+        return;
+    }
+
     statusBar()->showMessage(tr("Cloning %1...").arg(url));
     auto* service = new GitService(this);
+    service->setCredentials(credentials);
     connect(service, &GitService::operationFinished, this,
-            [this, service, target](bool success, const QString& message) {
+            [this, service, target, url](bool success, const QString& message) {
                 service->deleteLater();
                 if (success) {
                     statusBar()->showMessage(message, 5000);
                     openProjectWithChoice(target);
                 } else {
+                    if (isHttpGitUrl(url) && isGitAuthenticationError(message.toUtf8())) {
+                        SettingsService& settingsService = SettingsService::instance();
+                        Settings settings = settingsService.settings();
+                        storeGitCredentials(settings, target, {});
+                        settingsService.setSettings(settings);
+                        settingsService.save();
+                    }
                     statusBar()->clearMessage();
                     QMessageBox::warning(this, tr("Git Clone"), message);
                 }

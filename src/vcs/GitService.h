@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "settings/Settings.h"
+
 #include <QByteArray>
 #include <QDateTime>
 #include <QObject>
@@ -104,6 +106,17 @@ public:
     void setRepositoryRoot(const QString& root);
     QString repositoryRoot() const;
 
+    /// Credentials used for HTTP(S) Git commands. When valid, the process runs
+    /// with Loom as its credential helper and ignores system credential
+    /// helpers, so another project's saved account cannot be used by mistake.
+    void setCredentials(const GitCredentials& credentials);
+    GitCredentials credentials() const;
+    void clearCredentials();
+    /// Override the executable used as the credential helper. The Loom
+    /// executable handles `git` helper invocations itself; tests can provide a
+    /// small script.
+    void setCredentialHelperProgram(const QString& program);
+
     void refreshStatus();
     /// Diff of one path. `staged` compares the index against HEAD.
     /// `againstHead` (ignored when staged) compares the working tree against
@@ -186,6 +199,8 @@ private:
     Callback m_current;
     QByteArray m_currentInput;
     QString m_root;
+    GitCredentials m_credentials;
+    QString m_credentialHelperProgram;
     bool m_busy = false;
 };
 

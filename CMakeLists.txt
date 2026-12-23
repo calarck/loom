@@ -269,6 +269,10 @@ add_library(loom_lib STATIC
     src/vcs/GitPushDialog.h
     src/vcs/GitCloneDialog.cpp
     src/vcs/GitCloneDialog.h
+    src/vcs/GitCredentialDialog.cpp
+    src/vcs/GitCredentialDialog.h
+    src/vcs/GitCredentials.cpp
+    src/vcs/GitCredentials.h
     src/vcs/GitService.cpp
     src/vcs/GitService.h
     src/vcs/DiffReviewDialog.cpp

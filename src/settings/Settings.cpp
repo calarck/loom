@@ -5,6 +5,7 @@
 
 #include <QDebug>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -145,6 +146,23 @@ void SettingsService::load()
             for (const auto& item : *enabled) {
                 if (auto text = item.value<std::string>()) {
                     m_settings.enabledPlugins.append(QString::fromStdString(*text));
+                }
+            }
+        }
+        if (const toml::table* credentials = table["project_git_credentials"].as_table()) {
+            for (const auto& [key, value] : *credentials) {
+                const toml::table* entry = value.as_table();
+                if (!entry) {
+                    continue;
+                }
+                GitCredentials gitCredentials;
+                gitCredentials.username =
+                    QString::fromStdString((*entry)["username"].value<std::string>().value_or(""));
+                gitCredentials.password =
+                    QString::fromStdString((*entry)["password"].value<std::string>().value_or(""));
+                if (!gitCredentials.username.isEmpty()) {
+                    m_settings.projectGitCredentials.insert(QString::fromStdString(std::string(key.str())),
+                                                            gitCredentials);
                 }
             }
         }
@@ -313,6 +331,15 @@ void SettingsService::save()
         enabledPlugins.push_back(plugin.toStdString());
     }
 
+    toml::table projectGitCredentials;
+    for (auto it = m_settings.projectGitCredentials.cbegin(); it != m_settings.projectGitCredentials.cend(); ++it) {
+        projectGitCredentials.insert(it.key().toStdString(),
+                                     toml::table{
+                                         {QStringLiteral("username").toStdString(), it.value().username.toStdString()},
+                                         {QStringLiteral("password").toStdString(), it.value().password.toStdString()},
+                                     });
+    }
+
     toml::table projectTrust;
     for (auto it = m_settings.projectTrust.cbegin(); it != m_settings.projectTrust.cend(); ++it) {
         projectTrust.insert(it.key().toStdString(), it.value().toStdString());
@@ -465,6 +492,7 @@ void SettingsService::save()
          toml::table{
              {QStringLiteral("enabled").toStdString(), std::move(enabledPlugins)},
          }},
+        {QStringLiteral("project_git_credentials").toStdString(), std::move(projectGitCredentials)},
         {QStringLiteral("project_trust").toStdString(), std::move(projectTrust)},
         {QStringLiteral("project_interpreters").toStdString(), std::move(projectInterpreters)},
         {QStringLiteral("project_node_versions").toStdString(), std::move(projectNodeVersions)},
@@ -485,6 +513,10 @@ void SettingsService::save()
 
     std::ofstream stream(path.toStdString());
     stream << table;
+    stream.close();
+    if (!m_settings.projectGitCredentials.isEmpty()) {
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    }
 }
 
 QString SettingsService::configPath() const

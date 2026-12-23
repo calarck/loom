@@ -11,6 +11,15 @@
 
 namespace loom {
 
+struct GitCredentials
+{
+    QString username;
+    QString password;
+
+    bool isValid() const { return !username.trimmed().isEmpty() && !password.isEmpty(); }
+    bool operator==(const GitCredentials& other) const = default;
+};
+
 struct ProjectSession
 {
     QStringList openFiles;
@@ -57,6 +66,7 @@ struct Settings
     QString commitMessagePrompt;
     QStringList recentProjects;
     QStringList enabledPlugins;
+    QHash<QString, GitCredentials> projectGitCredentials;
     QHash<QString, QString> projectTrust;
     QHash<QString, QString> projectInterpreters;
     QHash<QString, QString> projectNodeVersions;

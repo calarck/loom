@@ -4,7 +4,10 @@
 #include "vcs/GitService.h"
 
 #include "core/DiffParser.h"
+#include "settings/Settings.h"
 #include "vcs/CommitGraph.h"
+#include "vcs/GitCredentialDialog.h"
+#include "vcs/GitCredentials.h"
 #include "vcs/GitPushDialog.h"
 
 #include <QDir>
@@ -12,6 +15,7 @@
 #include <QHash>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -54,6 +58,8 @@ private slots:
     void initRepository();
     void cloneRepository();
     void cloneExistingProject();
+    void credentialHelperOverridesDefault();
+    void credentialedCommandUsesStoredCredentials();
 
 private:
     QTemporaryDir m_dir;
@@ -710,6 +716,99 @@ void TestGitService::cloneExistingProject()
     QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
     QVERIFY(!succeeded);
     QVERIFY(message.contains(QStringLiteral("exist"), Qt::CaseInsensitive));
+}
+
+void TestGitService::credentialHelperOverridesDefault()
+{
+    const QString helperDir = QDir(m_dir.path()).filePath(QStringLiteral("helper dir"));
+    QVERIFY(QDir().mkpath(helperDir));
+    const QString helper = QDir(helperDir).filePath(QStringLiteral("credential-helper.sh"));
+    QFile helperFile(helper);
+    QVERIFY(helperFile.open(QIODevice::WriteOnly | QIODevice::Text));
+    helperFile.write("#!/bin/sh\n"
+                     "if [ \"$1\" = get ]; then\n"
+                     "  printf 'username=%s\\npassword=%s\\n' \"$LOOM_GIT_CREDENTIAL_USERNAME\" "
+                     "\"$LOOM_GIT_CREDENTIAL_PASSWORD\"\n"
+                     "fi\n");
+    helperFile.close();
+    QVERIFY(helperFile.setPermissions(helperFile.permissions() | QFileDevice::ExeOwner));
+
+    QVERIFY(git(m_dir.path(), {QStringLiteral("config"), QStringLiteral("credential.helper"),
+                               QStringLiteral("!f() { echo username=wrong; echo password=wrong; }; f")})
+                .isEmpty());
+
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+    service.setCredentialHelperProgram(helper);
+    service.setCredentials(GitCredentials{QStringLiteral("alice"), QStringLiteral("s3cret")});
+
+    bool finished = false;
+    int exitCode = -1;
+    QByteArray output;
+    service.runCommand({QStringLiteral("credential"), QStringLiteral("fill")},
+                       QByteArrayLiteral("protocol=https\nhost=example.com\nusername=legacy\n\n"),
+                       [&](int code, const QByteArray& out, const QByteArray&) {
+                           finished = true;
+                           exitCode = code;
+                           output = out;
+                       });
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QCOMPARE(exitCode, 0);
+    QVERIFY2(output.contains("username=alice"), output.constData());
+    QVERIFY2(output.contains("password=s3cret"), output.constData());
+    QVERIFY(!output.contains("wrong"));
+    QVERIFY(!output.contains("legacy"));
+}
+
+void TestGitService::credentialedCommandUsesStoredCredentials()
+{
+    SettingsService& settingsService = SettingsService::instance();
+    settingsService.setConfigPathForTests(QDir(m_dir.path()).filePath(QStringLiteral("settings.toml")));
+    const auto restoreSettings = qScopeGuard([&] {
+        settingsService.setSettings(Settings{});
+        settingsService.setConfigPathForTests({});
+    });
+
+    Settings settings;
+    storeGitCredentials(settings, m_dir.path(), GitCredentials{QStringLiteral("alice"), QStringLiteral("s3cret")});
+    settingsService.setSettings(settings);
+    QVERIFY(git(m_dir.path(), {QStringLiteral("remote"), QStringLiteral("add"), QStringLiteral("origin"),
+                               QStringLiteral("https://example.com/team/demo.git")})
+                .isEmpty());
+
+    GitService service;
+    service.setRepositoryRoot(m_dir.path());
+    bool finished = false;
+    int exitCode = -1;
+    QByteArray output;
+    runGitCommandWithCredentials(&service, nullptr, QStringLiteral("origin"),
+                                 {QStringLiteral("config"), QStringLiteral("user.name")},
+                                 [&](int code, const QByteArray& out, const QByteArray&) {
+                                     finished = true;
+                                     exitCode = code;
+                                     output = out;
+                                 });
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QCOMPARE(exitCode, 0);
+    QCOMPARE(output.trimmed(), QByteArrayLiteral("Loom Test"));
+
+    // A remote that does not use HTTP(S) must not prompt or apply credentials.
+    service.setCredentials(GitCredentials{QStringLiteral("stale"), QStringLiteral("stale")});
+    QVERIFY(git(m_dir.path(), {QStringLiteral("remote"), QStringLiteral("set-url"), QStringLiteral("origin"),
+                               QStringLiteral("git@example.com:team/demo.git")})
+                .isEmpty());
+    finished = false;
+    exitCode = -1;
+    runGitCommandWithCredentials(&service, nullptr, QStringLiteral("origin"),
+                                 {QStringLiteral("config"), QStringLiteral("user.name")},
+                                 [&](int code, const QByteArray& out, const QByteArray&) {
+                                     finished = true;
+                                     exitCode = code;
+                                     output = out;
+                                 });
+    QTRY_VERIFY_WITH_TIMEOUT(finished, 5000);
+    QCOMPARE(exitCode, 0);
+    QVERIFY(!service.credentials().isValid());
 }
 
 QTEST_GUILESS_MAIN(TestGitService)
