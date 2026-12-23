@@ -1363,6 +1363,26 @@ QLabel#pushStatusLabel {
 QLabel#pushStatusLabel[pushState="error"] {
     color: {danger};
 }
+QWidget#recentProjectMenuRow {
+    background: transparent;
+    border-radius: 4px;
+}
+QWidget#recentProjectMenuRow:hover {
+    background: {selection};
+}
+QWidget#recentProjectMenuRow QLabel#recentProjectPath {
+    color: {text};
+    padding: 2px;
+}
+QWidget#recentProjectMenuRow QToolButton#recentProjectRemoveButton {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
+}
+QWidget#recentProjectMenuRow QToolButton#recentProjectRemoveButton:hover {
+    background: {hover};
+}
 QSplitter#GitPushSplitter::handle {
     background: {border};
 }

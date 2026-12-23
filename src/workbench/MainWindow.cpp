@@ -37,6 +37,7 @@
 #include "workbench/Motion.h"
 #include "workbench/ProjectFileSystemModel.h"
 #include "workbench/PythonInterpreterDialog.h"
+#include "workbench/RecentProjectsMenu.h"
 #include "workbench/SettingsDialog.h"
 #include "workbench/StripeButton.h"
 #include "workbench/Theme.h"
@@ -939,7 +940,10 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(m_openAction);
     fileMenu->addAction(m_openFolderAction);
-    m_recentProjectsMenu = fileMenu->addMenu(tr("Recent Projects"));
+    m_recentProjectsMenu = new RecentProjectsMenu(this);
+    fileMenu->addMenu(m_recentProjectsMenu);
+    connect(m_recentProjectsMenu, &RecentProjectsMenu::openProjectRequested, this, &MainWindow::openProjectWithChoice);
+    connect(m_recentProjectsMenu, &RecentProjectsMenu::removeProjectRequested, this, &MainWindow::removeRecentProject);
     rebuildRecentProjectsMenu();
     fileMenu->addSeparator();
     fileMenu->addAction(m_saveAction);
@@ -3711,18 +3715,7 @@ void MainWindow::rebuildRecentProjectsMenu()
         return;
     }
 
-    m_recentProjectsMenu->clear();
-    const QStringList recent = SettingsService::instance().settings().recentProjects;
-    if (recent.isEmpty()) {
-        QAction* empty = m_recentProjectsMenu->addAction(tr("No recent projects"));
-        empty->setEnabled(false);
-        return;
-    }
-
-    for (const QString& path : recent) {
-        QAction* action = m_recentProjectsMenu->addAction(QDir::toNativeSeparators(path));
-        connect(action, &QAction::triggered, this, [this, path] { openProjectWithChoice(path); });
-    }
+    m_recentProjectsMenu->setProjects(SettingsService::instance().settings().recentProjects);
 }
 
 QToolButton* MainWindow::createStripeButton(const QString& id, const QString& text, QWidget* parent)

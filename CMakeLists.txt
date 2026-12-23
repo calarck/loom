@@ -281,6 +281,8 @@ add_library(loom_lib STATIC
     src/workbench/SettingsDialog.h
     src/workbench/PythonInterpreterDialog.cpp
     src/workbench/PythonInterpreterDialog.h
+    src/workbench/RecentProjectsMenu.cpp
+    src/workbench/RecentProjectsMenu.h
     src/workbench/Theme.cpp
     src/workbench/Theme.h
     src/workbench/BreadcrumbBar.cpp

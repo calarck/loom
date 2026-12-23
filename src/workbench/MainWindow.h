@@ -55,6 +55,7 @@ class McpService;
 class NotificationsPanel;
 class PluginManager;
 class ProjectFileSystemModel;
+class RecentProjectsMenu;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -218,7 +219,7 @@ private:
     QMetaObject::Connection m_mcpNotificationConnection;
     NotificationsPanel* m_notificationsPanel = nullptr;
     QMenu* m_pluginsMenu = nullptr;
-    QMenu* m_recentProjectsMenu = nullptr;
+    RecentProjectsMenu* m_recentProjectsMenu = nullptr;
     QMenu* m_viewMenu = nullptr;
     QHash<QString, QAction*> m_toolWindowActions;
     QMenu* m_layoutsMenu = nullptr;

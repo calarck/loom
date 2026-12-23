@@ -22,6 +22,7 @@
 #include "workbench/MainWindow.h"
 #include "workbench/ProjectFileSystemModel.h"
 #include "workbench/PythonInterpreterDialog.h"
+#include "workbench/RecentProjectsMenu.h"
 #include "workbench/Theme.h"
 #include "workbench/ToolWindowStripe.h"
 #include "workbench/ToolWindowTabWidget.h"
@@ -75,6 +76,7 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QWheelEvent>
+#include <QWidgetAction>
 #include <QtTest/QtTest>
 
 #ifdef Q_OS_WIN
@@ -104,6 +106,7 @@ private slots:
     void switchingProjectClosesOldDocuments();
     void switchingProjectKeepsOnlyNewSessionFiles();
     void recentProjectAsksWindowChoice();
+    void recentProjectsMenuSearchAndRemove();
     void welcomeRecentProjectSearch();
     void welcomeRecentProjectRemoval();
     void welcomeRecentProjectRemovalPersists();
@@ -494,7 +497,7 @@ void TestEditorArea::recentProjectAsksWindowChoice()
 
     QAction* recentAction = nullptr;
     for (QAction* action : window.findChildren<QAction*>()) {
-        if (action->text() == QDir::toNativeSeparators(second.path())) {
+        if (action->text() == QFileInfo(second.path()).fileName()) {
             recentAction = action;
             break;
         }
@@ -519,6 +522,97 @@ void TestEditorArea::recentProjectAsksWindowChoice()
     service.setConfigPathForTests({});
 }
 
+void TestEditorArea::recentProjectsMenuSearchAndRemove()
+{
+    QTemporaryDir settingsDir;
+    QVERIFY(settingsDir.isValid());
+    const QString first = QStringLiteral("/home/user/projects/loom");
+    const QString second = QStringLiteral("/home/user/projects/notes");
+    const QString third = QStringLiteral("/opt/work/loom-ide");
+
+    SettingsService& service = SettingsService::instance();
+    service.setConfigPathForTests(settingsDir.filePath(QStringLiteral("settings.toml")));
+    Settings settings;
+    settings.recentProjects = {first, second, third};
+    service.setSettings(settings);
+
+    MainWindow window(false);
+    auto* menu = window.findChild<RecentProjectsMenu*>(QStringLiteral("recentProjectsMenu"));
+    QVERIFY(menu != nullptr);
+    auto* search = menu->findChild<QLineEdit*>(QStringLiteral("recentProjectsSearch"));
+    QVERIFY(search != nullptr);
+
+    const auto projectActionTexts = [menu] {
+        QStringList texts;
+        for (QAction* action : menu->actions()) {
+            if (action->text().isEmpty() || action->text().contains(QStringLiteral("recent projects"))) {
+                continue;
+            }
+            texts.append(action->text());
+        }
+        return texts;
+    };
+    const auto display = [](const QString& path) { return QDir::toNativeSeparators(path); };
+    const auto projectName = [](const QString& path) { return QFileInfo(path).fileName(); };
+
+    QCOMPARE(projectActionTexts(), QStringList({projectName(first), projectName(second), projectName(third)}));
+
+    // The full path stays available as the row tooltip and for search matching.
+    QWidget* firstRow = nullptr;
+    for (QAction* action : menu->actions()) {
+        auto* widgetAction = qobject_cast<QWidgetAction*>(action);
+        QWidget* row = widgetAction ? widgetAction->defaultWidget() : nullptr;
+        if (row && row->property("recentProjectPath").toString() == display(first)) {
+            firstRow = row;
+            break;
+        }
+    }
+    QVERIFY(firstRow != nullptr);
+    auto* firstLabel = firstRow->findChild<QLabel*>(QStringLiteral("recentProjectPath"));
+    QVERIFY(firstLabel != nullptr);
+    QCOMPARE(firstLabel->text(), projectName(first));
+    QCOMPARE(firstLabel->toolTip(), display(first));
+
+    search->setText(QStringLiteral("LOOM"));
+    QCOMPARE(projectActionTexts(), QStringList({projectName(first), projectName(third)}));
+
+    search->setText(QStringLiteral("projects"));
+    QCOMPARE(projectActionTexts(), QStringList({projectName(first), projectName(second)}));
+
+    search->setText(QStringLiteral("missing"));
+    QVERIFY(projectActionTexts().isEmpty());
+    bool hasPlaceholder = false;
+    for (QAction* action : menu->actions()) {
+        if (action->text().contains(QStringLiteral("No matching recent projects"))) {
+            hasPlaceholder = true;
+            QVERIFY(!action->isEnabled());
+        }
+    }
+    QVERIFY(hasPlaceholder);
+
+    search->clear();
+    QCOMPARE(projectActionTexts().size(), 3);
+
+    QWidget* remove = nullptr;
+    for (QAction* action : menu->actions()) {
+        auto* widgetAction = qobject_cast<QWidgetAction*>(action);
+        QWidget* row = widgetAction ? widgetAction->defaultWidget() : nullptr;
+        if (!row || row->property("recentProjectPath").toString() != display(second)) {
+            continue;
+        }
+        remove = row->findChild<QToolButton*>(QStringLiteral("recentProjectRemoveButton"));
+        break;
+    }
+    QVERIFY(remove != nullptr);
+    QTest::mouseClick(remove, Qt::LeftButton);
+
+    QTRY_COMPARE(service.settings().recentProjects, QStringList({first, third}));
+    QTRY_COMPARE(projectActionTexts(), QStringList({projectName(first), projectName(third)}));
+
+    service.setSettings(Settings{});
+    service.setConfigPathForTests({});
+}
+
 void TestEditorArea::welcomeRecentProjectSearch()
 {
     const QStringList projects = {
@@ -534,6 +628,11 @@ void TestEditorArea::welcomeRecentProjectSearch()
     QVERIFY(list != nullptr);
     QCOMPARE(list->count(), projects.size());
     QCOMPARE(list->item(0)->data(Qt::UserRole).toString(), projects.at(0));
+    QWidget* firstRow = list->itemWidget(list->item(0));
+    QVERIFY(firstRow != nullptr);
+    auto* firstLabel = firstRow->findChild<QLabel*>(QStringLiteral("recentProjectPath"));
+    QVERIFY(firstLabel != nullptr);
+    QCOMPARE(firstLabel->text(), QDir::toNativeSeparators(projects.at(0)));
 
     QSignalSpy opened(&welcome, &WelcomeWidget::openProjectRequested);
 
@@ -644,7 +743,7 @@ void TestEditorArea::welcomeRecentProjectRemovalPersists()
 
     // The File > Recent Projects menu is rebuilt without the removed project.
     for (QAction* action : window.findChildren<QAction*>()) {
-        QVERIFY(action->text() != QDir::toNativeSeparators(second));
+        QVERIFY(action->text() != QFileInfo(second).fileName());
     }
 
     service.setSettings(Settings{});
