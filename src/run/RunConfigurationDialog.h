@@ -37,8 +37,8 @@ private:
     QLineEdit* m_python = nullptr;
     QComboBox* m_node = nullptr;
     QComboBox* m_packageManager = nullptr;
-    QLineEdit* m_jdk = nullptr;
-    QLineEdit* m_maven = nullptr;
+    QComboBox* m_jdk = nullptr;
+    QComboBox* m_maven = nullptr;
     QLineEdit* m_mainClass = nullptr;
 };
 

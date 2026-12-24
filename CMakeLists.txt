@@ -150,6 +150,10 @@ add_library(loom_lib STATIC
     src/core/LineChanges.h
     src/core/LargeFileBuffer.cpp
     src/core/LargeFileBuffer.h
+    src/core/JavaRuntime.cpp
+    src/core/JavaRuntime.h
+    src/core/MavenRuntime.cpp
+    src/core/MavenRuntime.h
     src/core/NodeRuntime.cpp
     src/core/NodeRuntime.h
     src/core/PathFilter.cpp
@@ -506,7 +510,9 @@ add_executable(loom_unit_tests
     tests/unit/test_archive.cpp
     tests/unit/test_language_detector.cpp
     tests/unit/test_line_changes.cpp
+    tests/unit/test_java_runtime.cpp
     tests/unit/test_link_parser.cpp
+    tests/unit/test_maven_runtime.cpp
     tests/unit/test_node_runtime.cpp
     tests/unit/test_settings.cpp
     tests/unit/test_syntax.cpp

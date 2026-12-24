@@ -3,6 +3,8 @@
 
 #include "run/RunConfigurationDialog.h"
 
+#include "core/JavaRuntime.h"
+#include "core/MavenRuntime.h"
 #include "core/NodeRuntime.h"
 #include "run/RunService.h"
 #include "settings/Settings.h"
@@ -141,13 +143,28 @@ QWidget* RunConfigurationDialog::buildJavaPage()
     auto* layout = new QVBoxLayout(page);
 
     const QString projectKey = QFileInfo(m_projectRoot).canonicalFilePath();
+    const QString configured = SettingsService::instance().settings().projectJdkPaths.value(projectKey);
     auto* row = new QWidget(page);
     auto* rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
     rowLayout->setSpacing(8);
 
-    m_jdk = ui::lineEdit(tr("auto (JAVA_HOME / java on PATH)"), row);
-    m_jdk->setText(SettingsService::instance().settings().projectJdkPaths.value(projectKey));
+    m_jdk = new QComboBox(row);
+    m_jdk->addItem(tr("Auto (JAVA_HOME / java on PATH)"), QString());
+    for (const JavaInstallation& installation : detectJavaInstallations(QDir::homePath())) {
+        const QString label = installation.vendor.isEmpty()
+                                  ? installation.version
+                                  : tr("%1 (%2)").arg(installation.version, installation.vendor);
+        m_jdk->addItem(label, installation.home);
+        m_jdk->setItemData(m_jdk->count() - 1, installation.home, Qt::ToolTipRole);
+    }
+    int index = m_jdk->findData(configured);
+    if (!configured.isEmpty() && index < 0) {
+        m_jdk->addItem(tr("%1 (configured)").arg(QFileInfo(configured).fileName()), configured);
+        m_jdk->setItemData(m_jdk->count() - 1, configured, Qt::ToolTipRole);
+        index = m_jdk->count() - 1;
+    }
+    m_jdk->setCurrentIndex(index < 0 ? 0 : index);
     rowLayout->addWidget(m_jdk, 1);
 
     auto* browse = ui::button(tr("Browse..."), ui::ButtonVariant::Secondary, row);
@@ -157,7 +174,9 @@ QWidget* RunConfigurationDialog::buildJavaPage()
     form->addRow(tr("JDK home"), row);
     layout->addLayout(form);
 
-    auto* hint = new QLabel(tr("The JDK's bin/java is used to run Java programs and Maven builds."), page);
+    auto* hint = new QLabel(tr("Detected JDKs are listed automatically. The selected JDK's bin/java is used to "
+                               "run Java programs and Maven builds."),
+                            page);
     hint->setWordWrap(true);
     layout->addWidget(hint);
     layout->addStretch(1);
@@ -178,8 +197,23 @@ QWidget* RunConfigurationDialog::buildSpringBootPage()
     auto* mavenLayout = new QHBoxLayout(mavenRow);
     mavenLayout->setContentsMargins(0, 0, 0, 0);
     mavenLayout->setSpacing(8);
-    m_maven = ui::lineEdit(tr("auto (mvnw / mvn on PATH)"), mavenRow);
-    m_maven->setText(settings.projectMavenExecutables.value(projectKey));
+    const QString configuredMaven = settings.projectMavenExecutables.value(projectKey);
+    const QString normalizedConfiguredMaven = normalizedMavenExecutable(configuredMaven);
+    const QString configuredMavenValue =
+        normalizedConfiguredMaven.isEmpty() ? configuredMaven : normalizedConfiguredMaven;
+    m_maven = new QComboBox(mavenRow);
+    m_maven->addItem(tr("Auto (mvnw / mvn on PATH)"), QString());
+    for (const MavenInstallation& installation : detectMavenInstallations(QDir::homePath())) {
+        m_maven->addItem(installation.version, installation.executable);
+        m_maven->setItemData(m_maven->count() - 1, installation.executable, Qt::ToolTipRole);
+    }
+    int mavenIndex = m_maven->findData(configuredMavenValue);
+    if (!configuredMavenValue.isEmpty() && mavenIndex < 0) {
+        m_maven->addItem(tr("%1 (configured)").arg(QFileInfo(configuredMavenValue).fileName()), configuredMavenValue);
+        m_maven->setItemData(m_maven->count() - 1, configuredMavenValue, Qt::ToolTipRole);
+        mavenIndex = m_maven->count() - 1;
+    }
+    m_maven->setCurrentIndex(mavenIndex < 0 ? 0 : mavenIndex);
     mavenLayout->addWidget(m_maven, 1);
     auto* browseMaven = ui::button(tr("Browse..."), ui::ButtonVariant::Secondary, mavenRow);
     mavenLayout->addWidget(browseMaven);
@@ -219,18 +253,43 @@ void RunConfigurationDialog::choosePythonInterpreter()
 
 void RunConfigurationDialog::chooseJdk()
 {
-    const QString directory = QFileDialog::getExistingDirectory(this, tr("Select JDK Home"), m_jdk->text().trimmed());
-    if (!directory.isEmpty()) {
-        m_jdk->setText(directory);
+    const QString directory =
+        QFileDialog::getExistingDirectory(this, tr("Select JDK Home"), m_jdk->currentData().toString());
+    if (directory.isEmpty()) {
+        return;
     }
+
+    const QString normalized = normalizedJavaHome(directory);
+    const QString home = normalized.isEmpty() ? QDir::cleanPath(directory) : normalized;
+    int index = m_jdk->findData(home);
+    if (index < 0) {
+        m_jdk->addItem(tr("%1 (selected)").arg(QFileInfo(home).fileName()), home);
+        m_jdk->setItemData(m_jdk->count() - 1, home, Qt::ToolTipRole);
+        index = m_jdk->count() - 1;
+    }
+    m_jdk->setCurrentIndex(index);
 }
 
 void RunConfigurationDialog::chooseMaven()
 {
-    const QString file = QFileDialog::getOpenFileName(this, tr("Select Maven Executable"), m_maven->text().trimmed());
-    if (!file.isEmpty()) {
-        m_maven->setText(file);
+    const QString current = m_maven->currentData().toString();
+    const QString start = current.isEmpty() ? QDir::homePath() : QFileInfo(current).absolutePath();
+    const QString directory = QFileDialog::getExistingDirectory(this, tr("Select Maven Home"), start);
+    if (directory.isEmpty()) {
+        return;
     }
+
+    const QString normalized = normalizedMavenExecutable(directory);
+    const QString value = normalized.isEmpty() ? QDir::cleanPath(directory) : normalized;
+    int index = m_maven->findData(value);
+    if (index < 0) {
+        const QString name =
+            normalized.isEmpty() ? QFileInfo(value).fileName() : QFileInfo(QFileInfo(value).absolutePath()).fileName();
+        m_maven->addItem(tr("%1 (selected)").arg(name), value);
+        m_maven->setItemData(m_maven->count() - 1, value, Qt::ToolTipRole);
+        index = m_maven->count() - 1;
+    }
+    m_maven->setCurrentIndex(index);
 }
 
 void RunConfigurationDialog::detectMainClass()
@@ -269,10 +328,10 @@ void RunConfigurationDialog::accept()
         store(settings.projectPackageManagers, m_packageManager->currentData().toString());
     }
     if (m_jdk) {
-        store(settings.projectJdkPaths, m_jdk->text());
+        store(settings.projectJdkPaths, m_jdk->currentData().toString());
     }
     if (m_maven) {
-        store(settings.projectMavenExecutables, m_maven->text());
+        store(settings.projectMavenExecutables, m_maven->currentData().toString());
     }
     if (m_mainClass) {
         store(settings.projectSpringMainClasses, m_mainClass->text());

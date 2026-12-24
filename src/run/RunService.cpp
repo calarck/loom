@@ -3,6 +3,8 @@
 
 #include "run/RunService.h"
 
+#include "core/JavaRuntime.h"
+#include "core/MavenRuntime.h"
 #include "core/NodeRuntime.h"
 #include "settings/Settings.h"
 
@@ -52,29 +54,6 @@ const QString kJavaExecutableName = QStringLiteral("java.exe");
 #else
 const QString kJavaExecutableName = QStringLiteral("java");
 #endif
-
-QString normalizedJavaHome(const QString& path)
-{
-    const QFileInfo info(path);
-    if (info.isFile()) {
-        const QDir bin = info.absoluteDir();
-        return bin.dirName() == QStringLiteral("bin") ? QDir::cleanPath(bin.absoluteFilePath(QStringLiteral("..")))
-                                                      : QString();
-    }
-    if (!info.isDir()) {
-        return {};
-    }
-
-    const QDir directory(path);
-    if (QFileInfo::exists(directory.filePath(QStringLiteral("bin/") + kJavaExecutableName))) {
-        return QDir::cleanPath(directory.absolutePath());
-    }
-    // The user may have picked <jdk>/bin instead of the JDK home.
-    if (QFileInfo::exists(directory.filePath(kJavaExecutableName))) {
-        return QDir::cleanPath(directory.absoluteFilePath(QStringLiteral("..")));
-    }
-    return {};
-}
 
 QString packageManager(const QString& projectRoot)
 {
@@ -277,8 +256,9 @@ QString mavenExecutableForProject(const QString& projectRoot)
 {
     const QString configured = SettingsService::instance().settings().projectMavenExecutables.value(
         QFileInfo(projectRoot).canonicalFilePath());
-    if (!configured.isEmpty() && QFileInfo(configured).isExecutable()) {
-        return configured;
+    const QString normalizedConfigured = normalizedMavenExecutable(configured);
+    if (!normalizedConfigured.isEmpty()) {
+        return normalizedConfigured;
     }
 
 #ifdef Q_OS_WIN
@@ -294,7 +274,12 @@ QString mavenExecutableForProject(const QString& projectRoot)
     if (maven.isEmpty()) {
         maven = QStandardPaths::findExecutable(QStringLiteral("mvn"));
     }
-    return maven;
+    if (!maven.isEmpty()) {
+        return maven;
+    }
+
+    const QVector<MavenInstallation> installations = detectMavenInstallations(QDir::homePath());
+    return installations.isEmpty() ? QString() : installations.first().executable;
 }
 
 QString javaMainClassFromSource(const QString& source, const QString& fileName)
