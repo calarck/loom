@@ -3,6 +3,7 @@
 
 #include "terminal/TerminalPanel.h"
 
+#include "editor/EditorTabBar.h"
 #include "run/RunService.h"
 #include "terminal/TerminalView.h"
 
@@ -52,7 +53,7 @@ TerminalPanel::TerminalPanel(QWidget* parent) : QWidget(parent)
 
     root->addLayout(toolbar);
 
-    m_tabs = new QTabWidget(this);
+    m_tabs = new WheelSafeTabWidget(this);
     m_tabs->setObjectName(QStringLiteral("terminalTabs"));
     m_tabs->setDocumentMode(true);
     m_tabs->setUsesScrollButtons(true);

@@ -3,9 +3,21 @@
 
 #include "editor/EditorTabBar.h"
 
+#include <QWheelEvent>
+
 namespace loom {
 
-EditorTabBar::EditorTabBar(int tabHeight, int barHeight, QWidget* parent) : QTabBar(parent), m_tabHeight(tabHeight)
+void WheelSafeTabBar::wheelEvent(QWheelEvent* event)
+{
+    // QTabBar switches tabs on wheel events by default, which causes accidental
+    // tab changes while scrolling near a dock or the editor.
+    event->accept();
+}
+
+WheelSafeTabWidget::WheelSafeTabWidget(QWidget* parent) : QTabWidget(parent) { setTabBar(new WheelSafeTabBar(this)); }
+
+EditorTabBar::EditorTabBar(int tabHeight, int barHeight, QWidget* parent)
+    : WheelSafeTabBar(parent), m_tabHeight(tabHeight)
 {
     setExpanding(false);
     setDrawBase(false);

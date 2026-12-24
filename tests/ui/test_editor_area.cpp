@@ -135,6 +135,7 @@ private slots:
     void topToolbarLayout();
     void gitMenuHasInitAndClone();
     void tabMetrics();
+    void tabBarIgnoresWheel();
     void toolWindowHeaderActions();
     void rightDockCollapses();
     void leftDockCollapses();
@@ -1632,6 +1633,35 @@ void TestEditorArea::tabMetrics()
     QVERIFY(bar != nullptr);
     QCOMPARE(bar->minimumHeight(), 38);
     QCOMPARE(bar->tabSizeHint(0).height(), 28);
+}
+
+void TestEditorArea::tabBarIgnoresWheel()
+{
+    MainWindow window(false);
+    window.resize(1440, 900);
+    window.show();
+    QTest::qWait(100);
+
+    auto* bottom = window.findChild<QTabWidget*>(QStringLiteral("bottomTabs"));
+    QVERIFY(bottom != nullptr);
+    QVERIFY(bottom->count() >= 2);
+    bottom->setCurrentIndex(0);
+    QTabBar* bar = bottom->tabBar();
+    QVERIFY(bar != nullptr);
+
+    QWheelEvent wheel(QPointF(10, 10), QPointF(bar->mapToGlobal(QPoint(10, 10))), QPoint(), QPoint(0, -120),
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(bar, &wheel);
+    QCOMPARE(bottom->currentIndex(), 0);
+
+    EditorArea area;
+    area.openWidgetTab(new QWidget(&area), QStringLiteral("First"));
+    area.openWidgetTab(new QWidget(&area), QStringLiteral("Second"));
+    area.setCurrentIndex(0);
+    QWheelEvent editorWheel(QPointF(10, 10), QPointF(area.tabBar()->mapToGlobal(QPoint(10, 10))), QPoint(),
+                            QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(area.tabBar(), &editorWheel);
+    QCOMPARE(area.currentIndex(), 0);
 }
 
 void TestEditorArea::toolWindowHeaderActions()

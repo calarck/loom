@@ -10,6 +10,7 @@
 #include "acp/AcpClient.h"
 #include "core/ConflictParser.h"
 #include "core/DiffParser.h"
+#include "editor/EditorTabBar.h"
 #include "notifications/NotificationService.h"
 #include "settings/Settings.h"
 #include "vcs/CommitGraphList.h"
@@ -264,7 +265,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
 
     // Content tabs standing in for the tool window title, like IntelliJ's
     // Commit / Stash tabs.
-    m_commitTabs = new QTabWidget(m_commitPage);
+    m_commitTabs = new WheelSafeTabWidget(m_commitPage);
     m_commitTabs->setObjectName(QStringLiteral("commitTabs"));
 
     auto* commitTab = new QWidget(m_commitTabs);
@@ -317,7 +318,7 @@ GitPanel::GitPanel(QWidget* parent) : QWidget(parent), m_service(new GitService(
     gitPageLayout->setContentsMargins(0, 0, 0, 0);
     gitPageLayout->setSpacing(2);
 
-    m_historyTabs = new QTabWidget(m_gitPage);
+    m_historyTabs = new WheelSafeTabWidget(m_gitPage);
 
     auto* logPage = new QWidget(m_historyTabs);
     auto* logLayout = new QVBoxLayout(logPage);
